@@ -1,0 +1,567 @@
+//! The hook thread: owns the engine, the low-level keyboard hook and everything that must react to key events
+//! without delay.
+//!
+//! Windows calls a low-level hook on the thread that installed it, while that thread pumps messages. So this thread
+//! does nothing else: the UI runs elsewhere, sends [`Command`]s and gets [`UiNotice`]s as posted messages. What the UI
+//! shows is published in [`Status`] with atomics, so neither thread ever waits for the other.
+//!
+//! Ported from `LowLevelKeyboardProc`, `onHookStateUpdate`, `toggleKeyboardHook`, `reinstallKeyboardHook` and
+//! `recoverFromLostInput` (source/app.d).
+
+use std::cell::{Cell, RefCell};
+use std::error::Error;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::Arc;
+use std::thread::{self, JoinHandle};
+
+use reneo_core::engine::{Engine, Input, KeyEvent, Notice, Output};
+use reneo_core::keys::{vk, Scancode};
+use windows::core::{s, w, BOOL};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32};
+use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
+use windows::Win32::UI::WindowsAndMessaging::{
+    CallNextHookEx, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, KillTimer,
+    PostMessageW, PostQuitMessage, RegisterClassW, SetTimer, SetWindowsHookExW, TranslateMessage,
+    UnhookWindowsHookEx, EVENT_SYSTEM_FOREGROUND, HHOOK, KBDLLHOOKSTRUCT, LLKHF_EXTENDED, LLKHF_INJECTED, MSG,
+    PBT_APMRESUMEAUTOMATIC, WH_KEYBOARD_LL, WINEVENT_OUTOFCONTEXT, WM_APP, WM_DESTROY, WM_KEYDOWN,
+    WM_POWERBROADCAST, WM_SYSKEYDOWN, WM_TIMER, WM_WTSSESSION_CHANGE, WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
+};
+
+use crate::detect::{self, Current};
+use crate::inject::Injector;
+use crate::native::{toggled, NativeLayouts, NativePlatform};
+
+// ─── Interface ─────────────────────────────────────────────────────────────────
+
+/// Posted to the UI window, `WPARAM` is a [`UiNotice`]
+pub const WM_HOOK_NOTICE: u32 = WM_APP + 16;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(usize)]
+pub enum UiNotice {
+    /// Layer or Capslock changed: redraw the on-screen keyboard
+    Osk = 1,
+    /// Something shown in the tray changed
+    State = 2,
+    /// Mod3+F1 was pressed
+    ToggleOsk = 3,
+}
+
+impl UiNotice {
+    pub fn from_wparam(wparam: WPARAM) -> Option<UiNotice> {
+        [UiNotice::Osk, UiNotice::State, UiNotice::ToggleOsk].into_iter().find(|n| *n as usize == wparam.0)
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct HookConfig {
+    /// Replace non-Neo native layouts with `standalone_layout`
+    pub standalone_mode: bool,
+    /// Index into the engine's layouts
+    pub standalone_layout: Option<usize>,
+    /// Turn Numlock on while remapping: some programs misinterpret numpad keys without it (#32)
+    pub auto_numlock: bool,
+}
+
+pub struct HookSetup {
+    pub engine: Engine,
+    pub config: HookConfig,
+    /// Window (raw `HWND`) that receives [`WM_HOOK_NOTICE`]
+    pub notify: Option<isize>,
+}
+
+#[allow(dead_code, reason = "sent by the tray menu, port/07")]
+pub enum Command {
+    ToggleEnabled,
+    ToggleOneHandedMode,
+    SelectStandaloneLayout(usize),
+    /// New layouts and settings; keeps the enabled state and one-handed mode
+    Reload(Box<Engine>, HookConfig),
+    /// Key events might have been lost: release everything and look at the native layout again
+    Recover,
+    Quit,
+}
+
+/// What the UI shows, published by the hook thread
+#[derive(Debug, Default)]
+pub struct Status {
+    /// Enabled by the user
+    pub enabled: AtomicBool,
+    /// Enabled, but no ReNeo layout goes with the native layout
+    pub bypassed: AtomicBool,
+    /// Index of the active layout plus one, 0 for none
+    layout: AtomicUsize,
+    pub standalone: AtomicBool,
+    pub one_handed: AtomicBool,
+    pub mod4_lock: AtomicBool,
+    pub capslock: AtomicBool,
+    /// Layer shown by the on-screen keyboard (1-based)
+    pub osk_layer: AtomicUsize,
+}
+
+impl Status {
+    pub fn layout(&self) -> Option<usize> {
+        self.layout.load(Ordering::Relaxed).checked_sub(1)
+    }
+}
+
+pub struct HookThread {
+    hwnd: isize,
+    commands: Sender<Command>,
+    pub status: Arc<Status>,
+    join: Option<JoinHandle<()>>,
+}
+
+impl HookThread {
+    /// Starts the thread and installs the keyboard hook
+    pub fn spawn(setup: HookSetup) -> Result<HookThread, Box<dyn Error>> {
+        let status = Arc::new(Status::default());
+        let (commands, receiver) = mpsc::channel();
+        let (ready, ready_receiver) = mpsc::sync_channel(1);
+        let thread_status = Arc::clone(&status);
+        let join = thread::Builder::new()
+            .name("reneo-hook".into())
+            .spawn(move || run(setup, thread_status, receiver, ready))?;
+        let hwnd = ready_receiver.recv()??;
+        Ok(HookThread { hwnd, commands, status, join: Some(join) })
+    }
+
+    pub fn send(&self, command: Command) {
+        if self.commands.send(command).is_ok() {
+            // SAFETY: plain FFI call; if the window is gone, the thread has ended and the command is moot
+            let _ = unsafe { PostMessageW(Some(HWND(self.hwnd as _)), WM_HOOK_COMMAND, WPARAM(0), LPARAM(0)) };
+        }
+    }
+
+    /// Removes the hook, restores Numlock and waits for the thread to end
+    pub fn quit(mut self) {
+        self.send(Command::Quit);
+        if let Some(join) = self.join.take() {
+            let _ = join.join();
+        }
+    }
+}
+
+// ─── Thread ────────────────────────────────────────────────────────────────────
+
+const WM_HOOK_COMMAND: u32 = WM_APP + 1;
+const WM_HOOK_RECOVER: u32 = WM_APP + 2;
+
+const WATCHDOG_TIMER: usize = 1;
+/// Windows silently removes low-level hooks whose callback takes longer than `LowLevelHooksTimeout` (e.g. under
+/// heavy load or while games start), and there is no way to detect this (#108, #115). So the hook is re-registered
+/// periodically, like WinCompose does.
+const WATCHDOG_INTERVAL_MS: u32 = 5000;
+
+// WM_WTSSESSION_CHANGE reasons after which key up events on the secure desktop are lost (#94, #97)
+const WTS_CONSOLE_CONNECT: usize = 0x1;
+const WTS_REMOTE_CONNECT: usize = 0x3;
+const WTS_SESSION_LOGON: usize = 0x5;
+const WTS_SESSION_UNLOCK: usize = 0x8;
+const NOTIFY_FOR_THIS_SESSION: u32 = 0;
+
+thread_local! {
+    static STATE: RefCell<Option<HookState>> = const { RefCell::new(None) };
+    static HOOK: Cell<Option<HHOOK>> = const { Cell::new(None) };
+}
+
+/// Set by the foreground window hook, the layout is checked again on the next key event
+static FOREGROUND_CHANGED: AtomicBool = AtomicBool::new(false);
+
+fn run(setup: HookSetup, status: Arc<Status>, commands: Receiver<Command>, ready: mpsc::SyncSender<Result<isize, String>>) {
+    let hwnd = match create_window() {
+        Ok(hwnd) => hwnd,
+        Err(e) => {
+            let _ = ready.send(Err(format!("Could not create the hook window: {e}")));
+            return;
+        }
+    };
+
+    let state = HookState {
+        engine: setup.engine,
+        config: setup.config,
+        native: NativeLayouts::load_installed(),
+        locale: None,
+        out: Output::default(),
+        injector: Injector::new(),
+        enabled: false,
+        bypass_no_layout: false,
+        remapping: false,
+        numlock_before: false,
+        status,
+        hwnd,
+        notify: setup.notify.map(|h| HWND(h as _)),
+        commands,
+    };
+    state.publish();
+    STATE.with(|s| *s.borrow_mut() = Some(state));
+
+    // Layout changes are hard to observe directly. Foreground window changes (which also happen when the language
+    // bar is used) make the hook look at the layout again, and so does a changed input locale on key down (#111).
+    // SAFETY: the callback is a valid function for the lifetime of the thread
+    let foreground_hook =
+        unsafe { SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(foreground_proc), 0, 0, WINEVENT_OUTOFCONTEXT) };
+    let unregister_session = register_session_notification(hwnd);
+
+    with_state(|s| s.set_enabled(true));
+    let _ = ready.send(Ok(hwnd.0 as isize));
+
+    let mut msg = MSG::default();
+    // SAFETY: standard message loop
+    unsafe {
+        while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+            let _ = TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+        if let Some(unregister) = unregister_session {
+            let _ = unregister(hwnd);
+        }
+        if !foreground_hook.is_invalid() {
+            let _ = UnhookWinEvent(foreground_hook);
+        }
+    }
+    STATE.with(|s| s.borrow_mut().take());
+}
+
+fn create_window() -> windows::core::Result<HWND> {
+    // SAFETY: the class is registered with a valid window procedure before the window is created
+    unsafe {
+        let instance = GetModuleHandleW(None)?;
+        let class = WNDCLASSW { lpfnWndProc: Some(window_proc), hInstance: instance.into(), lpszClassName: w!("ReNeoHook"), ..Default::default() };
+        RegisterClassW(&class);
+        // A hidden top-level window: message-only windows don't get WM_POWERBROADCAST
+        CreateWindowExW(WS_EX_TOOLWINDOW, w!("ReNeoHook"), w!("ReNeo hook"), WS_POPUP, 0, 0, 0, 0, None, None, Some(instance.into()), None)
+    }
+}
+
+type WtsUnregister = unsafe extern "system" fn(HWND) -> BOOL;
+
+/// Session notifications (unlock, reconnect). wtsapi32.dll isn't a KnownDLL, so it is loaded explicitly from System32
+/// instead of being linked, which protects against DLL planting next to the executable.
+fn register_session_notification(hwnd: HWND) -> Option<WtsUnregister> {
+    type WtsRegister = unsafe extern "system" fn(HWND, u32) -> BOOL;
+    // SAFETY: the function types match the documented signatures
+    unsafe {
+        let module = LoadLibraryExW(w!("wtsapi32.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32).ok()?;
+        let register: WtsRegister = std::mem::transmute(GetProcAddress(module, s!("WTSRegisterSessionNotification"))?);
+        let unregister: WtsUnregister = std::mem::transmute(GetProcAddress(module, s!("WTSUnRegisterSessionNotification"))?);
+        register(hwnd, NOTIFY_FOR_THIS_SESSION).as_bool().then_some(unregister)
+    }
+}
+
+/// Runs `f` on the hook state. `None` if it's in use further up the stack (a callback re-entered through a Windows
+/// call that dispatches messages), then the caller must pass or retry.
+fn with_state<R>(f: impl FnOnce(&mut HookState) -> R) -> Option<R> {
+    STATE.with(|s| match s.try_borrow_mut() {
+        Ok(mut state) => state.as_mut().map(f),
+        Err(_) => None,
+    })
+}
+
+// ─── Callbacks ─────────────────────────────────────────────────────────────────
+
+unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    // A negative code must be passed on untouched
+    if code >= 0 {
+        // SAFETY: for WH_KEYBOARD_LL, lparam points to a KBDLLHOOKSTRUCT
+        let info = unsafe { &*(lparam.0 as *const KBDLLHOOKSTRUCT) };
+        let down = matches!(wparam.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
+        if with_state(|s| s.on_key(info, down)).unwrap_or(false) {
+            return LRESULT(1);
+        }
+    }
+    // SAFETY: passes the unchanged arguments on
+    unsafe { CallNextHookEx(None, code, wparam, lparam) }
+}
+
+unsafe extern "system" fn foreground_proc(_: HWINEVENTHOOK, _: u32, _: HWND, _: i32, _: i32, _: u32, _: u32) {
+    FOREGROUND_CHANGED.store(true, Ordering::Relaxed);
+}
+
+unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    let retry = |msg| {
+        // SAFETY: plain FFI call
+        let _ = unsafe { PostMessageW(Some(hwnd), msg, WPARAM(0), LPARAM(0)) };
+    };
+    match msg {
+        WM_HOOK_COMMAND if with_state(HookState::handle_commands).is_none() => retry(WM_HOOK_COMMAND),
+        WM_HOOK_RECOVER if with_state(HookState::recover).is_none() => retry(WM_HOOK_RECOVER),
+        WM_TIMER if wparam.0 == WATCHDOG_TIMER => {
+            with_state(|s| s.reinstall_hook());
+        }
+        WM_WTSSESSION_CHANGE
+            if matches!(wparam.0, WTS_CONSOLE_CONNECT | WTS_REMOTE_CONNECT | WTS_SESSION_LOGON | WTS_SESSION_UNLOCK) =>
+        {
+            retry(WM_HOOK_RECOVER)
+        }
+        WM_POWERBROADCAST if wparam.0 == PBT_APMRESUMEAUTOMATIC as usize => retry(WM_HOOK_RECOVER),
+        WM_DESTROY => {
+            // SAFETY: plain FFI call
+            unsafe { PostQuitMessage(0) };
+            return LRESULT(0);
+        }
+        _ => {}
+    }
+    // SAFETY: passes the unchanged arguments on
+    unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+}
+
+// ─── State ─────────────────────────────────────────────────────────────────────
+
+struct HookState {
+    engine: Engine,
+    config: HookConfig,
+    native: NativeLayouts,
+    /// Index into `native` of the last known input locale
+    locale: Option<usize>,
+    out: Output,
+    injector: Injector,
+
+    /// Enabled by the user
+    enabled: bool,
+    /// No ReNeo layout goes with the native layout
+    bypass_no_layout: bool,
+    /// Resulting state after the last update: keys are remapped
+    remapping: bool,
+    /// Numlock state before remapping started, restored afterwards
+    numlock_before: bool,
+
+    status: Arc<Status>,
+    hwnd: HWND,
+    notify: Option<HWND>,
+    commands: Receiver<Command>,
+}
+
+impl HookState {
+    fn should_remap(&self) -> bool {
+        self.enabled && !self.bypass_no_layout
+    }
+
+    /// Called for every key event. Returns whether the original event is swallowed.
+    fn on_key(&mut self, info: &KBDLLHOOKSTRUCT, down: bool) -> bool {
+        // The native layout can change without a foreground window change (Win+Space, Alt+Shift, #111). Comparing the
+        // input locale on key down is cheap, the lookup only happens when something changed.
+        if FOREGROUND_CHANGED.swap(false, Ordering::Relaxed) || (down && self.locale_changed()) {
+            self.check_layout();
+        }
+        if !self.should_remap() {
+            return false;
+        }
+
+        let event = KeyEvent {
+            vk: info.vkCode as u16,
+            scan: Scancode::new(info.scanCode as u16, info.flags.contains(LLKHF_EXTENDED)),
+            down,
+            injected: info.flags.contains(LLKHF_INJECTED),
+        };
+        self.out.clear();
+        let mut platform = NativePlatform { table: self.locale.map(|i| &self.native.get(i).table) };
+        let eat = self.engine.handle(&event, &mut platform, &mut self.out);
+        self.flush();
+        eat
+    }
+
+    fn locale_changed(&self) -> bool {
+        // An unknown locale (console windows) never counts as a change
+        detect::foreground_input_locale().is_some_and(|hkl| self.locale.map(|i| self.native.get(i).hkl) != Some(hkl))
+    }
+
+    /// Chooses the layout for the native layout of the focused window
+    fn check_layout(&mut self) {
+        let native = detect::foreground_input_locale().map(|hkl| self.native.get_or_load(hkl));
+        if native.is_some() {
+            self.locale = native;
+        }
+        let current =
+            Current { layout: self.engine.active_layout_index(), standalone: self.engine.standalone(), remapping: self.should_remap() };
+        let choice = detect::choose_layout(
+            self.engine.layouts(),
+            native.map(|i| self.native.get(i).dll_name.as_deref()),
+            self.config.standalone_mode,
+            self.config.standalone_layout,
+            current,
+        );
+
+        self.engine.set_standalone(choice.standalone);
+        match choice.layout {
+            Some(layout) => {
+                self.bypass_no_layout = false;
+                self.engine.set_active_layout(Some(layout));
+            }
+            None => self.bypass_no_layout = true,
+        }
+        self.on_state_update();
+    }
+
+    /// Called whenever the enabled or bypass state might have changed
+    fn on_state_update(&mut self) {
+        let remap = self.should_remap();
+        if remap && !self.remapping {
+            self.numlock_before = toggled(vk::NUMLOCK);
+            if self.config.auto_numlock && !self.numlock_before {
+                self.toggle_numlock();
+            }
+            // Reset everything that could lead to unwanted locks (Capslock, Kana, which kbdneo uses as layer 4 lock)
+            self.out.clear();
+            let mut platform = NativePlatform { table: self.locale.map(|i| &self.native.get(i).table) };
+            self.engine.reset_states(&mut platform, &mut self.out);
+            self.flush();
+        } else if !remap && self.remapping && toggled(vk::NUMLOCK) != self.numlock_before {
+            self.toggle_numlock();
+        }
+        self.remapping = remap;
+        self.notify(UiNotice::State);
+    }
+
+    fn toggle_numlock(&mut self) {
+        let scan = Scancode::new(0x45, true);
+        self.injector.send_batch(&[
+            Input::Key { vk: vk::NUMLOCK, scan, down: true },
+            Input::Key { vk: vk::NUMLOCK, scan, down: false },
+        ]);
+    }
+
+    /// Sends the engine's output and passes its notices on
+    fn flush(&mut self) {
+        self.injector.send(&self.out);
+        for i in 0..self.out.notices.len() {
+            match self.out.notices[i] {
+                Notice::OskChanged => self.notify(UiNotice::Osk),
+                Notice::StateChanged => self.notify(UiNotice::State),
+                Notice::ToggleOsk => self.notify(UiNotice::ToggleOsk),
+                Notice::ToggleOneHandedMode => {
+                    self.engine.set_one_handed(!self.engine.one_handed());
+                    self.notify(UiNotice::State);
+                }
+            }
+        }
+    }
+
+    fn publish(&self) {
+        let status = &self.status;
+        status.enabled.store(self.enabled, Ordering::Relaxed);
+        status.bypassed.store(self.bypass_no_layout, Ordering::Relaxed);
+        status.layout.store(self.engine.active_layout_index().map_or(0, |i| i + 1), Ordering::Relaxed);
+        status.standalone.store(self.engine.standalone(), Ordering::Relaxed);
+        status.one_handed.store(self.engine.one_handed(), Ordering::Relaxed);
+        status.mod4_lock.store(self.engine.mod4_lock(), Ordering::Relaxed);
+        status.capslock.store(self.engine.capslock(), Ordering::Relaxed);
+        status.osk_layer.store(self.engine.osk_layer(), Ordering::Relaxed);
+    }
+
+    /// Publishes the status and tells the UI. Posting doesn't block, so this is safe in the hook.
+    fn notify(&self, notice: UiNotice) {
+        self.publish();
+        if let Some(target) = self.notify {
+            // SAFETY: plain FFI call
+            let _ = unsafe { PostMessageW(Some(target), WM_HOOK_NOTICE, WPARAM(notice as usize), LPARAM(0)) };
+        }
+    }
+
+    // ─── Hook registration ─────────────────────────────────────────────────────
+
+    fn set_enabled(&mut self, enabled: bool) {
+        self.enabled = enabled;
+        if enabled {
+            self.reinstall_hook();
+            // SAFETY: plain FFI call
+            unsafe { SetTimer(Some(self.hwnd), WATCHDOG_TIMER, WATCHDOG_INTERVAL_MS, None) };
+            self.check_layout();
+        } else {
+            // SAFETY: plain FFI calls with our own handles
+            unsafe {
+                let _ = KillTimer(Some(self.hwnd), WATCHDOG_TIMER);
+                if let Some(hook) = HOOK.take() {
+                    let _ = UnhookWindowsHookEx(hook);
+                }
+            }
+            self.on_state_update();
+        }
+    }
+
+    /// Installs the hook, replacing an existing one. The new hook is installed before the old one is removed, so no
+    /// key event slips through. Callbacks only run while this thread pumps messages, so no event reaches both.
+    fn reinstall_hook(&mut self) {
+        if !self.enabled {
+            return;
+        }
+        // SAFETY: the callback is a valid function for the lifetime of the thread
+        let new = unsafe {
+            let instance = GetModuleHandleW(None).ok();
+            SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_proc), instance.map(Into::into), 0)
+        };
+        if let Ok(new) = new {
+            if let Some(old) = HOOK.replace(Some(new)) {
+                // SAFETY: our own hook handle
+                let _ = unsafe { UnhookWindowsHookEx(old) };
+            }
+        }
+    }
+
+    /// Key events might have been lost (secure desktop, sleep, removed hook): make sure the hook is registered,
+    /// release everything believed to be held and look at the layout again
+    fn recover(&mut self) {
+        self.reinstall_hook();
+        if self.remapping {
+            self.out.clear();
+            let mut platform = NativePlatform { table: self.locale.map(|i| &self.native.get(i).table) };
+            self.engine.release_all_held_keys(&mut platform, &mut self.out);
+            self.flush();
+        } else {
+            self.engine.forget_held_keys();
+        }
+        FOREGROUND_CHANGED.store(true, Ordering::Relaxed);
+        self.notify(UiNotice::Osk);
+    }
+
+    // ─── Commands ──────────────────────────────────────────────────────────────
+
+    fn handle_commands(&mut self) {
+        while let Ok(command) = self.commands.try_recv() {
+            match command {
+                Command::ToggleEnabled => self.set_enabled(!self.enabled),
+                Command::ToggleOneHandedMode => {
+                    self.engine.set_one_handed(!self.engine.one_handed());
+                    self.notify(UiNotice::State);
+                }
+                Command::SelectStandaloneLayout(layout) => {
+                    if layout < self.engine.layouts().len() {
+                        self.config.standalone_layout = Some(layout);
+                        self.check_layout();
+                        self.notify(UiNotice::Osk);
+                    }
+                }
+                Command::Reload(engine, config) => self.reload(*engine, config),
+                Command::Recover => self.recover(),
+                Command::Quit => {
+                    self.set_enabled(false);
+                    // SAFETY: our own window; WM_DESTROY ends the message loop
+                    let _ = unsafe { DestroyWindow(self.hwnd) };
+                    return;
+                }
+            }
+        }
+    }
+
+    fn reload(&mut self, mut engine: Engine, config: HookConfig) {
+        if self.remapping {
+            self.out.clear();
+            let mut platform = NativePlatform { table: self.locale.map(|i| &self.native.get(i).table) };
+            self.engine.release_all_held_keys(&mut platform, &mut self.out);
+            self.flush();
+        }
+        engine.set_one_handed(self.engine.one_handed());
+        self.engine = engine;
+        self.config = config;
+        // Layouts might have been installed or removed
+        self.native = NativeLayouts::load_installed();
+        self.locale = None;
+        self.reinstall_hook();
+        if self.enabled {
+            self.check_layout();
+        }
+        self.notify(UiNotice::Osk);
+    }
+}

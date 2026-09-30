@@ -13,9 +13,11 @@ two disagree and the plan doesn't say otherwise, the D behaviour wins.
 
 - `crates/reneo-core`: everything that can be tested without Windows. Keysyms, layouts, compose, and the key
   handling engine as a state machine: physical key events in, output actions out. Platform queries
-  (native layout lookups, Capslock state) go through the `NativeLayout` trait so tests can fake them.
+  (native layout lookups, Capslock state) go through the `Platform` trait so tests can fake them.
 - `crates/reneo-win`: the Windows side. Keyboard hook thread, input injection, layout detection, tray, OSK,
-  config, logging. Uses `windows` 0.62.
+  config, logging. Uses `windows` 0.62. The hook runs on its own thread (`hook.rs`), which owns the engine; the
+  UI sends it commands and gets posted notices, and reads what it shows from atomics. Until port/07 the binary is
+  a console harness that only hooks when started with `--dev-hook`.
 
 ## Invariants
 
@@ -29,6 +31,16 @@ two disagree and the plan doesn't say otherwise, the D behaviour wins.
   `source/logging.d`. Tested like `dub test --build=unittest-log`.
 - **License: GPL-3.0**, like the D version. Every dependency must be GPL-3.0 compatible.
 
+## Deliberate deviations from the D version
+
+- Native layout tables are built once per input locale (`native.rs`) instead of calling `VkKeyScanEx` and
+  `ToUnicodeEx` on every key press. `ToUnicodeEx` gets the flag that keeps the keyboard state, so dead keys need no
+  second call.
+- Characters that need Ctrl alone (control characters such as U+007F from Ctrl+Backspace) are sent as Unicode: the
+  D version sent the key without Ctrl, which produced the wrong character.
+- Layout driver names are compared ignoring case (the registry has e.g. `KBDGR.DLL`).
+- The driver name lookup activates the input locale only for the hook thread, not the whole process.
+
 ## Streams
 
 | ID | Scope | Status |
@@ -37,8 +49,8 @@ two disagree and the plan doesn't say otherwise, the D behaviour wins.
 | port/02 | Keysyms, layouts (loading and validation) | landed |
 | port/03 | Compose: parser, tree, special modes | landed |
 | port/04 | Engine: layers, modifiers, locks, Capslock, numpad fake shift, one-handed mode, forced modifiers | landed |
-| port/05 | reneo-win: hook thread, injector, native layout tables, layout detection, watchdog, session recovery | not started |
-| port/06 | Config (incl. `%APPDATA%` fallback), redacted logging, elevation check, DLL hardening, localization | not started |
+| port/05 | reneo-win: hook thread, injector, native layout tables, layout detection, watchdog, session recovery | landed |
+| port/06 | Config (incl. `%APPDATA%` fallback), window blacklist, redacted logging, elevation check, DLL hardening (`SetDefaultDllDirectories`), localization | not started |
 | port/07 | Tray: icon A states, native menu, tooltip | not started |
 | port/08 | Parity gate: all ported tests pass, one to two weeks of daily use, then Rust replaces D | not started |
 | ui/01+ | Direct2D OSK (Fluent, finger zones), flyout, settings window, dark menus | not started |

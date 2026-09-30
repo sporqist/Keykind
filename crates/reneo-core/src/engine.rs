@@ -258,6 +258,11 @@ impl Engine {
         self.active.map(|i| &self.layouts[i])
     }
 
+    /// Index into [`Engine::layouts`] of the active layout
+    pub fn active_layout_index(&self) -> Option<usize> {
+        self.active
+    }
+
     /// Selects the layout by index into [`Engine::layouts`], returns whether it changed
     pub fn set_active_layout(&mut self, index: Option<usize>) -> bool {
         let changed = self.active != index;
