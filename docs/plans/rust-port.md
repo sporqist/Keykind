@@ -11,24 +11,26 @@ two disagree and the plan doesn't say otherwise, the D behaviour wins.
 
 ## Crates
 
-- `crates/reneo-core`: everything that can be tested without Windows. Keysyms, layouts, compose, and the key
-  handling engine as a state machine: physical key events in, output actions out. Platform queries
+- `crates/reneo-core`: everything that can be tested without Windows. Keysyms, layouts, compose, settings
+  (config.json), texts in English and German, and the key handling engine as a state machine: physical key events in, output actions out. Platform queries
   (native layout lookups, Capslock state) go through the `Platform` trait so tests can fake them.
 - `crates/reneo-win`: the Windows side. Keyboard hook thread, input injection, layout detection, tray, OSK,
   config, logging. Uses `windows` 0.62. The hook runs on its own thread (`hook.rs`), which owns the engine; the
   UI sends it commands and gets posted notices, and reads what it shows from atomics. Until port/07 the binary is
-  a console harness that only hooks when started with `--dev-hook`.
+  a console harness that only hooks when started with `--dev-hook`. The `file-log` feature builds the debug
+  version shipped with releases (D's `debug-log` build type).
 
 ## Invariants
 
-- **The hook path doesn't allocate, block or panic.** Windows silently removes low-level hooks that exceed
+- **The hook path doesn't allocate, block or panic.** (Debug builds and `file-log` builds format log lines in the
+  hook, like the D version; release builds compile logging out.) Windows silently removes low-level hooks that exceed
   `LowLevelHooksTimeout`. The engine works on pre-sized buffers; anything slow (OSK redraw, tray updates,
   config writes) is posted to the UI thread.
 - **Injected input passes untouched.** Like the D version, the hook ignores all injected events: ReNeo's own, and
   those of other programs (e.g. a password manager's auto-type), which must not be remapped. ReNeo's own events
   additionally carry a marker in `dwExtraInfo`, so logs can tell them apart.
 - **Logs never contain typed text.** Same rule as the D version's `debugWritelnPrivate`, see the D
-  `source/logging.d`. Tested like `dub test --build=unittest-log`.
+  `source/logging.d`. Tested with `cargo test -p reneo-win --features file-log`.
 - **License: GPL-3.0**, like the D version. Every dependency must be GPL-3.0 compatible.
 
 ## Deliberate deviations from the D version
@@ -40,6 +42,10 @@ two disagree and the plan doesn't say otherwise, the D behaviour wins.
   D version sent the key without Ctrl, which produced the wrong character.
 - Layout driver names are compared ignoring case (the registry has e.g. `KBDGR.DLL`).
 - The driver name lookup activates the input locale only for the hook thread, not the whole process.
+- Window titles for the blacklist are read with `InternalGetWindowText`, which never sends a message to a possibly
+  hanging window. Blacklist patterns use the `regex` crate (linear time) instead of D's `std.regex`.
+- Hotkeys also accept letters and digits ("Win+A"); D only accepted names of its `VKEY` enum.
+- config.json keeps the key order of config.default.json when it's written back.
 
 ## Streams
 
@@ -50,8 +56,8 @@ two disagree and the plan doesn't say otherwise, the D behaviour wins.
 | port/03 | Compose: parser, tree, special modes | landed |
 | port/04 | Engine: layers, modifiers, locks, Capslock, numpad fake shift, one-handed mode, forced modifiers | landed |
 | port/05 | reneo-win: hook thread, injector, native layout tables, layout detection, watchdog, session recovery | landed |
-| port/06 | Config (incl. `%APPDATA%` fallback), window blacklist, redacted logging, elevation check, DLL hardening (`SetDefaultDllDirectories`), localization | not started |
-| port/07 | Tray: icon A states, native menu, tooltip | not started |
+| port/06 | Config (incl. `%APPDATA%` fallback), window blacklist, redacted logging, elevation check, DLL hardening (`SetDefaultDllDirectories`), localization | landed |
+| port/07 | Tray: icon A states, native menu, tooltip, global hotkeys (`RegisterHotKey`), reload, open settings / log folder | not started |
 | port/08 | Parity gate: all ported tests pass, one to two weeks of daily use, then Rust replaces D | not started |
 | ui/01+ | Direct2D OSK (Fluent, finger zones), flyout, settings window, dark menus | not started |
 

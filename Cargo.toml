@@ -10,7 +10,10 @@ repository = "https://github.com/sporqist/ReNeo"
 
 [workspace.dependencies]
 serde      = { version = "1.0", features = ["derive"] }
-serde_json = "1.0"
+serde_json = { version = "1.0", features = ["preserve_order"] }
+# Window title blacklist in config.json. Matching takes linear time, so window titles (controlled by other
+# programs) can't stall the hook thread.
+regex      = "1.11"
 
 [profile.release]
 opt-level     = 3

@@ -17,12 +17,14 @@ use std::thread::{self, JoinHandle};
 
 use reneo_core::engine::{Engine, Input, KeyEvent, Notice, Output};
 use reneo_core::keys::{vk, Scancode};
+use regex::Regex;
 use windows::core::{s, w, BOOL};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32};
 use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, KillTimer,
+    CallNextHookEx, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetForegroundWindow, GetMessageW,
+    InternalGetWindowText, KillTimer,
     PostMessageW, PostQuitMessage, RegisterClassW, SetTimer, SetWindowsHookExW, TranslateMessage,
     UnhookWindowsHookEx, EVENT_SYSTEM_FOREGROUND, HHOOK, KBDLLHOOKSTRUCT, LLKHF_EXTENDED, LLKHF_INJECTED, MSG,
     PBT_APMRESUMEAUTOMATIC, WH_KEYBOARD_LL, WINEVENT_OUTOFCONTEXT, WM_APP, WM_DESTROY, WM_KEYDOWN,
@@ -63,6 +65,8 @@ pub struct HookConfig {
     pub standalone_layout: Option<usize>,
     /// Turn Numlock on while remapping: some programs misinterpret numpad keys without it (#32)
     pub auto_numlock: bool,
+    /// The hook is bypassed in windows whose title matches one of these
+    pub blacklist: Vec<Regex>,
 }
 
 pub struct HookSetup {
@@ -91,6 +95,8 @@ pub struct Status {
     pub enabled: AtomicBool,
     /// Enabled, but no ReNeo layout goes with the native layout
     pub bypassed: AtomicBool,
+    /// Enabled, but the focused window is on the blacklist
+    pub blacklisted: AtomicBool,
     /// Index of the active layout plus one, 0 for none
     layout: AtomicUsize,
     pub standalone: AtomicBool,
@@ -169,6 +175,8 @@ thread_local! {
 
 /// Set by the foreground window hook, the layout is checked again on the next key event
 static FOREGROUND_CHANGED: AtomicBool = AtomicBool::new(false);
+/// The foreground window hook couldn't check the blacklist, the next key event does
+static BLACKLIST_PENDING: AtomicBool = AtomicBool::new(false);
 
 fn run(setup: HookSetup, status: Arc<Status>, commands: Receiver<Command>, ready: mpsc::SyncSender<Result<isize, String>>) {
     let hwnd = match create_window() {
@@ -188,6 +196,7 @@ fn run(setup: HookSetup, status: Arc<Status>, commands: Receiver<Command>, ready
         injector: Injector::new(),
         enabled: false,
         bypass_no_layout: false,
+        bypass_blacklist: false,
         remapping: false,
         numlock_before: false,
         status,
@@ -203,7 +212,13 @@ fn run(setup: HookSetup, status: Arc<Status>, commands: Receiver<Command>, ready
     // SAFETY: the callback is a valid function for the lifetime of the thread
     let foreground_hook =
         unsafe { SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(foreground_proc), 0, 0, WINEVENT_OUTOFCONTEXT) };
+    if foreground_hook.is_invalid() {
+        debug_log!("Could not install foreground window hook!");
+    }
     let unregister_session = register_session_notification(hwnd);
+    if unregister_session.is_none() {
+        debug_log!("Could not register for session notifications!");
+    }
 
     with_state(|s| s.set_enabled(true));
     let _ = ready.send(Ok(hwnd.0 as isize));
@@ -276,8 +291,11 @@ unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARA
     unsafe { CallNextHookEx(None, code, wparam, lparam) }
 }
 
-unsafe extern "system" fn foreground_proc(_: HWINEVENTHOOK, _: u32, _: HWND, _: i32, _: i32, _: u32, _: u32) {
+unsafe extern "system" fn foreground_proc(_: HWINEVENTHOOK, _: u32, hwnd: HWND, _: i32, _: i32, _: u32, _: u32) {
     FOREGROUND_CHANGED.store(true, Ordering::Relaxed);
+    if with_state(|s| s.check_blacklist(hwnd)).is_none() {
+        BLACKLIST_PENDING.store(true, Ordering::Relaxed);
+    }
 }
 
 unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
@@ -294,9 +312,13 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
         WM_WTSSESSION_CHANGE
             if matches!(wparam.0, WTS_CONSOLE_CONNECT | WTS_REMOTE_CONNECT | WTS_SESSION_LOGON | WTS_SESSION_UNLOCK) =>
         {
+            debug_log!("Session unlocked or reconnected");
             retry(WM_HOOK_RECOVER)
         }
-        WM_POWERBROADCAST if wparam.0 == PBT_APMRESUMEAUTOMATIC as usize => retry(WM_HOOK_RECOVER),
+        WM_POWERBROADCAST if wparam.0 == PBT_APMRESUMEAUTOMATIC as usize => {
+            debug_log!("Resumed from sleep");
+            retry(WM_HOOK_RECOVER)
+        }
         WM_DESTROY => {
             // SAFETY: plain FFI call
             unsafe { PostQuitMessage(0) };
@@ -323,6 +345,8 @@ struct HookState {
     enabled: bool,
     /// No ReNeo layout goes with the native layout
     bypass_no_layout: bool,
+    /// The focused window is on the blacklist
+    bypass_blacklist: bool,
     /// Resulting state after the last update: keys are remapped
     remapping: bool,
     /// Numlock state before remapping started, restored afterwards
@@ -336,13 +360,17 @@ struct HookState {
 
 impl HookState {
     fn should_remap(&self) -> bool {
-        self.enabled && !self.bypass_no_layout
+        self.enabled && !self.bypass_no_layout && !self.bypass_blacklist
     }
 
     /// Called for every key event. Returns whether the original event is swallowed.
     fn on_key(&mut self, info: &KBDLLHOOKSTRUCT, down: bool) -> bool {
         // The native layout can change without a foreground window change (Win+Space, Alt+Shift, #111). Comparing the
         // input locale on key down is cheap, the lookup only happens when something changed.
+        if BLACKLIST_PENDING.swap(false, Ordering::Relaxed) {
+            // SAFETY: plain FFI call
+            self.check_blacklist(unsafe { GetForegroundWindow() });
+        }
         if FOREGROUND_CHANGED.swap(false, Ordering::Relaxed) || (down && self.locale_changed()) {
             self.check_layout();
         }
@@ -356,6 +384,7 @@ impl HookState {
             down,
             injected: info.flags.contains(LLKHF_INJECTED),
         };
+        log_key_event(&self.engine, &event);
         self.out.clear();
         let mut platform = NativePlatform { table: self.locale.map(|i| &self.native.get(i).table) };
         let eat = self.engine.handle(&event, &mut platform, &mut self.out);
@@ -368,9 +397,35 @@ impl HookState {
         detect::foreground_input_locale().is_some_and(|hkl| self.locale.map(|i| self.native.get(i).hkl) != Some(hkl))
     }
 
+    /// Bypasses the hook while a window on the blacklist has focus
+    fn check_blacklist(&mut self, hwnd: HWND) {
+        let mut buffer = [0u16; 256];
+        // Unlike GetWindowText, this never sends a message, which could block on a hanging window
+        // SAFETY: valid buffer
+        let length = unsafe { InternalGetWindowText(hwnd, &mut buffer) }.max(0) as usize;
+        let title = String::from_utf16_lossy(&buffer[..length]);
+        log_foreground_title(&title);
+
+        let blacklisted = self.config.blacklist.iter().any(|pattern| pattern.is_match(&title));
+        if blacklisted {
+            debug_log!("Current window is in blacklist");
+        }
+        if blacklisted != self.bypass_blacklist {
+            self.bypass_blacklist = blacklisted;
+            self.on_state_update();
+        }
+    }
+
     /// Chooses the layout for the native layout of the focused window
     fn check_layout(&mut self) {
         let native = detect::foreground_input_locale().map(|hkl| self.native.get_or_load(hkl));
+        match native {
+            Some(index) => {
+                let entry = self.native.get(index);
+                debug_log!("Input locale {:?} uses {:?}", entry.hkl, entry.dll_name);
+            }
+            None => debug_log!("Input locale unknown"),
+        }
         if native.is_some() {
             self.locale = native;
         }
@@ -388,9 +443,16 @@ impl HookState {
         match choice.layout {
             Some(layout) => {
                 self.bypass_no_layout = false;
-                self.engine.set_active_layout(Some(layout));
+                if self.engine.set_active_layout(Some(layout)) {
+                    debug_log!("Changing keyboard layout to {}", self.engine.layouts()[layout].name);
+                }
             }
-            None => self.bypass_no_layout = true,
+            None => {
+                if !self.bypass_no_layout {
+                    debug_log!("No matching layout found, bypassing keyboard hook");
+                }
+                self.bypass_no_layout = true;
+            }
         }
         self.on_state_update();
     }
@@ -399,6 +461,7 @@ impl HookState {
     fn on_state_update(&mut self) {
         let remap = self.should_remap();
         if remap && !self.remapping {
+            debug_log!("Keyboard hook active");
             self.numlock_before = toggled(vk::NUMLOCK);
             if self.config.auto_numlock && !self.numlock_before {
                 self.toggle_numlock();
@@ -408,8 +471,11 @@ impl HookState {
             let mut platform = NativePlatform { table: self.locale.map(|i| &self.native.get(i).table) };
             self.engine.reset_states(&mut platform, &mut self.out);
             self.flush();
-        } else if !remap && self.remapping && toggled(vk::NUMLOCK) != self.numlock_before {
-            self.toggle_numlock();
+        } else if !remap && self.remapping {
+            debug_log!("Keyboard hook inactive");
+            if toggled(vk::NUMLOCK) != self.numlock_before {
+                self.toggle_numlock();
+            }
         }
         self.remapping = remap;
         self.notify(UiNotice::State);
@@ -443,6 +509,7 @@ impl HookState {
         let status = &self.status;
         status.enabled.store(self.enabled, Ordering::Relaxed);
         status.bypassed.store(self.bypass_no_layout, Ordering::Relaxed);
+        status.blacklisted.store(self.bypass_blacklist, Ordering::Relaxed);
         status.layout.store(self.engine.active_layout_index().map_or(0, |i| i + 1), Ordering::Relaxed);
         status.standalone.store(self.engine.standalone(), Ordering::Relaxed);
         status.one_handed.store(self.engine.one_handed(), Ordering::Relaxed);
@@ -468,6 +535,7 @@ impl HookState {
             self.reinstall_hook();
             // SAFETY: plain FFI call
             unsafe { SetTimer(Some(self.hwnd), WATCHDOG_TIMER, WATCHDOG_INTERVAL_MS, None) };
+            debug_log!("Keyboard hook registered");
             self.check_layout();
         } else {
             // SAFETY: plain FFI calls with our own handles
@@ -477,6 +545,7 @@ impl HookState {
                     let _ = UnhookWindowsHookEx(hook);
                 }
             }
+            debug_log!("Keyboard hook unregistered");
             self.on_state_update();
         }
     }
@@ -492,11 +561,14 @@ impl HookState {
             let instance = GetModuleHandleW(None).ok();
             SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_proc), instance.map(Into::into), 0)
         };
-        if let Ok(new) = new {
-            if let Some(old) = HOOK.replace(Some(new)) {
-                // SAFETY: our own hook handle
-                let _ = unsafe { UnhookWindowsHookEx(old) };
+        match new {
+            Ok(new) => {
+                if let Some(old) = HOOK.replace(Some(new)) {
+                    // SAFETY: our own hook handle
+                    let _ = unsafe { UnhookWindowsHookEx(old) };
+                }
             }
+            Err(e) => debug_log!("Could not register the keyboard hook: {e}"),
         }
     }
 
@@ -505,6 +577,7 @@ impl HookState {
     fn recover(&mut self) {
         self.reinstall_hook();
         if self.remapping {
+            debug_log!("Releasing all held keys");
             self.out.clear();
             let mut platform = NativePlatform { table: self.locale.map(|i| &self.native.get(i).table) };
             self.engine.release_all_held_keys(&mut platform, &mut self.out);
@@ -563,5 +636,88 @@ impl HookState {
             self.check_layout();
         }
         self.notify(UiNotice::Osk);
+    }
+}
+
+// ─── Logging ───────────────────────────────────────────────────────────────────
+
+/// Logs a key event. Keys that produce text only appear as "text key" in the shareable log.
+fn log_key_event(engine: &Engine, event: &KeyEvent) {
+    if !crate::logging::ENABLED {
+        return;
+    }
+    let flags = format!(
+        "{}{}{}",
+        if event.injected { "(injected) " } else { "           " },
+        if event.down { "(down) " } else { " (up)  " },
+        if event.scan.extended { "(Ext) " } else { "      " },
+    );
+    let detail = format!("| Scan 0x{:04X} | {} (0x{:02X})", event.scan.code, vk::name(event.vk).unwrap_or("?"), event.vk);
+    if engine.is_non_text_key(event.vk, event.scan) {
+        debug_log!("{flags}{detail}");
+    } else {
+        debug_log_private!(format_args!("{flags}| text key"), "{flags}{detail}");
+    }
+}
+
+fn log_foreground_title(title: &str) {
+    debug_log_private!("Changed foreground window", "Changed to window with title '{title}'");
+}
+
+#[cfg(all(test, feature = "file-log"))]
+mod tests {
+    use std::fs;
+    use std::path::Path;
+
+    use reneo_core::compose::Compose;
+    use reneo_core::engine::EngineConfig;
+    use reneo_core::keysym::Keysyms;
+    use reneo_core::layout::parse_layouts;
+
+    use super::*;
+    use crate::logging;
+
+    /// The log of the shipped debug version must not contain typed text. Characters and compose input never reach the
+    /// log (the engine doesn't log), so this types a "secret" as physical keys and as a Unicode packet, and switches to
+    /// a window with a telling title.
+    #[test]
+    fn shareable_log_contains_no_typed_text() {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let keysyms = Keysyms::parse(&fs::read_to_string(repo.join("keysymdef.h")).unwrap());
+        let layouts = parse_layouts(&fs::read_to_string(repo.join("layouts.json")).unwrap(), &keysyms).unwrap();
+        let neo = layouts.iter().position(|layout| layout.name == "Neo").unwrap();
+        let compose = Compose::from_modules(&[], &[], &keysyms);
+        let mut engine = Engine::new(layouts, keysyms, compose, EngineConfig::default());
+        engine.set_active_layout(Some(neo));
+
+        let dir = std::env::temp_dir().join(format!("reneo_log_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        logging::start_file_logging(true, &dir, 7);
+
+        let key = |vk, scan, down, injected| log_key_event(&engine, &KeyEvent { vk, scan: Scancode::new(scan, false), down, injected });
+        // "secret" on its QWERTZ positions
+        let secret = [(0x53, 0x1F), (0x45, 0x12), (0x43, 0x2E), (0x52, 0x13), (0x45, 0x12), (0x54, 0x14)];
+        for (vk, scan) in secret {
+            key(vk, scan, true, false);
+            key(vk, scan, false, false);
+        }
+        // Mod3 in the Neo layout: modifiers stay visible
+        key(vk::CAPITAL, 0x3A, true, false);
+        // Unicode packets carry the character in the scancode field
+        key(vk::PACKET, u16::from(b'q'), true, true);
+        log_foreground_title("Secret plans - Editor");
+
+        let log = fs::read_to_string(logging::current_log_path().unwrap()).unwrap();
+        logging::stop_file_logging();
+        fs::remove_dir_all(&dir).unwrap();
+
+        assert!(log.contains("text key"), "{log}");
+        assert!(log.contains("CAPITAL"), "{log}");
+        assert!(log.contains("Changed foreground window"), "{log}");
+        assert!(!log.contains("KEY_") && !log.contains("PACKET") && !log.contains("Secret"), "{log}");
+        for (_, scan) in secret {
+            assert!(!log.contains(&format!("Scan 0x{scan:04X}")), "{log}");
+        }
+        assert!(!log.contains(&format!("Scan 0x{:04X}", b'q')), "{log}");
     }
 }

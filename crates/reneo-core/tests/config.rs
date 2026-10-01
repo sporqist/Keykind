@@ -1,0 +1,144 @@
+mod common;
+
+use std::fs;
+use std::path::PathBuf;
+
+use common::repo_file;
+use reneo_core::config::{config_dir, hotkey_mods, load, merge, read_json, Config, Hotkey};
+use reneo_core::keys::{vk, Scancode};
+use reneo_core::localization::Language;
+use serde_json::{json, Value};
+
+fn defaults() -> Value {
+    read_json(&repo_file("config.default.json"), Language::English).unwrap()
+}
+
+/// A fresh directory under the system temp directory
+fn temp_dir(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("reneo_test_{name}_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+#[test]
+fn shipped_defaults() {
+    let config = Config::from_json(&defaults()).unwrap();
+    assert!(config.standalone_mode);
+    assert_eq!(config.standalone_layout, "Neo");
+    assert_eq!(config.language, Language::German);
+    assert_eq!(config.debug_log_retention_days, 7);
+    assert_eq!(config.hotkeys.toggle_activation, Some(Hotkey { modifiers: hotkey_mods::NOREPEAT | hotkey_mods::SHIFT, vk: 0x13 }));
+    assert_eq!(config.hotkeys.toggle_osk, None);
+    assert_eq!(config.mirror_key, Scancode::new(0x39, false));
+    assert_eq!(config.mirror_map[&Scancode::new(0x02, false)], Scancode::new(0x0B, false));
+    assert!(config.blacklist.is_empty());
+}
+
+#[test]
+fn shipped_example_configs_apply() {
+    for name in ["config.neo.json", "config.bone.json", "config.3l.json", "config.neoqwertz.json"] {
+        let mut json = defaults();
+        merge(&read_json(&repo_file(name), Language::English).unwrap(), &mut json);
+        Config::from_json(&json).unwrap_or_else(|e| panic!("{name}: {e}"));
+    }
+}
+
+#[test]
+fn user_settings_override_defaults() {
+    let mut json = defaults();
+    let user = json!({
+        "language": "english",
+        "osk": { "numpad": false },
+        "oneHandedMode": { "mirrorMap": { "10": "19" } },
+        "blacklist": [{ "windowTitle": "^Remote Desktop" }],
+        "unknownSetting": 1,
+    });
+    merge(&user, &mut json);
+
+    // Nested objects are merged, the mirror map is replaced
+    assert_eq!(json["osk"]["numpad"], false);
+    assert_eq!(json["osk"]["layout"], "iso");
+    assert_eq!(json["oneHandedMode"]["mirrorMap"].as_object().unwrap().len(), 1);
+    assert_eq!(json["oneHandedMode"]["mirrorKey"], "39");
+    assert_eq!(json["unknownSetting"], 1);
+
+    let config = Config::from_json(&json).unwrap();
+    assert_eq!(config.language, Language::English);
+    assert!(config.blacklist[0].is_match("Remote Desktop Connection"));
+    assert!(!config.blacklist[0].is_match("Notepad - Remote Desktop"));
+}
+
+#[test]
+fn invalid_settings_give_helpful_errors() {
+    let error = |user: Value| {
+        let mut json = defaults();
+        merge(&user, &mut json);
+        Config::from_json(&json).unwrap_err()
+    };
+    assert!(error(json!({ "language": "klingon" })).contains("language"));
+    assert!(error(json!({ "language": "english", "autoNumlock": "yes" })).contains("autoNumlock"));
+    assert!(error(json!({ "language": "english", "hotkeys": { "toggleOSK": "Hyper+F1" } })).contains("Hyper"));
+    assert!(error(json!({ "language": "english", "blacklist": [{ "title": "x" }] })).contains("windowTitle"));
+    assert!(error(json!({ "language": "english", "blacklist": [{ "windowTitle": "(" }] })).contains("'('"));
+    assert!(error(json!({ "language": "german", "oneHandedMode": { "mirrorKey": "space" } })).contains("Ungültige Einstellung"));
+}
+
+#[test]
+fn hotkeys() {
+    let parse = |spec| Hotkey::parse(spec, Language::English);
+    let hotkey = parse("ctrl + alt + F12").unwrap();
+    assert_eq!(hotkey.modifiers, hotkey_mods::NOREPEAT | hotkey_mods::CONTROL | hotkey_mods::ALT);
+    assert_eq!(hotkey.vk, 0x7B);
+    assert_eq!(hotkey.label(Language::German), "Strg+Alt+F12");
+    assert_eq!(parse("Win+Shift+a").unwrap().label(Language::English), "Win+Shift+A");
+    assert_eq!(parse("Shift+Pause").unwrap().label(Language::English), "Shift+Pause");
+    assert_eq!(parse("Pause").unwrap().vk, 0x13);
+    assert_eq!(parse("Win+Left").unwrap().vk, vk::LEFT);
+    assert!(parse("Ctrl+Nope").unwrap_err().contains("Nope"));
+}
+
+#[test]
+fn config_dir_prefers_the_program_folder() {
+    let root = temp_dir("config_dir");
+    let (exe, appdata) = (root.join("exe"), root.join("appdata"));
+    fs::create_dir_all(&exe).unwrap();
+
+    // Writable program folder without any config.json: portable install
+    assert_eq!(config_dir(&exe, Some(&appdata)).unwrap(), exe);
+    // An existing config.json in %APPDATA% wins over a writable program folder
+    fs::create_dir_all(appdata.join("ReNeo")).unwrap();
+    fs::write(appdata.join("ReNeo").join("config.json"), "{}").unwrap();
+    assert_eq!(config_dir(&exe, Some(&appdata)).unwrap(), appdata.join("ReNeo"));
+    // ... unless the program folder has one too
+    fs::write(exe.join("config.json"), "{}").unwrap();
+    assert_eq!(config_dir(&exe, Some(&appdata)).unwrap(), exe);
+
+    // A program folder that can't be written (here: doesn't exist) falls back to %APPDATA%, which is created
+    let fresh_appdata = root.join("fresh");
+    assert_eq!(config_dir(&root.join("missing"), Some(&fresh_appdata)).unwrap(), fresh_appdata.join("ReNeo"));
+    assert!(fresh_appdata.join("ReNeo").is_dir());
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn load_writes_the_combined_settings_back() {
+    let exe = temp_dir("load");
+    fs::copy(repo_file("config.default.json"), exe.join("config.default.json")).unwrap();
+    fs::write(exe.join("config.json"), r#"{ "language": "english", "autoNumlock": false }"#).unwrap();
+
+    let loaded = load(&exe, None).unwrap();
+    assert_eq!(loaded.dir, exe);
+    assert!(loaded.write_error.is_none());
+    assert!(!loaded.config.auto_numlock);
+
+    let written = fs::read_to_string(exe.join("config.json")).unwrap();
+    assert!(written.contains("\n    \"standaloneLayout\": \"Neo\""), "{written}");
+    assert!(written.contains("\"autoNumlock\": false"));
+    // Keys keep the order of config.default.json
+    assert!(written.find("standaloneLayout").unwrap() < written.find("oneHandedMode").unwrap());
+
+    fs::write(exe.join("config.json"), "{ broken").unwrap();
+    assert!(load(&exe, None).unwrap_err().contains("config.json"));
+    fs::remove_dir_all(exe).unwrap();
+}
