@@ -60,7 +60,7 @@ two disagree and the plan doesn't say otherwise, the D behaviour wins.
 | port/05 | reneo-win: hook thread, injector, native layout tables, layout detection, watchdog, session recovery | landed |
 | port/06 | Config (incl. `%APPDATA%` fallback), window blacklist, redacted logging, elevation check, DLL hardening (`SetDefaultDllDirectories`), localization | landed |
 | port/07 | Tray: icon A states, native menu, tooltip, global hotkeys (`RegisterHotKey`), reload, open settings / log folder | landed |
-| port/08 | Parity gate: all ported tests pass, one to two weeks of daily use, then Rust replaces D | not started |
+| port/08 | Parity gate: all ported tests pass, one to two weeks of daily use, then Rust replaces D. Release ZIPs via `scripts/package-rust.ps1` (`ReNeo-Rust_*.zip`, also a CI artifact) | in progress |
 | ui/01+ | Direct2D OSK (Fluent, finger zones), flyout, settings window, dark menus | not started |
 
 Designs: [ReNeo UI designs](https://claude.ai/artifact/Nj2wCtn5fpKUXZLveUTv4g) (approved: icon A, menu flyout C,

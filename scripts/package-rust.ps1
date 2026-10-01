@@ -1,0 +1,65 @@
+<#
+.SYNOPSIS
+Builds the Rust version of ReNeo and packs one ZIP file per layout family: ReNeo-Rust_<Family>.zip.
+
+.DESCRIPTION
+Run from the repository root. Each ZIP contains a ReNeo folder with reneo.exe, the debug version reneo_debug.exe
+(writes a redacted log after asking), the data files and the family's config as config.default.json. README HTML
+files are included if they exist (the release workflow renders them with Pandoc).
+
+Builds go to target\package, so a ReNeo running from target\release doesn't block the build.
+
+.EXAMPLE
+.\scripts\package-rust.ps1 -Version v2.0.0
+#>
+param(
+    # Shown in the tray menu, e.g. the release tag. Empty means development build.
+    [string]$Version = "",
+    [string]$OutDir = "dist"
+)
+
+$ErrorActionPreference = "Stop"
+$targetDir = "target\package"
+$families = [ordered]@{ Neo = "config.neo.json"; NeoQwertz = "config.neoqwertz.json"; Bone = "config.bone.json"; "3l" = "config.3l.json" }
+
+function Build([string[]]$extraArgs) {
+    cargo build --release --locked -p reneo-win --target-dir $targetDir @extraArgs
+    if ($LASTEXITCODE -ne 0) { throw "cargo build $extraArgs failed" }
+}
+
+$env:RENEO_VERSION = $Version
+try {
+    $staging = Join-Path $OutDir "staging"
+    $package = Join-Path $staging "ReNeo"
+    if (Test-Path $staging) { Remove-Item -Recurse -Force $staging }
+    New-Item -ItemType Directory -Force $package | Out-Null
+
+    Build @("--features", "file-log")
+    Copy-Item "$targetDir\release\reneo.exe" (Join-Path $package "reneo_debug.exe")
+    Build @()
+    Copy-Item "$targetDir\release\reneo.exe" (Join-Path $package "reneo.exe")
+} finally {
+    Remove-Item Env:\RENEO_VERSION -ErrorAction SilentlyContinue
+}
+
+$files = @("compose", "docs", "COPYING", "keysymdef.h", "layouts.json", "README.md", "README_EN.md")
+$files += @("README.html", "README_EN.html") | Where-Object { Test-Path $_ }
+Copy-Item -Recurse -Path $files -Destination $package
+# Plans are for developers
+Remove-Item -Recurse -Force (Join-Path $package "docs\plans")
+
+foreach ($family in $families.Keys) {
+    Copy-Item -Force $families[$family] (Join-Path $package "config.default.json")
+    $zip = Join-Path (Resolve-Path $OutDir) "ReNeo-Rust_$family.zip"
+    if (Test-Path $zip) { Remove-Item $zip }
+    # Zipped from the staging folder, so the entries are under "ReNeo\" like in the D version's ZIP files
+    Push-Location $staging
+    try {
+        7z a -tzip $zip ReNeo | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "7z failed for $zip" }
+    } finally {
+        Pop-Location
+    }
+    Write-Host "Created $zip"
+}
+Remove-Item -Recurse -Force $staging

@@ -10,3 +10,6 @@ config.json
 *.pdb
 /reneo-test*
 /target/
+
+# Packages of scripts/package-rust.ps1
+dist/

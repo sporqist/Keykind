@@ -42,6 +42,13 @@ jobs:
         run: ren reneo.exe reneo_debug.exe
       - name: Compile release version with Dub
         run: dub build --compiler=ldc2 --build=release
+      # Rust version (docs/plans/rust-port.md), packaged before the steps below move the files away
+      - name: Run Rust tests
+        run: cargo test --workspace --locked
+      - name: Run Rust tests with file logging
+        run: cargo test -p reneo-win --features file-log --locked
+      - name: Package Rust version
+        run: .\scripts\package-rust.ps1 -Version $Env:GITHUB_REF.Substring(10)
       - name: Create directory for ZIP file
         run: mkdir ReNeo
       - name: Move release files into directory (except default config)
@@ -63,7 +70,7 @@ jobs:
       - name: Create 3l ZIP file
         run: 7z a -tzip ReNeo_3l.zip ReNeo\
       - name: Create checksums
-        run: Get-FileHash ReNeo_*.zip -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } | Set-Content -Encoding ascii SHA256SUMS.txt
+        run: Get-FileHash ReNeo_*.zip,dist\ReNeo-Rust_*.zip -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } | Set-Content -Encoding ascii SHA256SUMS.txt
       - name: Create Release
         uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
         with:
@@ -74,4 +81,5 @@ jobs:
             ReNeo_NeoQwertz.zip
             ReNeo_Bone.zip
             ReNeo_3l.zip
+            dist/ReNeo-Rust_*.zip
             SHA256SUMS.txt

@@ -457,12 +457,11 @@ pub fn tooltip(language: Language, status: &Snapshot, layouts: &[(String, Option
     lines.join("\n")
 }
 
+/// The release workflow sets `RENEO_VERSION` to the tag, other builds are development builds
 fn version_label(language: Language) -> String {
-    let version = env!("CARGO_PKG_VERSION");
-    if version.contains("-dev") {
-        text(language, Text::MenuDevelopmentVersion, &[])
-    } else {
-        format!("ReNeo {version}")
+    match option_env!("RENEO_VERSION") {
+        Some(version) if !version.is_empty() => format!("ReNeo {version}"),
+        _ => text(language, Text::MenuDevelopmentVersion, &[]),
     }
 }
 
