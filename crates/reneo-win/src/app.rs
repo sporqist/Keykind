@@ -1,0 +1,522 @@
+//! The UI thread: tray icon, tray menu and global hotkeys.
+//!
+//! Ported from `WndProc`, `handleMenuCommand`, `buildContextMenu`, `updateTrayTooltip` and `run` (source/app.d).
+//! Key handling runs on the hook thread; this thread sends it [`Command`]s and shows its [`Status`]. The menu is
+//! built from the status each time it opens, so it can't go stale.
+
+use std::cell::{Cell, RefCell};
+use std::error::Error;
+use std::path::{Path, PathBuf};
+
+use reneo_core::config::{self, Config};
+use reneo_core::localization::{text, Language, Text};
+use windows::core::{w, HSTRING, PCWSTR};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, UnregisterHotKey, HOT_KEY_MODIFIERS};
+use windows::Win32::UI::Shell::ShellExecuteW;
+use windows::Win32::UI::WindowsAndMessaging::{
+    AppendMenuW, CheckMenuRadioItem, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow,
+    DispatchMessageW, GetMessageW, MessageBoxW, PostQuitMessage, RegisterClassW, RegisterWindowMessageW,
+    SetMenuDefaultItem, TranslateMessage, HMENU, MB_ICONERROR, MB_OK, MENU_ITEM_FLAGS, MESSAGEBOX_STYLE, MF_BYPOSITION,
+    MF_CHECKED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, MSG, SW_SHOWNORMAL, WM_CLOSE,
+    WM_CONTEXTMENU, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_HOTKEY, WM_LBUTTONDBLCLK, WM_SETTINGCHANGE,
+    WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
+};
+
+use crate::hook::{Command, HookSetup, HookThread, Snapshot, UiNotice, WM_HOOK_NOTICE};
+use crate::setup::{self, Setup};
+use crate::tray::{TrayIcon, TrayIcons, TrayState, NIN_KEYSELECT, WM_TRAYICON};
+
+const TRAY_ICON_ID: u32 = 0x1000;
+
+// Menu commands
+const ID_ACTIVATE: u32 = 0x1100;
+const ID_RELOAD: u32 = 0x1101;
+const ID_ONE_HANDED_MODE: u32 = 0x1103;
+const ID_OPEN_SETTINGS: u32 = 0x1104;
+const ID_OPEN_LOG_FOLDER: u32 = 0x1105;
+const ID_VERSION: u32 = 0x110E;
+const ID_QUIT: u32 = 0x110F;
+/// Plus the layout index
+const ID_LAYOUT: u32 = 0x1200;
+
+// Global hotkeys
+const HOTKEY_ACTIVATION: i32 = 1;
+const HOTKEY_ONE_HANDED_MODE: i32 = 3;
+
+/// Mod3+F10 always toggles one-handed mode, also without a configured hotkey
+const BUILTIN_ONE_HANDED_HOTKEY: &str = "M3+F10";
+
+thread_local! {
+    static APP: RefCell<Option<App>> = const { RefCell::new(None) };
+    /// A status notice arrived while the app was busy (e.g. showing the menu)
+    static REFRESH_PENDING: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Runs ReNeo until it's quit from the tray menu
+pub fn run(data_dir: PathBuf, setup: Setup, log_dir: PathBuf) -> Result<(), Box<dyn Error>> {
+    // SAFETY: the class is registered with a valid window procedure before the window is created
+    let hwnd = unsafe {
+        let instance = GetModuleHandleW(None)?;
+        let class = WNDCLASSW { lpfnWndProc: Some(window_proc), hInstance: instance.into(), lpszClassName: w!("ReNeo"), ..Default::default() };
+        RegisterClassW(&class);
+        CreateWindowExW(WS_EX_TOOLWINDOW, w!("ReNeo"), w!("ReNeo"), WS_POPUP, 0, 0, 0, 0, None, None, Some(instance.into()), None)?
+    };
+    // SAFETY: plain FFI call
+    let taskbar_created = unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) };
+
+    let Setup { config, config_dir, engine, hook } = setup;
+    let layouts = layout_names(&engine);
+    let hook = HookThread::spawn(HookSetup { engine, config: hook, notify: Some(hwnd.0 as isize) })?;
+
+    let icons = TrayIcons::load();
+    let mut tray = TrayIcon::new(hwnd, TRAY_ICON_ID, icons.as_ref().map(|i| i.get(TrayState::Active)).unwrap_or_default());
+    tray.show();
+
+    let mut app = App { hwnd, data_dir, config_dir, log_dir, config, layouts, hook: Some(hook), tray, icons, taskbar_created, quitting: false };
+    app.register_hotkeys();
+    app.refresh();
+    APP.with(|cell| *cell.borrow_mut() = Some(app));
+
+    let mut msg = MSG::default();
+    // SAFETY: standard message loop
+    unsafe {
+        while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+            let _ = TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+    APP.with(|cell| cell.borrow_mut().take());
+    Ok(())
+}
+
+/// Name and driver of each layout, for the menu and tooltip
+fn layout_names(engine: &reneo_core::engine::Engine) -> Vec<(String, Option<String>)> {
+    engine.layouts().iter().map(|layout| (layout.name.clone(), layout.dll_name.clone())).collect()
+}
+
+fn with_app<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
+    let result = APP.with(|cell| match cell.try_borrow_mut() {
+        Ok(mut app) => app.as_mut().map(f),
+        Err(_) => None,
+    });
+    if result.is_some() && REFRESH_PENDING.take() {
+        with_app(App::refresh);
+    }
+    result
+}
+
+unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    match msg {
+        WM_TRAYICON => {
+            // Version 4: the event is in the low word of lParam, the icon's anchor point in wParam
+            let anchor = POINT { x: i32::from(wparam.0 as u16 as i16), y: i32::from((wparam.0 >> 16) as u16 as i16) };
+            match lparam.0 as u32 & 0xFFFF {
+                WM_LBUTTONDBLCLK => {
+                    with_app(|app| app.handle_command(ID_ACTIVATE));
+                }
+                WM_CONTEXTMENU => {
+                    with_app(|app| app.show_menu(anchor));
+                }
+                NIN_KEYSELECT => {
+                    with_app(|app| {
+                        if !app.tray.menu_just_closed() {
+                            app.show_menu(anchor);
+                        }
+                    });
+                }
+                _ => {}
+            }
+            return LRESULT(0);
+        }
+        WM_HOOK_NOTICE => {
+            match UiNotice::from_wparam(wparam) {
+                Some(UiNotice::State) => {
+                    if with_app(App::refresh).is_none() {
+                        REFRESH_PENDING.set(true);
+                    }
+                }
+                Some(UiNotice::ToggleOsk) => debug_log!("The on-screen keyboard comes with ui/01"),
+                Some(UiNotice::Osk) | None => {}
+            }
+            return LRESULT(0);
+        }
+        WM_HOTKEY => {
+            let command = match wparam.0 as i32 {
+                HOTKEY_ACTIVATION => ID_ACTIVATE,
+                HOTKEY_ONE_HANDED_MODE => ID_ONE_HANDED_MODE,
+                _ => 0,
+            };
+            with_app(|app| app.handle_command(command));
+            return LRESULT(0);
+        }
+        WM_DPICHANGED | WM_DISPLAYCHANGE | WM_SETTINGCHANGE => {
+            // The taskbar's DPI might have changed
+            with_app(|app| app.reload_icons());
+        }
+        WM_CLOSE => {
+            // Only the tray menu quits, WM_CLOSE from other programs is ignored
+            if with_app(|app| app.quitting).unwrap_or(false) {
+                // SAFETY: our own window
+                let _ = unsafe { DestroyWindow(hwnd) };
+            }
+            return LRESULT(0);
+        }
+        WM_DESTROY => {
+            // SAFETY: plain FFI call
+            unsafe { PostQuitMessage(0) };
+            return LRESULT(0);
+        }
+        _ => {
+            // When Explorer restarts, the shell broadcasts TaskbarCreated and tray icons must be added again
+            if with_app(|app| msg == app.taskbar_created).unwrap_or(false) {
+                with_app(|app| {
+                    app.reload_icons();
+                    app.tray.show();
+                });
+            }
+        }
+    }
+    // SAFETY: passes the unchanged arguments on
+    unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+}
+
+// ─── App ───────────────────────────────────────────────────────────────────────
+
+struct App {
+    hwnd: HWND,
+    /// Program folder with layouts.json etc.
+    data_dir: PathBuf,
+    /// Folder of the user's config.json
+    config_dir: PathBuf,
+    log_dir: PathBuf,
+    config: Config,
+    layouts: Vec<(String, Option<String>)>,
+    /// `None` after quitting
+    hook: Option<HookThread>,
+    tray: TrayIcon,
+    icons: Option<TrayIcons>,
+    taskbar_created: u32,
+    quitting: bool,
+}
+
+impl App {
+    fn status(&self) -> Snapshot {
+        self.hook.as_ref().map(|hook| hook.status.snapshot()).unwrap_or_default()
+    }
+
+    fn send(&self, command: Command) {
+        if let Some(hook) = &self.hook {
+            hook.send(command);
+        }
+    }
+
+    fn language(&self) -> Language {
+        self.config.language
+    }
+
+    /// Updates icon and tooltip from the hook's status
+    fn refresh(&mut self) {
+        let status = self.status();
+        if let Some(icons) = &self.icons {
+            self.tray.set_icon(icons.get(tray_state(&status)));
+        }
+        let activation = self.config.hotkeys.toggle_activation.map(|hotkey| hotkey.label(self.language()));
+        let tip = tooltip(self.language(), &status, &self.layouts, activation.as_deref(), logging_active());
+        self.tray.set_tip(&tip);
+    }
+
+    fn reload_icons(&mut self) {
+        if let Some(icons) = TrayIcons::load() {
+            self.icons = Some(icons);
+            self.refresh();
+        }
+    }
+
+    fn register_hotkeys(&self) {
+        let hotkeys = [
+            (HOTKEY_ACTIVATION, self.config.hotkeys.toggle_activation),
+            (HOTKEY_ONE_HANDED_MODE, self.config.hotkeys.toggle_one_handed_mode),
+        ];
+        for (id, hotkey) in hotkeys {
+            // SAFETY: plain FFI calls with our own window
+            unsafe {
+                let _ = UnregisterHotKey(Some(self.hwnd), id);
+                if let Some(hotkey) = hotkey {
+                    if RegisterHotKey(Some(self.hwnd), id, HOT_KEY_MODIFIERS(hotkey.modifiers), u32::from(hotkey.vk)).is_err() {
+                        debug_log!("Could not register hotkey {}", hotkey.label(Language::English));
+                    }
+                }
+            }
+        }
+    }
+
+    // ─── Menu ──────────────────────────────────────────────────────────────────
+
+    fn show_menu(&mut self, anchor: POINT) {
+        let Ok(menu) = self.build_menu() else { return };
+        let command = self.tray.show_menu(self.hwnd, menu, anchor);
+        // SAFETY: our own menu, also destroys the layout submenu
+        let _ = unsafe { DestroyMenu(menu) };
+        self.handle_command(command);
+        self.refresh();
+    }
+
+    fn build_menu(&self) -> windows::core::Result<HMENU> {
+        let language = self.language();
+        let status = self.status();
+        let hotkey_label = |hotkey: Option<reneo_core::config::Hotkey>| hotkey.map(|h| h.label(language)).unwrap_or_default();
+        let item = |id: Text, args: &[&dyn std::fmt::Display]| HSTRING::from(text(language, id, args));
+
+        // SAFETY: menus are created and filled by us; strings live until the call returns
+        unsafe {
+            let menu = CreatePopupMenu()?;
+            // In extension mode the layout is selected in Windows, so the submenu is disabled and says why
+            if self.config.standalone_mode {
+                let layouts = CreatePopupMenu()?;
+                for (i, (name, _)) in self.layouts.iter().enumerate() {
+                    AppendMenuW(layouts, MF_STRING, ID_LAYOUT as usize + i, &HSTRING::from(name.as_str()))?;
+                }
+                if let Some(selected) = self.layouts.iter().position(|(name, _)| *name == self.config.standalone_layout) {
+                    let _ = CheckMenuRadioItem(layouts, 0, self.layouts.len() as u32 - 1, selected as u32, MF_BYPOSITION.0);
+                }
+                let (label, state) = if status.standalone { (Text::MenuChooseLayout, MF_STRING) } else { (Text::MenuLayoutFromWindows, MF_GRAYED) };
+                AppendMenuW(menu, MF_POPUP | state, layouts.0 as usize, &item(label, &[]))?;
+                AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null())?;
+            }
+
+            let one_handed = hotkey_label(self.config.hotkeys.toggle_one_handed_mode);
+            let one_handed = if one_handed.is_empty() { BUILTIN_ONE_HANDED_HOTKEY.to_string() } else { one_handed };
+            AppendMenuW(menu, MF_STRING | checked(status.one_handed), ID_ONE_HANDED_MODE as usize, &item(Text::MenuOneHandedMode, &[&one_handed]))?;
+            AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null())?;
+            AppendMenuW(menu, MF_STRING, ID_OPEN_SETTINGS as usize, &item(Text::MenuOpenSettings, &[]))?;
+            if cfg!(feature = "file-log") {
+                AppendMenuW(menu, MF_STRING, ID_OPEN_LOG_FOLDER as usize, &item(Text::MenuOpenLogFolder, &[]))?;
+            }
+            AppendMenuW(menu, MF_STRING, ID_RELOAD as usize, &item(Text::MenuReload, &[]))?;
+            let activation = hotkey_label(self.config.hotkeys.toggle_activation);
+            let toggle = if status.enabled { Text::MenuDisable } else { Text::MenuEnable };
+            AppendMenuW(menu, MF_STRING, ID_ACTIVATE as usize, &item(toggle, &[&activation]))?;
+            AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null())?;
+            AppendMenuW(menu, MF_STRING | MF_GRAYED, ID_VERSION as usize, &HSTRING::from(version_label(language)))?;
+            AppendMenuW(menu, MF_STRING, ID_QUIT as usize, &item(Text::MenuQuit, &[]))?;
+            SetMenuDefaultItem(menu, ID_ACTIVATE, 0)?;
+            Ok(menu)
+        }
+    }
+
+    fn handle_command(&mut self, command: u32) {
+        match command {
+            0 => {} // dismissed
+            ID_ACTIVATE => self.send(Command::ToggleEnabled),
+            ID_ONE_HANDED_MODE => self.send(Command::ToggleOneHandedMode),
+            ID_OPEN_SETTINGS => open_in_shell(self.hwnd, &self.config_dir.join("config.json"), true),
+            ID_OPEN_LOG_FOLDER => {
+                let _ = std::fs::create_dir_all(&self.log_dir);
+                open_in_shell(self.hwnd, &self.log_dir, false);
+            }
+            ID_RELOAD => self.reload(),
+            ID_QUIT => self.quit(),
+            _ if command >= ID_LAYOUT && ((command - ID_LAYOUT) as usize) < self.layouts.len() => {
+                self.select_layout((command - ID_LAYOUT) as usize);
+            }
+            _ => {}
+        }
+    }
+
+    fn reload(&mut self) {
+        debug_log!("Reloading");
+        match setup::load(&self.data_dir) {
+            Ok(Setup { config, config_dir, engine, hook }) => {
+                self.layouts = layout_names(&engine);
+                self.config = config;
+                self.config_dir = config_dir;
+                self.send(Command::Reload(Box::new(engine), hook));
+                self.register_hotkeys();
+            }
+            // Keep running with the previous settings
+            Err(e) => {
+                let language = self.language();
+                message_box(&text(language, Text::ErrorOccurredWhileStarting, &[&e]), &text(language, Text::ErrorWhileInitializing, &[]), MB_ICONERROR);
+            }
+        }
+    }
+
+    /// Uses another layout in standalone mode and remembers it in config.json
+    fn select_layout(&mut self, index: usize) {
+        self.send(Command::SelectStandaloneLayout(index));
+        let name = self.layouts[index].0.clone();
+        let path = self.config_dir.join("config.json");
+        match config::read_json(&path, self.language()) {
+            Ok(mut json) => {
+                json["standaloneLayout"] = name.clone().into();
+                if let Err(e) = config::write_json(&path, &json) {
+                    debug_log!("Could not write config: {e}");
+                }
+            }
+            Err(e) => debug_log!("Could not read config: {e}"),
+        }
+        self.config.standalone_layout = name;
+    }
+
+    fn quit(&mut self) {
+        // Removes the hook and restores Numlock before the window goes away
+        if let Some(hook) = self.hook.take() {
+            hook.quit();
+        }
+        // SAFETY: plain FFI calls with our own window
+        unsafe {
+            let _ = UnregisterHotKey(Some(self.hwnd), HOTKEY_ACTIVATION);
+            let _ = UnregisterHotKey(Some(self.hwnd), HOTKEY_ONE_HANDED_MODE);
+        }
+        self.tray.hide();
+        self.quitting = true;
+        // SAFETY: our own window; WM_CLOSE destroys it now
+        let _ = unsafe { windows::Win32::UI::WindowsAndMessaging::PostMessageW(Some(self.hwnd), WM_CLOSE, WPARAM(0), LPARAM(0)) };
+    }
+}
+
+fn checked(on: bool) -> MENU_ITEM_FLAGS {
+    if on { MF_CHECKED } else { MENU_ITEM_FLAGS(0) }
+}
+
+fn logging_active() -> bool {
+    #[cfg(feature = "file-log")]
+    return crate::logging::file_logging_active();
+    #[cfg(not(feature = "file-log"))]
+    false
+}
+
+/// Opens a file with its associated program, or a folder in Explorer
+fn open_in_shell(hwnd: HWND, path: &Path, is_file: bool) {
+    // SAFETY: plain FFI calls with valid strings
+    unsafe {
+        let result = ShellExecuteW(Some(hwnd), w!("open"), &HSTRING::from(path), None, None, SW_SHOWNORMAL);
+        if result.0 as usize <= 32 && is_file {
+            // No program is associated with the file type (common for .json), fall back to Notepad
+            let quoted = HSTRING::from(format!("\"{}\"", path.display()));
+            ShellExecuteW(Some(hwnd), w!("open"), w!("notepad.exe"), &quoted, None, SW_SHOWNORMAL);
+        }
+    }
+}
+
+pub fn message_box(message: &str, title: &str, style: MESSAGEBOX_STYLE) -> i32 {
+    // SAFETY: plain FFI call with valid strings
+    unsafe { MessageBoxW(None, &HSTRING::from(message), &HSTRING::from(title), MB_OK | style) }.0
+}
+
+// ─── What the tray shows ───────────────────────────────────────────────────────
+
+pub fn tray_state(status: &Snapshot) -> TrayState {
+    if !status.enabled {
+        TrayState::Paused
+    } else if status.bypassed || status.blacklisted || status.layout.is_none() {
+        TrayState::Bypassed
+    } else if status.mod4_lock {
+        TrayState::Mod4Lock
+    } else {
+        TrayState::Active
+    }
+}
+
+/// Tooltip lines: state, why, and active modes
+pub fn tooltip(language: Language, status: &Snapshot, layouts: &[(String, Option<String>)], activation_hotkey: Option<&str>, logging: bool) -> String {
+    let mut lines = Vec::new();
+    let active = status.layout.and_then(|i| layouts.get(i));
+    match (tray_state(status), active) {
+        (TrayState::Paused, _) => {
+            lines.push(format!("ReNeo · {}", text(language, Text::TrayPaused, &[])));
+            if let Some(hotkey) = activation_hotkey {
+                lines.push(text(language, Text::TrayResumeHint, &[&hotkey]));
+            }
+        }
+        (TrayState::Bypassed, _) | (_, None) => {
+            lines.push(format!("ReNeo · {}", text(language, Text::TrayBypassed, &[])));
+            let reason = if status.blacklisted { Text::TrayBlacklisted } else { Text::TrayNoNeoLayout };
+            lines.push(text(language, reason, &[]));
+        }
+        (_, Some((name, dll_name))) => {
+            lines.push(format!("ReNeo · {name}"));
+            lines.push(if status.standalone {
+                text(language, Text::TrayStandalone, &[])
+            } else {
+                text(language, Text::TrayExtension, &[&dll_name.as_deref().unwrap_or("?")])
+            });
+            if status.mod4_lock {
+                lines.push(text(language, Text::TrayMod4Lock, &[]));
+            }
+            if status.one_handed {
+                lines.push(text(language, Text::TrayOneHanded, &[]));
+            }
+        }
+    }
+    if logging {
+        lines.push(text(language, Text::TrayLogging, &[]));
+    }
+    lines.join("\n")
+}
+
+fn version_label(language: Language) -> String {
+    let version = env!("CARGO_PKG_VERSION");
+    if version.contains("-dev") {
+        text(language, Text::MenuDevelopmentVersion, &[])
+    } else {
+        format!("ReNeo {version}")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn layouts() -> Vec<(String, Option<String>)> {
+        vec![("Neo".to_string(), Some("kbdneo2.dll".to_string())), ("Bone".to_string(), Some("kbdbone.dll".to_string()))]
+    }
+
+    #[test]
+    fn tray_states() {
+        let active = Snapshot { enabled: true, layout: Some(0), ..Default::default() };
+        assert_eq!(tray_state(&active), TrayState::Active);
+        assert_eq!(tray_state(&Snapshot { mod4_lock: true, ..active }), TrayState::Mod4Lock);
+        assert_eq!(tray_state(&Snapshot { blacklisted: true, mod4_lock: true, ..active }), TrayState::Bypassed);
+        assert_eq!(tray_state(&Snapshot { bypassed: true, ..active }), TrayState::Bypassed);
+        assert_eq!(tray_state(&Snapshot { layout: None, ..active }), TrayState::Bypassed);
+        assert_eq!(tray_state(&Snapshot { enabled: false, bypassed: true, ..active }), TrayState::Paused);
+    }
+
+    #[test]
+    fn tooltips() {
+        let layouts = layouts();
+        let tip = |status, hotkey, logging| tooltip(Language::English, &status, &layouts, hotkey, logging);
+
+        let extension = Snapshot { enabled: true, layout: Some(1), ..Default::default() };
+        assert_eq!(tip(extension, None, false), "ReNeo · Bone\nExtension for kbdbone.dll");
+        let standalone = Snapshot { standalone: true, mod4_lock: true, one_handed: true, layout: Some(0), ..extension };
+        assert_eq!(tip(standalone, None, true), "ReNeo · Neo\nStandalone\nMod4 lock on\nOne-handed mode on\nWriting log");
+
+        let paused = Snapshot { enabled: false, ..extension };
+        assert_eq!(tip(paused, Some("Shift+Pause"), false), "ReNeo · paused\nShift+Pause to resume");
+        assert_eq!(tip(paused, None, false), "ReNeo · paused");
+        assert_eq!(tip(Snapshot { blacklisted: true, ..extension }, None, false), "ReNeo · bypassed\nWindow is on the blacklist");
+        assert_eq!(
+            tooltip(Language::German, &Snapshot { bypassed: true, ..extension }, &layouts, None, false),
+            "ReNeo · umgangen\nKein Neo-Layout in Windows gewählt"
+        );
+    }
+
+    #[test]
+    fn tooltips_fit_the_tray() {
+        // The shell shows at most 127 characters (longer tooltips are cut). Worst case: the longest shipped layout
+        // name, extension mode and every optional line.
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let json: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(repo.join("layouts.json")).unwrap()).unwrap();
+        let longest = json["layouts"].as_array().unwrap().iter().filter_map(|l| l["name"].as_str()).max_by_key(|n| n.chars().count()).unwrap();
+        let layouts = vec![(longest.to_string(), Some("kbdneo2.dll".to_string()))];
+        let status = Snapshot { enabled: true, layout: Some(0), mod4_lock: true, one_handed: true, ..Default::default() };
+        for language in [Language::English, Language::German] {
+            let tip = tooltip(language, &status, &layouts, None, true);
+            assert!(tip.encode_utf16().count() <= 127, "{tip}");
+        }
+    }
+}

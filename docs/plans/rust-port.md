@@ -16,9 +16,9 @@ two disagree and the plan doesn't say otherwise, the D behaviour wins.
   (native layout lookups, Capslock state) go through the `Platform` trait so tests can fake them.
 - `crates/reneo-win`: the Windows side. Keyboard hook thread, input injection, layout detection, tray, OSK,
   config, logging. Uses `windows` 0.62. The hook runs on its own thread (`hook.rs`), which owns the engine; the
-  UI sends it commands and gets posted notices, and reads what it shows from atomics. Until port/07 the binary is
-  a console harness that only hooks when started with `--dev-hook`. The `file-log` feature builds the debug
-  version shipped with releases (D's `debug-log` build type).
+  UI thread (`app.rs`: tray, menu, hotkeys) sends it commands, gets posted notices, and reads what it shows from
+  atomics. The `file-log` feature builds the debug version shipped with releases (D's `debug-log` build type).
+  `build.rs` links the tracked `res/reneo.res` (icons, manifest) shared with the D version.
 
 ## Invariants
 
@@ -46,6 +46,8 @@ two disagree and the plan doesn't say otherwise, the D behaviour wins.
   hanging window. Blacklist patterns use the `regex` crate (linear time) instead of D's `std.regex`.
 - Hotkeys also accept letters and digits ("Win+A"); D only accepted names of its `VKEY` enum.
 - config.json keeps the key order of config.default.json when it's written back.
+- The tray menu is built from the hook's status each time it opens, instead of patching item texts. The OSK menu
+  item and the `toggleOSK` hotkey come with the OSK (ui/01).
 
 ## Streams
 
@@ -57,7 +59,7 @@ two disagree and the plan doesn't say otherwise, the D behaviour wins.
 | port/04 | Engine: layers, modifiers, locks, Capslock, numpad fake shift, one-handed mode, forced modifiers | landed |
 | port/05 | reneo-win: hook thread, injector, native layout tables, layout detection, watchdog, session recovery | landed |
 | port/06 | Config (incl. `%APPDATA%` fallback), window blacklist, redacted logging, elevation check, DLL hardening (`SetDefaultDllDirectories`), localization | landed |
-| port/07 | Tray: icon A states, native menu, tooltip, global hotkeys (`RegisterHotKey`), reload, open settings / log folder | not started |
+| port/07 | Tray: icon A states, native menu, tooltip, global hotkeys (`RegisterHotKey`), reload, open settings / log folder | landed |
 | port/08 | Parity gate: all ported tests pass, one to two weeks of daily use, then Rust replaces D | not started |
 | ui/01+ | Direct2D OSK (Fluent, finger zones), flyout, settings window, dark menus | not started |
 

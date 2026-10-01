@@ -76,15 +76,12 @@ pub struct HookSetup {
     pub notify: Option<isize>,
 }
 
-#[allow(dead_code, reason = "sent by the tray menu, port/07")]
 pub enum Command {
     ToggleEnabled,
     ToggleOneHandedMode,
     SelectStandaloneLayout(usize),
     /// New layouts and settings; keeps the enabled state and one-handed mode
     Reload(Box<Engine>, HookConfig),
-    /// Key events might have been lost: release everything and look at the native layout again
-    Recover,
     Quit,
 }
 
@@ -111,6 +108,30 @@ impl Status {
     pub fn layout(&self) -> Option<usize> {
         self.layout.load(Ordering::Relaxed).checked_sub(1)
     }
+
+    pub fn snapshot(&self) -> Snapshot {
+        Snapshot {
+            enabled: self.enabled.load(Ordering::Relaxed),
+            bypassed: self.bypassed.load(Ordering::Relaxed),
+            blacklisted: self.blacklisted.load(Ordering::Relaxed),
+            layout: self.layout(),
+            standalone: self.standalone.load(Ordering::Relaxed),
+            one_handed: self.one_handed.load(Ordering::Relaxed),
+            mod4_lock: self.mod4_lock.load(Ordering::Relaxed),
+        }
+    }
+}
+
+/// The part of [`Status`] the tray shows, as plain values
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Snapshot {
+    pub enabled: bool,
+    pub bypassed: bool,
+    pub blacklisted: bool,
+    pub layout: Option<usize>,
+    pub standalone: bool,
+    pub one_handed: bool,
+    pub mod4_lock: bool,
 }
 
 pub struct HookThread {
@@ -607,7 +628,6 @@ impl HookState {
                     }
                 }
                 Command::Reload(engine, config) => self.reload(*engine, config),
-                Command::Recover => self.recover(),
                 Command::Quit => {
                     self.set_enabled(false);
                     // SAFETY: our own window; WM_DESTROY ends the message loop

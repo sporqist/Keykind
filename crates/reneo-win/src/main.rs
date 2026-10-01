@@ -1,13 +1,17 @@
 //! ReNeo for Windows.
 //!
-//! Until port/07 brings the tray, this is a console harness for the hook thread: it loads the settings and data
-//! files like the real program, then prints what the hook tells the UI. It only installs the keyboard hook when
-//! started with `--dev-hook`, so a stray start can't take over the keyboard.
+//! Startup, ported from `run` (source/app.d): load settings and data files, set up the log, warn about an
+//! unprotected installation, then run the tray (UI thread) and the hook thread.
+
+// Release builds have no console, like the D version
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 #[cfg(windows)]
 #[macro_use]
 mod logging;
 
+#[cfg(windows)]
+mod app;
 #[cfg(windows)]
 mod detect;
 #[cfg(windows)]
@@ -20,6 +24,8 @@ mod inject;
 mod native;
 #[cfg(windows)]
 mod setup;
+#[cfg(windows)]
+mod tray;
 
 use std::process::ExitCode;
 
@@ -31,44 +37,28 @@ fn main() -> ExitCode {
 
 #[cfg(windows)]
 fn main() -> ExitCode {
-    harness::harden_dll_loading();
-    if !std::env::args().any(|arg| arg == "--dev-hook") {
-        eprintln!("reneo (Rust port) is not usable yet, see docs/plans/rust-port.md.");
-        eprintln!("Start with --dev-hook to remap the keyboard with your settings (quit with Ctrl+C).");
-        return ExitCode::FAILURE;
-    }
-    match harness::run() {
+    startup::harden_dll_loading();
+    match startup::run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("ReNeo: {e}");
+            debug_log!("ReNeo: {e}");
             ExitCode::FAILURE
         }
     }
 }
 
 #[cfg(windows)]
-mod harness {
+mod startup {
     use std::error::Error;
     use std::path::{Path, PathBuf};
-    use std::sync::atomic::{AtomicU32, Ordering};
 
     use reneo_core::config::Config;
     use reneo_core::localization::{text, Language, Text};
-    use windows::core::{w, BOOL, HSTRING};
-    use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
-    use windows::Win32::System::Console::SetConsoleCtrlHandler;
     use windows::Win32::System::LibraryLoader::{SetDefaultDllDirectories, LOAD_LIBRARY_SEARCH_SYSTEM32};
-    use windows::Win32::System::Threading::GetCurrentThreadId;
-    use windows::Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, MessageBoxW, PostThreadMessageW, RegisterClassW,
-        HWND_MESSAGE, MB_ICONERROR, MB_ICONWARNING, MB_OK, MESSAGEBOX_STYLE, MSG, WINDOW_EX_STYLE, WINDOW_STYLE,
-        WM_QUIT, WNDCLASSW,
-    };
+    use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_ICONWARNING};
 
-    use crate::hook::{HookSetup, HookThread, UiNotice, WM_HOOK_NOTICE};
+    use crate::app::{self, message_box};
     use crate::{elevation, logging, setup};
-
-    static MAIN_THREAD: AtomicU32 = AtomicU32::new(0);
 
     /// Protection against DLL planting (a malicious DLL next to reneo.exe, e.g. in a Downloads folder). Static imports
     /// are resolved before main, and they are all KnownDLLs, which Windows always loads from System32. Everything that
@@ -92,57 +82,14 @@ mod harness {
                 return Err(e.into());
             }
         };
-        set_up_log_file(&setup.config, &dir);
+        let log_dir = set_up_log_file(&setup.config, &dir);
         warn_about_unprotected_installation(&setup.config, &dir);
-
-        let setup_config_file = setup.config_dir.join("config.json");
-        let names: Vec<String> = setup.engine.layouts().iter().map(|layout| layout.name.clone()).collect();
-
-        // SAFETY: plain FFI calls; the window procedure is a valid function
-        let notify = unsafe {
-            MAIN_THREAD.store(GetCurrentThreadId(), Ordering::Relaxed);
-            let class = WNDCLASSW { lpfnWndProc: Some(window_proc), lpszClassName: w!("ReNeoHarness"), ..Default::default() };
-            RegisterClassW(&class);
-            let hwnd = CreateWindowExW(WINDOW_EX_STYLE(0), w!("ReNeoHarness"), None, WINDOW_STYLE(0), 0, 0, 0, 0, Some(HWND_MESSAGE), None, None, None)?;
-            SetConsoleCtrlHandler(Some(on_ctrl_c), true)?;
-            hwnd
-        };
-
-        let hook = HookThread::spawn(HookSetup { engine: setup.engine, config: setup.hook, notify: Some(notify.0 as isize) })?;
-        eprintln!("Settings: {}", setup_config_file.display());
-        eprintln!("Remapping, quit with Ctrl+C");
-
-        let mut msg = MSG::default();
-        // SAFETY: standard message loop
-        while unsafe { GetMessageW(&mut msg, None, 0, 0) }.as_bool() {
-            if msg.message == WM_HOOK_NOTICE {
-                // Only states, never typed text
-                let status = &hook.status;
-                let layout = status.layout().map_or("none", |i| names[i].as_str());
-                eprintln!(
-                    "{:?}: enabled {}, bypassed {}, blacklisted {}, layout {layout}, standalone {}, layer {}, capslock {}, mod4 lock {}, one-handed {}",
-                    UiNotice::from_wparam(msg.wParam),
-                    status.enabled.load(Ordering::Relaxed),
-                    status.bypassed.load(Ordering::Relaxed),
-                    status.blacklisted.load(Ordering::Relaxed),
-                    status.standalone.load(Ordering::Relaxed),
-                    status.osk_layer.load(Ordering::Relaxed),
-                    status.capslock.load(Ordering::Relaxed),
-                    status.mod4_lock.load(Ordering::Relaxed),
-                    status.one_handed.load(Ordering::Relaxed),
-                );
-            } else {
-                // SAFETY: dispatching a message from our own queue
-                unsafe { DispatchMessageW(&msg) };
-            }
-        }
-        hook.quit();
-        Ok(())
+        app::run(dir, setup, log_dir)
     }
 
     /// Log files are kept in `%LOCALAPPDATA%\ReNeo\logs` and deleted after the retention period. The debug version
     /// asks before it writes anything.
-    fn set_up_log_file(config: &Config, data_dir: &Path) {
+    fn set_up_log_file(config: &Config, data_dir: &Path) -> PathBuf {
         let base = std::env::var_os("LOCALAPPDATA").map_or_else(|| data_dir.to_path_buf(), PathBuf::from);
         let log_dir = base.join("ReNeo").join("logs");
 
@@ -154,11 +101,12 @@ mod harness {
             let answer = message_box(&consent, &text(language, Text::LogConsentTitle, &[]), MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2);
             logging::start_file_logging(answer == IDYES.0, &log_dir, config.debug_log_retention_days);
             if logging::file_logging_active() {
-                eprintln!("Writing log: {}", logging::current_log_path().unwrap_or_default().display());
+                debug_log!("Writing log: {}", logging::current_log_path().unwrap_or_default().display());
             }
         }
         #[cfg(not(feature = "file-log"))]
         logging::delete_old_log_files(&log_dir, config.debug_log_retention_days, std::time::SystemTime::now());
+        log_dir
     }
 
     fn warn_about_unprotected_installation(config: &Config, data_dir: &Path) {
@@ -173,23 +121,6 @@ mod harness {
                 MB_ICONWARNING,
             );
         }
-    }
-
-    /// Shows a message box, returns the button that was clicked
-    fn message_box(message: &str, title: &str, style: MESSAGEBOX_STYLE) -> i32 {
-        // SAFETY: plain FFI call with valid strings
-        unsafe { MessageBoxW(None, &HSTRING::from(message), &HSTRING::from(title), MB_OK | style) }.0
-    }
-
-    unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-        // SAFETY: passes the unchanged arguments on
-        unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
-    }
-
-    unsafe extern "system" fn on_ctrl_c(_: u32) -> BOOL {
-        // SAFETY: plain FFI call; the main thread has a message queue
-        let _ = unsafe { PostThreadMessageW(MAIN_THREAD.load(Ordering::Relaxed), WM_QUIT, WPARAM(0), LPARAM(0)) };
-        true.into()
     }
 
     /// Data files next to the executable, else in the working directory (the repository root for `cargo run`)
