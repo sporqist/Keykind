@@ -16,7 +16,7 @@ fn render(layout: &Layout, layer: usize, capslock: bool, appearance: Appearance,
     scene(&input, options)
 }
 
-fn key<'a>(scene: &'a Scene, code: u16) -> &'a reneo_core::osk::KeyView {
+fn key(scene: &Scene, code: u16) -> &reneo_core::osk::KeyView {
     scene.keys.iter().find(|key| key.scan == Scancode::new(code, false)).unwrap()
 }
 
