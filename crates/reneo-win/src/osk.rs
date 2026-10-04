@@ -12,7 +12,11 @@ use std::time::{Duration, Instant};
 use reneo_core::config::AppearanceSetting;
 use reneo_core::layout::Layout;
 use reneo_core::localization::{text, Language, Text};
+use reneo_core::keys::ModKind;
 use reneo_core::osk::{self, Appearance, Finger, KeyView, Mark, OskOptions, Rgba, Scene, SceneInput, Shape};
+use windows::Win32::UI::Accessibility::{IRawElementProviderSimple, UiaReturnRawElementProvider, UiaRootObjectId};
+
+use crate::uia::{self, AccessibleKey, AccessibleState};
 use windows::core::{w, BOOL, HSTRING, PCWSTR};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Direct2D::Common::{
@@ -47,7 +51,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTCAPTION, HTCLIENT, HTLEFT, HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT,
     HWND_TOPMOST, MA_NOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE, SW_SHOWNOACTIVATE,
     WMSZ_BOTTOM, WMSZ_TOP, WMSZ_TOPLEFT, WMSZ_TOPRIGHT, WM_CLOSE, WM_DPICHANGED,
-    WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_NCCALCSIZE, WM_NCHITTEST, WM_PAINT, WM_SETTINGCHANGE, WM_SIZE, WM_SIZING,
+    WM_GETOBJECT, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_NCCALCSIZE, WM_NCHITTEST, WM_PAINT, WM_SETTINGCHANGE, WM_SIZE, WM_SIZING,
     WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WS_THICKFRAME,
 };
 
@@ -101,9 +105,13 @@ pub fn is_visible() -> bool {
 pub fn update(state: OskState) {
     with_osk(|osk| {
         if osk.state != state {
+            let layer_changed = osk.state.layer != state.layer;
             osk.start_fade();
             osk.state = state;
             osk.redraw();
+            if let (true, true, Some(root)) = (layer_changed, osk.visible, &osk.uia_root) {
+                uia::announce(root, &text(osk.setup.language, Text::OskLayer, &[&state.layer.max(1)]));
+            }
         }
     });
 }
@@ -203,6 +211,56 @@ struct Osk {
     close_button: D2D_RECT_F,
     /// Layer change in progress: the state faded from, and when the fade started
     fade: Option<(OskState, Instant)>,
+    /// The keys of the last drawn frame, for screen readers
+    accessible: Vec<AccessibleKey>,
+    /// Created when a screen reader first asks
+    uia_root: Option<IRawElementProviderSimple>,
+}
+
+/// The keyboard's state for screen readers
+fn accessible_state() -> Option<AccessibleState> {
+    with_osk(|osk| AccessibleState { name: window_title(osk.setup.language), keys: osk.accessible.clone() })
+}
+
+fn window_title(language: Language) -> String {
+    // Without the access key marker and the hotkey column of the menu item
+    text(language, Text::MenuOsk, &[&""]).replace(['&', '\t'], "").trim().to_string()
+}
+
+/// What a screen reader says for a key: symbols of special keys as words, Neo modifiers by name
+fn spoken_name(key: &KeyView, layout: Option<&Layout>, language: Language) -> String {
+    let word = |id| text(language, id, &[]);
+    if let Some(modifier) = layout.and_then(|layout| layout.modifiers.get(&key.scan)) {
+        return match modifier.kind {
+            ModKind::Shift => word(Text::KeyShift),
+            ModKind::Mod3 => "Mod3".to_string(),
+            ModKind::Mod4 => "Mod4".to_string(),
+            _ => key.label.clone(),
+        };
+    }
+    match (key.scan.code, key.label.as_str()) {
+        (0x0E, _) => word(Text::KeyBackspace),
+        (0x1C, _) => word(Text::KeyEnter),
+        (0x0F, "↹" | "⇥" | "⭾") => word(Text::KeyTab),
+        (0x39, "␣" | " ") => word(Text::KeySpace),
+        _ => key.label.clone(),
+    }
+}
+
+fn spoken_finger(key: &KeyView, language: Language) -> String {
+    let Some(finger) = key.finger else { return String::new() };
+    let name = text(
+        language,
+        match finger {
+            Finger::Pinky => Text::SpokenPinky,
+            Finger::Ring => Text::SpokenRing,
+            Finger::Middle => Text::SpokenMiddle,
+            Finger::Index => Text::SpokenIndex,
+            Finger::Thumb => return text(language, Text::SpokenThumb, &[]),
+        },
+        &[],
+    );
+    text(language, if osk::left_hand(key.scan) { Text::SpokenLeft } else { Text::SpokenRight }, &[&name])
 }
 
 /// Duration of the cross-fade when the layer changes
@@ -263,6 +321,8 @@ impl Osk {
             formats: None,
             close_button: D2D_RECT_F::default(),
             fade: None,
+            accessible: Vec::new(),
+            uia_root: None,
         };
         osk.apply_appearance();
         osk.place_default();
@@ -416,6 +476,25 @@ impl Osk {
         let (units_w, _) = content_units(&self.setup.options);
         let status = frame.status_rect(units_w);
         let layout_name = layout.map(|layout| layout.name.clone());
+        let language = self.setup.language;
+        self.accessible = scene
+            .keys
+            .iter()
+            .filter(|key| !key.label.trim().is_empty())
+            .map(|key| {
+                let r = frame.key_rect(key.x, key.y, key.w, key.h);
+                AccessibleKey {
+                    id: format!("key-{}", key.scan),
+                    name: spoken_name(key, layout, language),
+                    description: spoken_finger(key, language),
+                    status: if key.held { text(language, Text::SpokenHeld, &[]) } else { String::new() },
+                    left: r.left,
+                    top: r.top,
+                    width: r.right - r.left,
+                    height: r.bottom - r.top,
+                }
+            })
+            .collect();
 
         // SAFETY: drawing between BeginDraw and EndDraw on a valid target
         let result = unsafe {
@@ -736,6 +815,14 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
             let point = POINT { x: i32::from(lparam.0 as u16 as i16), y: i32::from((lparam.0 >> 16) as u16 as i16) };
             if let Some(hit) = with_osk(|osk| osk.hit_test(point)) {
                 return hit;
+            }
+        }
+        // A screen reader asks for the keyboard's accessibility tree
+        WM_GETOBJECT if lparam.0 as i32 == UiaRootObjectId => {
+            let root = with_osk(|osk| osk.uia_root.get_or_insert_with(|| uia::Root::create(hwnd, accessible_state)).clone());
+            if let Some(root) = root {
+                // SAFETY: answers WM_GETOBJECT with our provider
+                return unsafe { UiaReturnRawElementProvider(hwnd, wparam, lparam, &root) };
             }
         }
         // Never take the focus from the window the user types in

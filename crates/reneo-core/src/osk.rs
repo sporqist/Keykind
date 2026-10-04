@@ -341,6 +341,11 @@ fn zone(options: &OskOptions, finger: Finger, dark: bool, darker: f32) -> Rgba {
     Rgba::oklch(lightness - darker, options.zone_chroma, zone_hue(options, finger))
 }
 
+/// Is the key typed with the left hand? (For finger zone keys, as used for screen readers)
+pub fn left_hand(scan: Scancode) -> bool {
+    !scan.extended && matches!(scan.code, 0x29 | 0x02..=0x07 | 0x10..=0x14 | 0x1E..=0x22 | 0x56 | 0x2C..=0x30)
+}
+
 fn finger(scan: Scancode) -> Option<Finger> {
     if scan.extended {
         return None;

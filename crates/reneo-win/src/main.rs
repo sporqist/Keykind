@@ -28,6 +28,8 @@ mod osk;
 mod setup;
 #[cfg(windows)]
 mod tray;
+#[cfg(windows)]
+mod uia;
 
 use std::process::ExitCode;
 
@@ -109,6 +111,7 @@ mod startup {
     pub fn osk_preview(layer: usize, next: Option<usize>) -> Result<(), Box<dyn Error>> {
         use windows::Win32::UI::WindowsAndMessaging::{DispatchMessageW, GetMessageW, SetTimer, MSG, WM_TIMER};
 
+        crate::app::init_com();
         let setup = setup::load(&data_dir()?)?;
         let osk_setup = crate::osk::OskSetup {
             layouts: setup.engine.shared_layouts(),

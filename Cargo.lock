@@ -118,6 +118,7 @@ dependencies = [
  "reneo-core",
  "serde_json",
  "windows",
+ "windows-core 0.62.2",
 ]
 
 [[package]]

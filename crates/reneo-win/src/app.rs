@@ -12,6 +12,7 @@ use reneo_core::config::{self, Config};
 use reneo_core::localization::{text, Language, Text};
 use windows::core::{w, HSTRING, PCWSTR};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, UnregisterHotKey, HOT_KEY_MODIFIERS};
 use windows::Win32::UI::Shell::ShellExecuteW;
@@ -58,8 +59,15 @@ thread_local! {
     static REFRESH_PENDING: Cell<bool> = const { Cell::new(false) };
 }
 
+/// COM on the UI thread, which UI Automation (screen readers) needs
+pub fn init_com() {
+    // SAFETY: once per thread, before any COM use
+    let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+}
+
 /// Runs ReNeo until it's quit from the tray menu
 pub fn run(data_dir: PathBuf, setup: Setup, log_dir: PathBuf) -> Result<(), Box<dyn Error>> {
+    init_com();
     // SAFETY: the class is registered with a valid window procedure before the window is created
     let hwnd = unsafe {
         let instance = GetModuleHandleW(None)?;
