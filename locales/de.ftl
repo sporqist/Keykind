@@ -182,3 +182,17 @@ settings-runtime-missing =
     { $error }
 settings-dark-menus = Dunkle Tray-Menüs
 settings-dark-menus-note = Folgen dem dunklen Windows-Design
+
+## Flyout
+flyout-active = Aktiv
+flyout-layout = Tastaturlayout
+flyout-osk = Tastatur
+flyout-one-handed = Einhand
+flyout-pause = Pause
+flyout-settings = Einstellungen
+flyout-quit = Beenden
+flyout-mod4-lock-off = Mod4-Lock aus
+flyout-standalone = { $layout } · Standalone
+flyout-extension = { $layout } · Erweiterung
+flyout-on = an
+flyout-off = aus
