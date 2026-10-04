@@ -73,9 +73,10 @@ runtime, and a crash there can't affect typing. It uses the Windows App Runtime 
 | port/06 | Config (incl. `%APPDATA%` fallback), window blacklist, redacted logging, elevation check, DLL hardening (`SetDefaultDllDirectories`), localization | landed |
 | port/07 | Tray: icon A states, native menu, tooltip, global hotkeys (`RegisterHotKey`), reload, open settings / log folder | landed |
 | port/08 | Parity gate: all ported tests pass, one to two weeks of daily use, then Rust replaces D. Release ZIPs via `scripts/package-rust.ps1` (`ReNeo-Rust_*.zip`, also a CI artifact) | in progress |
-| ui/01 | OSK, native per platform: Win32 + Direct2D (Mica, light/dark from Windows, finger zones, UI Automation per key, short layer fade) | in progress: model and window landed; screen reader and layer fade open |
-| ui/02 | Settings window `crates/reneo-settings`: WinUI 3 via windows-reactor, separate process | prototype |
-| ui/03+ | Flyout, dark menus, macOS (AppKit + Core Graphics) | not started |
+| ui/01 | OSK, native per platform: Win32 + Direct2D (Mica, light/dark from Windows, finger zones, UI Automation per key, short layer fade) | landed |
+| ui/02 | Settings window `crates/reneo-settings`: WinUI 3 via windows-reactor, separate process, changes applied right away | landed |
+| ui/03 | Tray flyout (left click), dark tray menus | landed |
+| ui/04+ | Auto-update, learning mode and layout info, macOS (AppKit + Core Graphics) | not started |
 
 Designs: [ReNeo UI designs](https://claude.ai/artifact/Nj2wCtn5fpKUXZLveUTv4g) (approved: icon A, menu flyout C,
 OSK Fluent light/dark with finger zones and numpad toggle, settings window).
