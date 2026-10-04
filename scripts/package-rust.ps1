@@ -3,7 +3,8 @@
 Builds the Rust version of ReNeo and packs one ZIP file per layout family: ReNeo-Rust_<Family>.zip.
 
 .DESCRIPTION
-Run from the repository root. Each ZIP contains a ReNeo folder with reneo.exe, the debug version reneo_debug.exe
+Run from the repository root. Each ZIP contains a ReNeo folder with reneo.exe, the settings window
+reneo-settings.exe, the debug version reneo_debug.exe
 (writes a redacted log after asking), the data files and the family's config as config.default.json. README HTML
 files are included if they exist (the release workflow renders them with Pandoc).
 
@@ -22,9 +23,9 @@ $ErrorActionPreference = "Stop"
 $targetDir = "target\package"
 $families = [ordered]@{ Neo = "config.neo.json"; NeoQwertz = "config.neoqwertz.json"; Bone = "config.bone.json"; "3l" = "config.3l.json"; Noted = "config.noted.json" }
 
-function Build([string[]]$extraArgs) {
-    cargo build --release --locked -p reneo-win --target-dir $targetDir @extraArgs
-    if ($LASTEXITCODE -ne 0) { throw "cargo build $extraArgs failed" }
+function Build([string]$crate, [string[]]$extraArgs) {
+    cargo build --release --locked -p $crate --target-dir $targetDir @extraArgs
+    if ($LASTEXITCODE -ne 0) { throw "cargo build -p $crate $extraArgs failed" }
 }
 
 $env:RENEO_VERSION = $Version
@@ -34,10 +35,13 @@ try {
     if (Test-Path $staging) { Remove-Item -Recurse -Force $staging }
     New-Item -ItemType Directory -Force $package | Out-Null
 
-    Build @("--features", "file-log")
+    Build "reneo-win" @("--features", "file-log")
     Copy-Item "$targetDir\release\reneo.exe" (Join-Path $package "reneo_debug.exe")
-    Build @()
+    Build "reneo-win" @()
     Copy-Item "$targetDir\release\reneo.exe" (Join-Path $package "reneo.exe")
+    # The settings window. Needs the Windows App Runtime 2.4; without it, it opens config.json instead.
+    Build "reneo-settings" @()
+    Copy-Item "$targetDir\release\reneo-settings.exe" (Join-Path $package "reneo-settings.exe")
 } finally {
     Remove-Item Env:\RENEO_VERSION -ErrorAction SilentlyContinue
 }

@@ -17,10 +17,10 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, UnregisterHotKey, HOT_KEY_MODIFIERS};
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, CheckMenuRadioItem, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow,
+    AppendMenuW, ChangeWindowMessageFilterEx, CheckMenuRadioItem, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow,
     DispatchMessageW, GetMessageW, MessageBoxW, PostQuitMessage, RegisterClassW, RegisterWindowMessageW,
     SetMenuDefaultItem, TranslateMessage, HMENU, MB_ICONERROR, MB_OK, MENU_ITEM_FLAGS, MESSAGEBOX_STYLE, MF_BYPOSITION,
-    MF_CHECKED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, MSG, SW_SHOWNORMAL, WM_CLOSE,
+    MF_CHECKED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, MSG, MSGFLT_ALLOW, SW_SHOWNORMAL, WM_CLOSE,
     WM_CONTEXTMENU, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_HOTKEY, WM_LBUTTONDBLCLK, WM_SETTINGCHANGE,
     WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
 };
@@ -77,6 +77,14 @@ pub fn run(data_dir: PathBuf, setup: Setup, log_dir: PathBuf) -> Result<(), Box<
     };
     // SAFETY: plain FFI call
     let taskbar_created = unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) };
+    // The settings window asks to apply the saved config.json. It runs without administrator rights, so this one
+    // message must be let through to the elevated ReNeo. All it does is reload, like the tray menu's "Reload".
+    // SAFETY: plain FFI calls with our own window
+    let reload_settings = unsafe {
+        let message = RegisterWindowMessageW(w!("ReNeoReloadSettings"));
+        let _ = ChangeWindowMessageFilterEx(hwnd, message, MSGFLT_ALLOW, None);
+        message
+    };
 
     let Setup { config, config_dir, engine, hook } = setup;
     let layouts = layout_names(&engine);
@@ -87,7 +95,7 @@ pub fn run(data_dir: PathBuf, setup: Setup, log_dir: PathBuf) -> Result<(), Box<
     let mut tray = TrayIcon::new(hwnd, TRAY_ICON_ID, icons.as_ref().map(|i| i.get(TrayState::Active)).unwrap_or_default());
     tray.show();
 
-    let mut app = App { hwnd, data_dir, config_dir, log_dir, config, layouts, osk, hook: Some(hook), tray, icons, taskbar_created, quitting: false };
+    let mut app = App { hwnd, data_dir, config_dir, log_dir, config, layouts, osk, hook: Some(hook), tray, icons, taskbar_created, reload_settings, quitting: false };
     app.register_hotkeys();
     app.refresh();
     APP.with(|cell| *cell.borrow_mut() = Some(app));
@@ -190,6 +198,13 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
         }
         _ => {
             // When Explorer restarts, the shell broadcasts TaskbarCreated and tray icons must be added again
+            if with_app(|app| msg == app.reload_settings).unwrap_or(false) {
+                with_app(|app| {
+                    app.reload();
+                    app.refresh();
+                });
+                return LRESULT(0);
+            }
             if with_app(|app| msg == app.taskbar_created).unwrap_or(false) {
                 with_app(|app| {
                     app.reload_icons();
@@ -219,6 +234,7 @@ struct App {
     tray: TrayIcon,
     icons: Option<TrayIcons>,
     taskbar_created: u32,
+    reload_settings: u32,
     quitting: bool,
 }
 
@@ -347,7 +363,7 @@ impl App {
             ID_ACTIVATE => self.send(Command::ToggleEnabled),
             ID_OSK => osk::toggle(&self.osk, self.osk_state()),
             ID_ONE_HANDED_MODE => self.send(Command::ToggleOneHandedMode),
-            ID_OPEN_SETTINGS => open_in_shell(self.hwnd, &self.config_dir.join("config.json"), true),
+            ID_OPEN_SETTINGS => self.open_settings(),
             ID_OPEN_LOG_FOLDER => {
                 let _ = std::fs::create_dir_all(&self.log_dir);
                 open_in_shell(self.hwnd, &self.log_dir, false);
@@ -358,6 +374,15 @@ impl App {
                 self.select_layout((command - ID_LAYOUT) as usize);
             }
             _ => {}
+        }
+    }
+
+    /// Starts the settings window next to reneo.exe, or opens config.json if there is none
+    fn open_settings(&self) {
+        let window = std::env::current_exe().ok().and_then(|exe| exe.parent().map(|dir| dir.join("reneo-settings.exe")));
+        match window {
+            Some(window) if window.is_file() => open_in_shell(self.hwnd, &window, false),
+            _ => open_in_shell(self.hwnd, &self.config_dir.join("config.json"), true),
         }
     }
 

@@ -23,7 +23,8 @@ use windows::Win32::Storage::FileSystem::{
 use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
 /// Program files that must be protected, relative to the executable's folder
-const PROGRAM_FILES: [&str; 5] = ["reneo.exe", "layouts.json", "config.default.json", "keysymdef.h", "compose"];
+/// (reneo-settings.exe too: the elevated tray starts it, so it runs elevated as well)
+const PROGRAM_FILES: [&str; 6] = ["reneo.exe", "reneo-settings.exe", "layouts.json", "config.default.json", "keysymdef.h", "compose"];
 
 /// Rights that allow replacing a file or planting new files in a directory
 const FILE_MODIFY_RIGHTS: [FILE_ACCESS_RIGHTS; 5] = [FILE_WRITE_DATA, FILE_APPEND_DATA, DELETE, WRITE_DAC, WRITE_OWNER];
