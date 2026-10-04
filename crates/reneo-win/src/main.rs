@@ -17,6 +17,8 @@ mod detect;
 #[cfg(windows)]
 mod elevation;
 #[cfg(windows)]
+mod flyout;
+#[cfg(windows)]
 mod hook;
 #[cfg(windows)]
 mod inject;
@@ -24,6 +26,8 @@ mod inject;
 mod native;
 #[cfg(windows)]
 mod osk;
+#[cfg(windows)]
+mod paint;
 #[cfg(windows)]
 mod setup;
 #[cfg(windows)]
@@ -51,6 +55,16 @@ fn main() -> ExitCode {
         // Optionally switch to another layer after 3 seconds, to see the fade
         let next = std::env::args().nth(position + 2).and_then(|arg| arg.parse().ok());
         return match startup::osk_preview(layer, next) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("ReNeo: {e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+    #[cfg(debug_assertions)]
+    if std::env::args().any(|arg| arg == "--flyout-preview") {
+        return match startup::flyout_preview() {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
                 eprintln!("ReNeo: {e}");
@@ -140,6 +154,65 @@ mod startup {
                         break;
                     }
                 }
+                DispatchMessageW(&msg);
+            }
+        }
+        Ok(())
+    }
+
+    /// Shows the tray flyout for 10 seconds with sample data, above the bottom centre of the screen. No hook.
+    #[cfg(debug_assertions)]
+    pub fn flyout_preview() -> Result<(), Box<dyn Error>> {
+        use reneo_core::localization::Text;
+        use windows::core::w;
+        use windows::Win32::Foundation::POINT;
+        use windows::Win32::UI::WindowsAndMessaging::{
+            CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, GetSystemMetrics, RegisterClassW, SetTimer, TranslateMessage,
+            MSG, SM_CXSCREEN, SM_CYSCREEN, WINDOW_EX_STYLE, WM_TIMER, WNDCLASSW, WS_POPUP,
+        };
+
+        crate::app::init_com();
+        let setup = setup::load(&data_dir()?)?;
+        let language = setup.config.language;
+        let layouts: Vec<String> = setup.engine.layouts().iter().map(|layout| layout.name.clone()).collect();
+        let data = crate::flyout::FlyoutData {
+            language,
+            dark: !crate::osk::system_is_light(),
+            enabled: true,
+            subtitle: text(language, Text::FlyoutStandalone, &[&"Neo"]),
+            selected_layout: setup.hook.standalone_layout,
+            layouts,
+            osk_visible: true,
+            one_handed: false,
+            layer: 1,
+            mod4_lock: false,
+        };
+        // SAFETY: a hidden owner window, a thread timer and a standard message loop
+        unsafe {
+            unsafe extern "system" fn owner_proc(hwnd: windows::Win32::Foundation::HWND, msg: u32, wparam: windows::Win32::Foundation::WPARAM, lparam: windows::Win32::Foundation::LPARAM) -> windows::Win32::Foundation::LRESULT {
+                // SAFETY: passes the unchanged arguments on
+                unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+            }
+            let class = WNDCLASSW { lpfnWndProc: Some(owner_proc), lpszClassName: w!("ReNeoPreviewOwner"), ..Default::default() };
+            RegisterClassW(&class);
+            let owner = CreateWindowExW(WINDOW_EX_STYLE(0), w!("ReNeoPreviewOwner"), None, WS_POPUP, 0, 0, 0, 0, None, None, None, None)?;
+            let anchor = POINT { x: GetSystemMetrics(SM_CXSCREEN) / 2, y: GetSystemMetrics(SM_CYSCREEN) - 20 };
+            crate::flyout::set_pinned(true);
+            crate::flyout::toggle(owner, anchor, data);
+            let end = SetTimer(None, 0, 10_000, None);
+            let report = SetTimer(None, 0, 3_000, None);
+            let mut msg = MSG::default();
+            while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+                if msg.message == WM_TIMER && msg.hwnd.is_invalid() {
+                    if msg.wParam.0 == report {
+                        eprintln!("after 3 s: {}", crate::flyout::debug_state());
+                        continue;
+                    }
+                    if msg.wParam.0 == end {
+                        break;
+                    }
+                }
+                let _ = TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }
         }

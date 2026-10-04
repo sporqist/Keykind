@@ -20,6 +20,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 pub const WM_TRAYICON: u32 = WM_USER + 10;
 /// The icon was selected with the keyboard (Win+B, arrow keys, Enter or Space)
 pub const NIN_KEYSELECT: u32 = WM_USER + 1;
+/// The icon was clicked with the left mouse button
+pub const NIN_SELECT: u32 = WM_USER;
 
 // ─── Icons ─────────────────────────────────────────────────────────────────────
 

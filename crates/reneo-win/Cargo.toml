@@ -24,6 +24,8 @@ file-log = []
 [target.'cfg(target_os = "windows")'.dependencies]
 # The #[implement] macro for COM classes (screen reader support) needs it by name; same crate the windows crate uses
 windows-core = "0.62"
+# Points and sizes in Direct2D calls
+windows-numerics = "0.3"
 windows = { version = "0.62", features = [
     "Win32_Foundation",
     "Win32_Graphics_Direct2D",

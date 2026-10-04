@@ -165,10 +165,22 @@ pub enum Text {
     SettingsRuntimeMissing,
     SettingsDarkMenus,
     SettingsDarkMenusNote,
+    FlyoutActive,
+    FlyoutLayout,
+    FlyoutOsk,
+    FlyoutOneHanded,
+    FlyoutPause,
+    FlyoutSettings,
+    FlyoutQuit,
+    FlyoutMod4LockOff,
+    FlyoutStandalone,
+    FlyoutExtension,
+    FlyoutOn,
+    FlyoutOff,
 }
 
 impl Text {
-    pub const ALL: [Text; 126] = [Text::MenuDisable, Text::MenuEnable, Text::MenuReload, Text::MenuChooseLayout, Text::MenuQuit, Text::MenuOsk, Text::MenuOneHandedMode, Text::MenuOpenSettings, Text::MenuOpenLogFolder, Text::MenuLayoutFromWindows, Text::MenuDevelopmentVersion, Text::TrayPaused, Text::TrayResumeHint, Text::TrayBypassed, Text::TrayBlacklisted, Text::TrayNoNeoLayout, Text::TrayStandalone, Text::TrayExtension, Text::TrayMod4Lock, Text::TrayOneHanded, Text::TrayLogging, Text::OskLayer, Text::OskMod4Lock, Text::OskClose, Text::FingerPinky, Text::FingerRing, Text::FingerMiddle, Text::FingerIndex, Text::SpokenPinky, Text::SpokenRing, Text::SpokenMiddle, Text::SpokenIndex, Text::SpokenThumb, Text::SpokenLeft, Text::SpokenRight, Text::SpokenHeld, Text::KeyShift, Text::KeyBackspace, Text::KeyEnter, Text::KeySpace, Text::KeyTab, Text::LogConsentTitle, Text::LogConsent, Text::WarningSecurity, Text::WarningUnprotectedInstallation, Text::ErrorInvalidHotkeyModifier, Text::ErrorInvalidHotkeyKey, Text::ErrorBlacklistMustContainWindowTitle, Text::ErrorInvalidBlacklistPattern, Text::ErrorInvalidSetting, Text::ErrorOccurredWhileStarting, Text::ErrorWhileInitializing, Text::ErrorPathDoesNotExist, Text::ErrorWhileParsing, Text::SettingsTitle, Text::NavGeneral, Text::NavLayouts, Text::NavOsk, Text::NavHotkeys, Text::NavBlacklist, Text::NavOneHanded, Text::NavSecurity, Text::NavAbout, Text::SettingsLoadFailed, Text::SettingsRefused, Text::SettingsApplied, Text::SettingsSavedNotRunning, Text::SettingsMode, Text::SettingsModeStandalone, Text::SettingsModeExtension, Text::SettingsLayout, Text::SettingsLayoutNote, Text::SettingsLanguage, Text::SettingsLanguageNote, Text::SettingsMod4Lock, Text::SettingsMod4LockNote, Text::SettingsAutoNumlock, Text::SettingsAutoNumlockNote, Text::SettingsFilterNeo, Text::SettingsFilterNeoNote, Text::SettingsLayoutsIntro, Text::SettingsLayoutDriver, Text::SettingsLayoutNoDriver, Text::SettingsAppearance, Text::SettingsAppearanceSystem, Text::SettingsAppearanceLight, Text::SettingsAppearanceDark, Text::SettingsFingerZones, Text::SettingsFingerZonesNote, Text::SettingsHomeMark, Text::SettingsHomeMarkNote, Text::SettingsHomeMarkNub, Text::SettingsHomeMarkBar, Text::SettingsHomeMarkRing, Text::SettingsHomeMarkUnderline, Text::SettingsNumpad, Text::SettingsNumberRow, Text::SettingsKeyboardShape, Text::SettingsShapeIso, Text::SettingsShapeAnsi, Text::SettingsModifierNames, Text::SettingsModifierNamesStandard, Text::SettingsModifierNamesThree, Text::SettingsHotkeysIntro, Text::SettingsHotkeyActivation, Text::SettingsHotkeyOsk, Text::SettingsHotkeyOneHanded, Text::SettingsBlacklistIntro, Text::SettingsBlacklistPlaceholder, Text::SettingsBlacklistAdd, Text::SettingsBlacklistRemove, Text::SettingsBlacklistEmpty, Text::SettingsOneHandedIntro, Text::SettingsWarnUnprotected, Text::SettingsWarnUnprotectedNote, Text::SettingsLogRetention, Text::SettingsLogRetentionNote, Text::SettingsOpenConfig, Text::SettingsOpenLogFolder, Text::SettingsVersion, Text::SettingsLicense, Text::SettingsSource, Text::SettingsNeoWebsite, Text::SettingsRuntimeMissing, Text::SettingsDarkMenus, Text::SettingsDarkMenusNote];
+    pub const ALL: [Text; 138] = [Text::MenuDisable, Text::MenuEnable, Text::MenuReload, Text::MenuChooseLayout, Text::MenuQuit, Text::MenuOsk, Text::MenuOneHandedMode, Text::MenuOpenSettings, Text::MenuOpenLogFolder, Text::MenuLayoutFromWindows, Text::MenuDevelopmentVersion, Text::TrayPaused, Text::TrayResumeHint, Text::TrayBypassed, Text::TrayBlacklisted, Text::TrayNoNeoLayout, Text::TrayStandalone, Text::TrayExtension, Text::TrayMod4Lock, Text::TrayOneHanded, Text::TrayLogging, Text::OskLayer, Text::OskMod4Lock, Text::OskClose, Text::FingerPinky, Text::FingerRing, Text::FingerMiddle, Text::FingerIndex, Text::SpokenPinky, Text::SpokenRing, Text::SpokenMiddle, Text::SpokenIndex, Text::SpokenThumb, Text::SpokenLeft, Text::SpokenRight, Text::SpokenHeld, Text::KeyShift, Text::KeyBackspace, Text::KeyEnter, Text::KeySpace, Text::KeyTab, Text::LogConsentTitle, Text::LogConsent, Text::WarningSecurity, Text::WarningUnprotectedInstallation, Text::ErrorInvalidHotkeyModifier, Text::ErrorInvalidHotkeyKey, Text::ErrorBlacklistMustContainWindowTitle, Text::ErrorInvalidBlacklistPattern, Text::ErrorInvalidSetting, Text::ErrorOccurredWhileStarting, Text::ErrorWhileInitializing, Text::ErrorPathDoesNotExist, Text::ErrorWhileParsing, Text::SettingsTitle, Text::NavGeneral, Text::NavLayouts, Text::NavOsk, Text::NavHotkeys, Text::NavBlacklist, Text::NavOneHanded, Text::NavSecurity, Text::NavAbout, Text::SettingsLoadFailed, Text::SettingsRefused, Text::SettingsApplied, Text::SettingsSavedNotRunning, Text::SettingsMode, Text::SettingsModeStandalone, Text::SettingsModeExtension, Text::SettingsLayout, Text::SettingsLayoutNote, Text::SettingsLanguage, Text::SettingsLanguageNote, Text::SettingsMod4Lock, Text::SettingsMod4LockNote, Text::SettingsAutoNumlock, Text::SettingsAutoNumlockNote, Text::SettingsFilterNeo, Text::SettingsFilterNeoNote, Text::SettingsLayoutsIntro, Text::SettingsLayoutDriver, Text::SettingsLayoutNoDriver, Text::SettingsAppearance, Text::SettingsAppearanceSystem, Text::SettingsAppearanceLight, Text::SettingsAppearanceDark, Text::SettingsFingerZones, Text::SettingsFingerZonesNote, Text::SettingsHomeMark, Text::SettingsHomeMarkNote, Text::SettingsHomeMarkNub, Text::SettingsHomeMarkBar, Text::SettingsHomeMarkRing, Text::SettingsHomeMarkUnderline, Text::SettingsNumpad, Text::SettingsNumberRow, Text::SettingsKeyboardShape, Text::SettingsShapeIso, Text::SettingsShapeAnsi, Text::SettingsModifierNames, Text::SettingsModifierNamesStandard, Text::SettingsModifierNamesThree, Text::SettingsHotkeysIntro, Text::SettingsHotkeyActivation, Text::SettingsHotkeyOsk, Text::SettingsHotkeyOneHanded, Text::SettingsBlacklistIntro, Text::SettingsBlacklistPlaceholder, Text::SettingsBlacklistAdd, Text::SettingsBlacklistRemove, Text::SettingsBlacklistEmpty, Text::SettingsOneHandedIntro, Text::SettingsWarnUnprotected, Text::SettingsWarnUnprotectedNote, Text::SettingsLogRetention, Text::SettingsLogRetentionNote, Text::SettingsOpenConfig, Text::SettingsOpenLogFolder, Text::SettingsVersion, Text::SettingsLicense, Text::SettingsSource, Text::SettingsNeoWebsite, Text::SettingsRuntimeMissing, Text::SettingsDarkMenus, Text::SettingsDarkMenusNote, Text::FlyoutActive, Text::FlyoutLayout, Text::FlyoutOsk, Text::FlyoutOneHanded, Text::FlyoutPause, Text::FlyoutSettings, Text::FlyoutQuit, Text::FlyoutMod4LockOff, Text::FlyoutStandalone, Text::FlyoutExtension, Text::FlyoutOn, Text::FlyoutOff];
 }
 
 /// The message ID in the Fluent files and the names of its variables, in the order `text` takes their values
@@ -300,6 +312,18 @@ pub fn message(id: Text) -> (&'static str, &'static [&'static str]) {
         Text::SettingsRuntimeMissing => ("settings-runtime-missing", &["error"]),
         Text::SettingsDarkMenus => ("settings-dark-menus", &[]),
         Text::SettingsDarkMenusNote => ("settings-dark-menus-note", &[]),
+        Text::FlyoutActive => ("flyout-active", &[]),
+        Text::FlyoutLayout => ("flyout-layout", &[]),
+        Text::FlyoutOsk => ("flyout-osk", &[]),
+        Text::FlyoutOneHanded => ("flyout-one-handed", &[]),
+        Text::FlyoutPause => ("flyout-pause", &[]),
+        Text::FlyoutSettings => ("flyout-settings", &[]),
+        Text::FlyoutQuit => ("flyout-quit", &[]),
+        Text::FlyoutMod4LockOff => ("flyout-mod4-lock-off", &[]),
+        Text::FlyoutStandalone => ("flyout-standalone", &["layout"]),
+        Text::FlyoutExtension => ("flyout-extension", &["layout"]),
+        Text::FlyoutOn => ("flyout-on", &[]),
+        Text::FlyoutOff => ("flyout-off", &[]),
     }
 }
 

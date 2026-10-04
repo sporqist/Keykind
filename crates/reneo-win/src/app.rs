@@ -21,15 +21,16 @@ use windows::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, GetMessageW, MessageBoxW, PostQuitMessage, RegisterClassW, RegisterWindowMessageW,
     SetMenuDefaultItem, TranslateMessage, HMENU, MB_ICONERROR, MB_OK, MENU_ITEM_FLAGS, MESSAGEBOX_STYLE, MF_BYPOSITION,
     MF_CHECKED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, MSG, MSGFLT_ALLOW, SW_SHOWNORMAL, WM_CLOSE,
-    WM_CONTEXTMENU, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_HOTKEY, WM_LBUTTONDBLCLK, WM_SETTINGCHANGE,
+    WM_CONTEXTMENU, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_HOTKEY, WM_SETTINGCHANGE,
     WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 
 use crate::hook::{Command, HookSetup, HookThread, Snapshot, UiNotice, WM_HOOK_NOTICE};
+use crate::flyout::{self, FlyoutAction, FlyoutData, WM_FLYOUT_ACTION};
 use crate::osk::{self, OskSetup, OskState};
 use crate::setup::{self, Setup};
 use crate::theme;
-use crate::tray::{TrayIcon, TrayIcons, TrayState, NIN_KEYSELECT, WM_TRAYICON};
+use crate::tray::{TrayIcon, TrayIcons, TrayState, NIN_KEYSELECT, NIN_SELECT, WM_TRAYICON};
 
 const TRAY_ICON_ID: u32 = 0x1000;
 
@@ -140,8 +141,9 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
             // Version 4: the event is in the low word of lParam, the icon's anchor point in wParam
             let anchor = POINT { x: i32::from(wparam.0 as u16 as i16), y: i32::from((wparam.0 >> 16) as u16 as i16) };
             match lparam.0 as u32 & 0xFFFF {
-                WM_LBUTTONDBLCLK => {
-                    with_app(|app| app.handle_command(ID_ACTIVATE));
+                // A left click opens the flyout (design C); the right-click menu stays native
+                NIN_SELECT => {
+                    with_app(|app| flyout::toggle(hwnd, anchor, app.flyout_data()));
                 }
                 WM_CONTEXTMENU => {
                     with_app(|app| app.show_menu(anchor));
@@ -155,6 +157,22 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
                 }
                 _ => {}
             }
+            return LRESULT(0);
+        }
+        WM_FLYOUT_ACTION => {
+            let command = match FlyoutAction::from_code(wparam.0) {
+                Some(FlyoutAction::ToggleEnabled) => ID_ACTIVATE,
+                Some(FlyoutAction::ToggleOsk) => ID_OSK,
+                Some(FlyoutAction::ToggleOneHanded) => ID_ONE_HANDED_MODE,
+                Some(FlyoutAction::OpenSettings) => ID_OPEN_SETTINGS,
+                Some(FlyoutAction::Quit) => ID_QUIT,
+                Some(FlyoutAction::Layout(index)) => ID_LAYOUT + index as u32,
+                None => 0,
+            };
+            with_app(|app| {
+                app.handle_command(command);
+                app.refresh();
+            });
             return LRESULT(0);
         }
         WM_HOOK_NOTICE => {
@@ -273,6 +291,32 @@ impl App {
         let activation = self.config.hotkeys.toggle_activation.map(|hotkey| hotkey.label(self.language()));
         let tip = tooltip(self.language(), &status, &self.layouts, activation.as_deref(), logging_active());
         self.tray.set_tip(&tip);
+        flyout::update(self.flyout_data());
+    }
+
+    /// What the flyout shows
+    fn flyout_data(&self) -> FlyoutData {
+        let status = self.status();
+        let language = self.language();
+        let layout = status.layout.and_then(|i| self.layouts.get(i)).map(|(name, _)| name.clone());
+        let subtitle = match (tray_state(&status), layout) {
+            (TrayState::Paused, _) => text(language, Text::TrayPaused, &[]),
+            (TrayState::Bypassed, _) | (_, None) => text(language, Text::TrayBypassed, &[]),
+            (_, Some(name)) => text(language, if status.standalone { Text::FlyoutStandalone } else { Text::FlyoutExtension }, &[&name]),
+        };
+        let layouts = if self.config.standalone_mode { self.layouts.iter().map(|(name, _)| name.clone()).collect() } else { Vec::new() };
+        FlyoutData {
+            language,
+            dark: !osk::system_is_light(),
+            enabled: status.enabled,
+            subtitle,
+            selected_layout: self.layouts.iter().position(|(name, _)| *name == self.config.standalone_layout),
+            layouts,
+            osk_visible: osk::is_visible(),
+            one_handed: status.one_handed,
+            layer: status.osk_layer,
+            mod4_lock: status.mod4_lock,
+        }
     }
 
     fn reload_icons(&mut self) {

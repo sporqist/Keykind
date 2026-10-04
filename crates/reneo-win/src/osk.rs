@@ -16,20 +16,21 @@ use reneo_core::keys::ModKind;
 use reneo_core::osk::{self, Appearance, Finger, KeyView, Mark, OskOptions, Rgba, Scene, SceneInput, Shape};
 use windows::Win32::UI::Accessibility::{IRawElementProviderSimple, UiaReturnRawElementProvider, UiaRootObjectId};
 
+use crate::paint::{color, label, measure, rounded};
 use crate::uia::{self, AccessibleKey, AccessibleState};
 use windows::core::{w, BOOL, HSTRING, PCWSTR};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Direct2D::Common::{
-    D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F, D2D1_PIXEL_FORMAT, D2D_RECT_F, D2D_SIZE_U,
+    D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_PIXEL_FORMAT, D2D_RECT_F, D2D_SIZE_U,
 };
 use windows::Win32::Graphics::Direct2D::{
     D2D1CreateFactory, ID2D1Factory, ID2D1Geometry, ID2D1HwndRenderTarget, ID2D1RenderTarget, D2D1_COMBINE_MODE_UNION,
-    D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT, D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_HWND_RENDER_TARGET_PROPERTIES,
+    D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_HWND_RENDER_TARGET_PROPERTIES,
     D2D1_PRESENT_OPTIONS_NONE, D2D1_RENDER_TARGET_PROPERTIES, D2D1_ROUNDED_RECT,
 };
 use windows::Win32::Graphics::DirectWrite::{
     DWriteCreateFactory, IDWriteFactory, IDWriteTextFormat, DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STRETCH_NORMAL,
-    DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_MEASURING_MODE_NATURAL, DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
+    DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
     DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_WORD_WRAPPING_NO_WRAP,
 };
 use windows::Win32::Graphics::Dwm::{
@@ -176,7 +177,7 @@ impl Frame {
 }
 
 /// Is the app theme light? (Windows setting "Choose your app mode")
-fn system_is_light() -> bool {
+pub fn system_is_light() -> bool {
     let mut value = 1u32;
     let mut size = 4u32;
     // SAFETY: the buffer is a DWORD of the given size
@@ -219,7 +220,7 @@ struct Osk {
 
 /// The keyboard's state for screen readers
 fn accessible_state() -> Option<AccessibleState> {
-    with_osk(|osk| AccessibleState { name: window_title(osk.setup.language), keys: osk.accessible.clone() })
+    with_osk(|osk| AccessibleState { name: window_title(osk.setup.language), keys: osk.accessible.clone(), invoke: None })
 }
 
 fn window_title(language: Language) -> String {
@@ -595,42 +596,7 @@ fn contains(rect: D2D_RECT_F, x: f32, y: f32) -> bool {
     x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom
 }
 
-// ─── Drawing helpers ───────────────────────────────────────────────────────────
-
-fn color(c: Rgba) -> D2D1_COLOR_F {
-    D2D1_COLOR_F { r: c.r, g: c.g, b: c.b, a: c.a }
-}
-
-fn wide(text: &str) -> Vec<u16> {
-    text.encode_utf16().collect()
-}
-
-/// Fills a rounded rectangle and optionally strokes its border
-unsafe fn rounded(rt: &ID2D1RenderTarget, rect: D2D_RECT_F, radius: f32, fill: Rgba, border: Option<Rgba>) -> windows::core::Result<()> {
-    let shape = D2D1_ROUNDED_RECT { rect, radiusX: radius, radiusY: radius };
-    // SAFETY: valid render target inside BeginDraw
-    unsafe {
-        rt.FillRoundedRectangle(&shape, &rt.CreateSolidColorBrush(&color(fill), None)?);
-        if let Some(border) = border {
-            let inset = D2D1_ROUNDED_RECT {
-                rect: D2D_RECT_F { left: rect.left + 0.5, top: rect.top + 0.5, right: rect.right - 0.5, bottom: rect.bottom - 0.5 },
-                radiusX: radius,
-                radiusY: radius,
-            };
-            rt.DrawRoundedRectangle(&inset, &rt.CreateSolidColorBrush(&color(border), None)?, 1.0, None);
-        }
-    }
-    Ok(())
-}
-
-unsafe fn label(rt: &ID2D1RenderTarget, format: &IDWriteTextFormat, text: &str, rect: D2D_RECT_F, c: Rgba) -> windows::core::Result<()> {
-    // SAFETY: valid render target inside BeginDraw
-    unsafe {
-        let brush = rt.CreateSolidColorBrush(&color(c), None)?;
-        rt.DrawText(&wide(text), format, &rect, &brush, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT, DWRITE_MEASURING_MODE_NATURAL);
-    }
-    Ok(())
-}
+// ─── Drawing ───────────────────────────────────────────────────────────────────
 
 /// Linear blend of two colours, `t` from 0 (`a`) to 1 (`b`)
 fn mix(a: Rgba, b: Rgba, t: f32) -> Rgba {
@@ -792,16 +758,6 @@ unsafe fn draw_status(
         let close = D2D_RECT_F { left: rect.right - height * 1.3, top: rect.top, right: rect.right, bottom: rect.bottom };
         label(rt, format, "✕", close, scene.text)?;
         Ok(close)
-    }
-}
-
-unsafe fn measure(dwrite: &IDWriteFactory, format: &IDWriteTextFormat, text: &str) -> windows::core::Result<f32> {
-    // SAFETY: valid factory and format
-    unsafe {
-        let layout = dwrite.CreateTextLayout(&wide(text), format, 10_000.0, 10_000.0)?;
-        let mut metrics = Default::default();
-        layout.GetMetrics(&mut metrics)?;
-        Ok(metrics.widthIncludingTrailingWhitespace)
     }
 }
 

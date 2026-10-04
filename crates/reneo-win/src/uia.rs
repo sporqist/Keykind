@@ -15,13 +15,13 @@ use windows::Win32::System::Com::SAFEARRAY;
 use windows::Win32::System::Ole::{SafeArrayCreateVector, SafeArrayPutElement};
 use windows::Win32::System::Variant::{VARIANT, VT_I4};
 use windows::Win32::UI::Accessibility::{
-    IRawElementProviderFragment, IRawElementProviderFragmentRoot, IRawElementProviderFragmentRoot_Impl,
+    IInvokeProvider, IInvokeProvider_Impl, IRawElementProviderFragment, IRawElementProviderFragmentRoot, IRawElementProviderFragmentRoot_Impl,
     IRawElementProviderFragment_Impl, IRawElementProviderSimple, IRawElementProviderSimple_Impl, NavigateDirection,
     NavigateDirection_FirstChild, NavigateDirection_LastChild, NavigateDirection_NextSibling, NavigateDirection_Parent,
     NavigateDirection_PreviousSibling, NotificationKind_Other, NotificationProcessing_MostRecent, ProviderOptions,
     ProviderOptions_ServerSideProvider, ProviderOptions_UseComThreading, UiaAppendRuntimeId, UiaClientsAreListening,
     UiaHostProviderFromHwnd, UiaRaiseNotificationEvent, UiaRect, UIA_AutomationIdPropertyId, UIA_ButtonControlTypeId,
-    UIA_ControlTypePropertyId, UIA_FullDescriptionPropertyId, UIA_IsContentElementPropertyId,
+    UIA_ControlTypePropertyId, UIA_FullDescriptionPropertyId, UIA_InvokePatternId, UIA_IsContentElementPropertyId,
     UIA_IsControlElementPropertyId, UIA_IsKeyboardFocusablePropertyId, UIA_ItemStatusPropertyId,
     UIA_NamePropertyId, UIA_PaneControlTypeId, UIA_PATTERN_ID, UIA_PROPERTY_ID,
 };
@@ -41,10 +41,12 @@ pub struct AccessibleKey {
     pub height: f32,
 }
 
-/// The keys of the last drawn frame and the window's name, read by the providers
+/// The elements of the last drawn frame and the window's name, read by the providers
 pub struct AccessibleState {
     pub name: String,
     pub keys: Vec<AccessibleKey>,
+    /// Elements can be pressed (flyout buttons); called with the element's index. `None` for display only (OSK keys).
+    pub invoke: Option<fn(usize)>,
 }
 
 /// Reads the keyboard's current accessible state. Provided by the OSK module.
@@ -178,8 +180,11 @@ impl IRawElementProviderSimple_Impl for Key_Impl {
         options()
     }
 
-    fn GetPatternProvider(&self, _pattern: UIA_PATTERN_ID) -> Result<windows::core::IUnknown> {
-        none()
+    fn GetPatternProvider(&self, pattern: UIA_PATTERN_ID) -> Result<windows::core::IUnknown> {
+        match (pattern, (self.state)().and_then(|state| state.invoke)) {
+            (UIA_InvokePatternId, Some(invoke)) => Ok(Invoker { index: self.index, invoke }.into()),
+            _ => none(),
+        }
     }
 
     fn GetPropertyValue(&self, property: UIA_PROPERTY_ID) -> Result<VARIANT> {
@@ -250,6 +255,20 @@ impl IRawElementProviderFragment_Impl for Key_Impl {
 
     fn FragmentRoot(&self) -> Result<IRawElementProviderFragmentRoot> {
         Ok(self.root().into())
+    }
+}
+
+/// Presses an element for a screen reader
+#[implement(IInvokeProvider)]
+struct Invoker {
+    index: usize,
+    invoke: fn(usize),
+}
+
+impl IInvokeProvider_Impl for Invoker_Impl {
+    fn Invoke(&self) -> Result<()> {
+        (self.invoke)(self.index);
+        Ok(())
     }
 }
 
