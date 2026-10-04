@@ -383,6 +383,7 @@ mod window {
                 ("mod4".into(), self.toggle(context, settings, "/enableMod4Lock", Text::SettingsMod4Lock, Text::SettingsMod4LockNote)),
                 ("numlock".into(), self.toggle(context, settings, "/autoNumlock", Text::SettingsAutoNumlock, Text::SettingsAutoNumlockNote)),
                 ("filter".into(), self.toggle(context, settings, "/filterNeoModifiers", Text::SettingsFilterNeo, Text::SettingsFilterNeoNote)),
+                ("darkmenus".into(), self.toggle(context, settings, "/darkMenus", Text::SettingsDarkMenus, Text::SettingsDarkMenusNote)),
             ]
         }
 

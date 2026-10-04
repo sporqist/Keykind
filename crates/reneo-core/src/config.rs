@@ -101,6 +101,8 @@ pub struct Config {
     pub auto_numlock: bool,
     pub enable_mod4_lock: bool,
     pub warn_unprotected_installation: bool,
+    /// Tray menus follow Windows' dark mode (undocumented Windows functions, so it can be switched off)
+    pub dark_menus: bool,
     pub debug_log_retention_days: u32,
     pub osk: OskConfig,
     pub hotkeys: Hotkeys,
@@ -157,6 +159,11 @@ impl Config {
             auto_numlock: boolean("autoNumlock")?,
             enable_mod4_lock: boolean("enableMod4Lock")?,
             warn_unprotected_installation: boolean("warnUnprotectedInstallation")?,
+            // Optional: config files of the D version don't have it
+            dark_menus: match json.get("darkMenus") {
+                None => true,
+                Some(value) => value.as_bool().ok_or_else(|| invalid(language, "darkMenus"))?,
+            },
             debug_log_retention_days: retention.ok_or_else(|| invalid(language, "debugLogRetentionDays"))?,
             osk: osk_config(get("osk")?, language)?,
             hotkeys: Hotkeys {

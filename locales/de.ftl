@@ -180,3 +180,5 @@ settings-runtime-missing =
     Das Einstellungsfenster braucht die Windows App Runtime 2.4. Stattdessen wird config.json im Editor geöffnet.
 
     { $error }
+settings-dark-menus = Dunkle Tray-Menüs
+settings-dark-menus-note = Folgen dem dunklen Windows-Design

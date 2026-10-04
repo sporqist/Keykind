@@ -27,6 +27,8 @@ mod osk;
 #[cfg(windows)]
 mod setup;
 #[cfg(windows)]
+mod theme;
+#[cfg(windows)]
 mod tray;
 #[cfg(windows)]
 mod uia;

@@ -28,6 +28,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use crate::hook::{Command, HookSetup, HookThread, Snapshot, UiNotice, WM_HOOK_NOTICE};
 use crate::osk::{self, OskSetup, OskState};
 use crate::setup::{self, Setup};
+use crate::theme;
 use crate::tray::{TrayIcon, TrayIcons, TrayState, NIN_KEYSELECT, WM_TRAYICON};
 
 const TRAY_ICON_ID: u32 = 0x1000;
@@ -97,6 +98,7 @@ pub fn run(data_dir: PathBuf, setup: Setup, log_dir: PathBuf) -> Result<(), Box<
 
     let mut app = App { hwnd, data_dir, config_dir, log_dir, config, layouts, osk, hook: Some(hook), tray, icons, taskbar_created, reload_settings, quitting: false };
     app.register_hotkeys();
+    theme::apply_menu_theme(hwnd, app.config.dark_menus);
     app.refresh();
     APP.with(|cell| *cell.borrow_mut() = Some(app));
 
@@ -180,6 +182,10 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
             return LRESULT(0);
         }
         WM_DPICHANGED | WM_DISPLAYCHANGE | WM_SETTINGCHANGE => {
+            // Light or dark mode may have changed: menus pick it up after a flush
+            if msg == WM_SETTINGCHANGE {
+                with_app(|app| theme::apply_menu_theme(hwnd, app.config.dark_menus));
+            }
             // The taskbar's DPI might have changed
             with_app(|app| app.reload_icons());
         }
@@ -397,6 +403,7 @@ impl App {
                 self.config_dir = config_dir;
                 self.send(Command::Reload(Box::new(engine), hook));
                 self.register_hotkeys();
+                theme::apply_menu_theme(self.hwnd, self.config.dark_menus);
             }
             // Keep running with the previous settings
             Err(e) => {
