@@ -46,8 +46,10 @@ two disagree and the plan doesn't say otherwise, the D behaviour wins.
   hanging window. Blacklist patterns use the `regex` crate (linear time) instead of D's `std.regex`.
 - Hotkeys also accept letters and digits ("Win+A"); D only accepted names of its `VKEY` enum.
 - config.json keeps the key order of config.default.json when it's written back.
-- The tray menu is built from the hook's status each time it opens, instead of patching item texts. The OSK menu
-  item and the `toggleOSK` hotkey come with the OSK (ui/01).
+- The tray menu is built from the hook's status each time it opens, instead of patching item texts.
+- OSK: the light accent for held modifiers is #057a8c instead of the design's #06889c (white labels need 4.5:1).
+  The numpad is hidden by default (config.default.json, shared with D). "osk" gains optional "appearance" and
+  "homeMark"; "theme" keeps its D values, the coloured ones mean finger zones.
 
 ## UI
 
@@ -70,7 +72,7 @@ runtime, and a crash there can't affect typing. It uses the Windows App Runtime 
 | port/06 | Config (incl. `%APPDATA%` fallback), window blacklist, redacted logging, elevation check, DLL hardening (`SetDefaultDllDirectories`), localization | landed |
 | port/07 | Tray: icon A states, native menu, tooltip, global hotkeys (`RegisterHotKey`), reload, open settings / log folder | landed |
 | port/08 | Parity gate: all ported tests pass, one to two weeks of daily use, then Rust replaces D. Release ZIPs via `scripts/package-rust.ps1` (`ReNeo-Rust_*.zip`, also a CI artifact) | in progress |
-| ui/01 | OSK, native per platform: Win32 + Direct2D (Mica, light/dark from Windows, finger zones, UI Automation per key, short layer fade) | not started |
+| ui/01 | OSK, native per platform: Win32 + Direct2D (Mica, light/dark from Windows, finger zones, UI Automation per key, short layer fade) | in progress: model and window landed; screen reader and layer fade open |
 | ui/02 | Settings window `crates/reneo-settings`: WinUI 3 via windows-reactor, separate process | prototype |
 | ui/03+ | Flyout, dark menus, macOS (AppKit + Core Graphics) | not started |
 
