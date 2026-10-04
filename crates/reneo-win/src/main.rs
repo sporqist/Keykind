@@ -44,7 +44,9 @@ fn main() -> ExitCode {
     #[cfg(debug_assertions)]
     if let Some(position) = std::env::args().position(|arg| arg == "--osk-preview") {
         let layer = std::env::args().nth(position + 1).and_then(|arg| arg.parse().ok()).unwrap_or(1);
-        return match startup::osk_preview(layer) {
+        // Optionally switch to another layer after 3 seconds, to see the fade
+        let next = std::env::args().nth(position + 2).and_then(|arg| arg.parse().ok());
+        return match startup::osk_preview(layer, next) {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
                 eprintln!("ReNeo: {e}");
@@ -101,9 +103,10 @@ mod startup {
         app::run(dir, setup, log_dir)
     }
 
-    /// Shows the on-screen keyboard for 10 seconds with the configured layout on the given layer. No hook.
+    /// Shows the on-screen keyboard for 10 seconds with the configured layout on the given layer, optionally switching
+    /// to `next` after 3 seconds. No hook.
     #[cfg(debug_assertions)]
-    pub fn osk_preview(layer: usize) -> Result<(), Box<dyn Error>> {
+    pub fn osk_preview(layer: usize, next: Option<usize>) -> Result<(), Box<dyn Error>> {
         use windows::Win32::UI::WindowsAndMessaging::{DispatchMessageW, GetMessageW, SetTimer, MSG, WM_TIMER};
 
         let setup = setup::load(&data_dir()?)?;
@@ -118,10 +121,19 @@ mod startup {
         let mut msg = MSG::default();
         // SAFETY: a thread timer and a standard message loop
         unsafe {
-            SetTimer(None, 0, 10_000, None);
+            let end = SetTimer(None, 0, 10_000, None);
+            let switch = SetTimer(None, 0, 3_000, None);
             while GetMessageW(&mut msg, None, 0, 0).as_bool() {
                 if msg.message == WM_TIMER && msg.hwnd.is_invalid() {
-                    break;
+                    if msg.wParam.0 == switch {
+                        if let Some(next) = next {
+                            crate::osk::update(crate::osk::OskState { layer: next, mod4_lock: next == 4, ..state });
+                        }
+                        continue;
+                    }
+                    if msg.wParam.0 == end {
+                        break;
+                    }
                 }
                 DispatchMessageW(&msg);
             }

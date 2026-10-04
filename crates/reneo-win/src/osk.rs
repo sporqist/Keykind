@@ -7,6 +7,7 @@
 
 use std::cell::RefCell;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use reneo_core::config::AppearanceSetting;
 use reneo_core::layout::Layout;
@@ -41,7 +42,8 @@ use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_R
 use windows::Win32::UI::Controls::MARGINS;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, GetClientRect, GetWindowRect, RegisterClassW, SetWindowPos, ShowWindow,
+    CreateWindowExW, DefWindowProcW, GetClientRect, GetWindowRect, KillTimer, RegisterClassW, SetTimer, SetWindowPos,
+    ShowWindow, SystemParametersInfoW, SPI_GETCLIENTAREAANIMATION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WM_TIMER,
     HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTCAPTION, HTCLIENT, HTLEFT, HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT,
     HWND_TOPMOST, MA_NOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE, SW_SHOWNOACTIVATE,
     WMSZ_BOTTOM, WMSZ_TOP, WMSZ_TOPLEFT, WMSZ_TOPRIGHT, WM_CLOSE, WM_DPICHANGED,
@@ -99,6 +101,7 @@ pub fn is_visible() -> bool {
 pub fn update(state: OskState) {
     with_osk(|osk| {
         if osk.state != state {
+            osk.start_fade();
             osk.state = state;
             osk.redraw();
         }
@@ -198,6 +201,20 @@ struct Osk {
     formats: Option<(f32, [IDWriteTextFormat; 4])>,
     /// Close button in client pixels, for hit testing
     close_button: D2D_RECT_F,
+    /// Layer change in progress: the state faded from, and when the fade started
+    fade: Option<(OskState, Instant)>,
+}
+
+/// Duration of the cross-fade when the layer changes
+const FADE: Duration = Duration::from_millis(80);
+const FADE_TIMER: usize = 1;
+
+/// Is "Animation effects" on in Windows' accessibility settings?
+fn animations_enabled() -> bool {
+    let mut enabled = BOOL(1);
+    // SAFETY: the buffer is a BOOL, as SPI_GETCLIENTAREAANIMATION expects
+    let ok = unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some((&raw mut enabled).cast()), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)) };
+    ok.is_err() || enabled.as_bool()
 }
 
 impl Osk {
@@ -245,6 +262,7 @@ impl Osk {
             target: None,
             formats: None,
             close_button: D2D_RECT_F::default(),
+            fade: None,
         };
         osk.apply_appearance();
         osk.place_default();
@@ -262,6 +280,15 @@ impl Osk {
             } else {
                 let _ = ShowWindow(self.hwnd, SW_HIDE);
             }
+        }
+    }
+
+    /// Starts a cross-fade from the current state, unless animations are off in Windows
+    fn start_fade(&mut self) {
+        if self.visible && animations_enabled() {
+            self.fade = Some((self.state, Instant::now()));
+            // SAFETY: our own window; about 60 frames per second
+            unsafe { SetTimer(Some(self.hwnd), FADE_TIMER, 15, None) };
         }
     }
 
@@ -370,6 +397,20 @@ impl Osk {
             language: self.setup.language,
         };
         let scene = osk::scene(&input, &self.setup.options);
+        // The scene faded from, and how far the fade is (0 to 1). Only when the keys are the same, so a layout change
+        // doesn't blend unrelated keys.
+        let fade = self.fade.and_then(|(from, start)| {
+            let progress = start.elapsed().as_secs_f32() / FADE.as_secs_f32();
+            let old_layout = from.layout.and_then(|i| layouts.get(i));
+            let old_input = SceneInput { layout: old_layout, layer: from.layer.max(1), capslock: from.capslock, ..input };
+            let old = osk::scene(&old_input, &self.setup.options);
+            let same_keys = old.keys.len() == scene.keys.len() && old.keys.iter().zip(&scene.keys).all(|(a, b)| a.scan == b.scan);
+            (progress < 1.0 && same_keys).then_some((old, progress))
+        });
+        if fade.is_none() && self.fade.take().is_some() {
+            // SAFETY: our own window and timer
+            let _ = unsafe { KillTimer(Some(self.hwnd), FADE_TIMER) };
+        }
         let frame = Frame::new(&self.setup.options, size.width as f32, size.height as f32);
         let formats = self.formats(frame.unit)?;
         let (units_w, _) = content_units(&self.setup.options);
@@ -385,8 +426,9 @@ impl Osk {
             for header in &scene.headers {
                 draw_header(rt, &formats[3], &frame, header, self.setup.language)?;
             }
-            for key in &scene.keys {
-                draw_key(rt, &self.d2d, &formats, &frame, key)?;
+            for (i, key) in scene.keys.iter().enumerate() {
+                let from = fade.as_ref().map(|(old, progress)| (&old.keys[i], *progress));
+                draw_key(rt, &self.d2d, &formats, &frame, key, from)?;
             }
             target.EndDraw(None, None)
         };
@@ -511,7 +553,30 @@ unsafe fn label(rt: &ID2D1RenderTarget, format: &IDWriteTextFormat, text: &str, 
     Ok(())
 }
 
-unsafe fn draw_key(rt: &ID2D1RenderTarget, d2d: &ID2D1Factory, formats: &[IDWriteTextFormat; 4], frame: &Frame, key: &KeyView) -> windows::core::Result<()> {
+/// Linear blend of two colours, `t` from 0 (`a`) to 1 (`b`)
+fn mix(a: Rgba, b: Rgba, t: f32) -> Rgba {
+    let lerp = |x: f32, y: f32| x + (y - x) * t;
+    Rgba { r: lerp(a.r, b.r), g: lerp(a.g, b.g), b: lerp(a.b, b.b), a: lerp(a.a, b.a) }
+}
+
+/// Draws a key. During a layer change `from` is the same key before the change and the fade's progress: colours blend
+/// and the old label fades out while the new one fades in.
+unsafe fn draw_key(
+    rt: &ID2D1RenderTarget,
+    d2d: &ID2D1Factory,
+    formats: &[IDWriteTextFormat; 4],
+    frame: &Frame,
+    key: &KeyView,
+    from: Option<(&KeyView, f32)>,
+) -> windows::core::Result<()> {
+    let blended;
+    let key = match from {
+        Some((old, t)) => {
+            blended = KeyView { fill: mix(old.fill, key.fill, t), border: mix(old.border, key.border, t), ..key.clone() };
+            &blended
+        }
+        None => key,
+    };
     let u = frame.unit;
     let pad = osk::PADDING * u;
     let radius = osk::CORNER_RADIUS * u;
@@ -569,7 +634,14 @@ unsafe fn draw_key(rt: &ID2D1RenderTarget, d2d: &ID2D1Factory, formats: &[IDWrit
             None => {}
         }
 
-        label(rt, format, &key.label, label_rect, key.label_color)?;
+        match from {
+            Some((old, t)) if old.label != key.label || old.label_color != key.label_color => {
+                let old_format = if old.label.chars().count() > 2 { &formats[1] } else { &formats[0] };
+                label(rt, old_format, &old.label, label_rect, old.label_color.with_alpha(old.label_color.a * (1.0 - t)))?;
+                label(rt, format, &key.label, label_rect, key.label_color.with_alpha(key.label_color.a * t))?;
+            }
+            _ => label(rt, format, &key.label, label_rect, key.label_color)?,
+        }
         if key.underline {
             let cx = (label_rect.left + label_rect.right) / 2.0;
             let y = (label_rect.top + label_rect.bottom) / 2.0 + 0.24 * u;
@@ -689,6 +761,10 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
                 });
                 let _ = EndPaint(hwnd, &paint);
             }
+            return LRESULT(0);
+        }
+        WM_TIMER if wparam.0 == FADE_TIMER => {
+            with_osk(|osk| osk.redraw());
             return LRESULT(0);
         }
         WM_LBUTTONUP => {
