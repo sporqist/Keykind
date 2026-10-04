@@ -1,0 +1,19 @@
+[package]
+name        = "reneo-settings"
+description = "ReNeo settings window: native WinUI 3 through windows-reactor"
+version.workspace    = true
+edition.workspace    = true
+license.workspace    = true
+repository.workspace = true
+
+[[bin]]
+name = "reneo-settings"
+path = "src/main.rs"
+
+[dependencies]
+reneo-core = { path = "../reneo-core" }
+serde_json = { workspace = true }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+# Microsoft's declarative WinUI 3 library (MIT OR Apache-2.0), a preview: pinned to the exact version
+windows-reactor = "=0.100.0"

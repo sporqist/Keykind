@@ -49,6 +49,15 @@ two disagree and the plan doesn't say otherwise, the D behaviour wins.
 - The tray menu is built from the hook's status each time it opens, instead of patching item texts. The OSK menu
   item and the `toggleOSK` hotkey come with the OSK (ui/01).
 
+## UI
+
+Native UI on every platform, decided 2026-10-04: on Windows, the OSK is Win32 + Direct2D and the settings window is
+WinUI 3 through Microsoft's `windows-reactor` (a preview, pinned to an exact version); macOS later gets AppKit. What a
+UI shows (OSK labels and colours, the settings model in `crates/reneo-settings/src/model.rs`) is plain Rust, so the
+macOS UI reuses it. The settings window is its own program: the key handling process never loads the WinUI
+runtime, and a crash there can't affect typing. It uses the Windows App Runtime installed with Windows
+(framework-dependent) instead of bundling it, which keeps the GPL's system library exception applicable.
+
 ## Streams
 
 | ID | Scope | Status |
@@ -61,7 +70,9 @@ two disagree and the plan doesn't say otherwise, the D behaviour wins.
 | port/06 | Config (incl. `%APPDATA%` fallback), window blacklist, redacted logging, elevation check, DLL hardening (`SetDefaultDllDirectories`), localization | landed |
 | port/07 | Tray: icon A states, native menu, tooltip, global hotkeys (`RegisterHotKey`), reload, open settings / log folder | landed |
 | port/08 | Parity gate: all ported tests pass, one to two weeks of daily use, then Rust replaces D. Release ZIPs via `scripts/package-rust.ps1` (`ReNeo-Rust_*.zip`, also a CI artifact) | in progress |
-| ui/01+ | Direct2D OSK (Fluent, finger zones), flyout, settings window, dark menus | not started |
+| ui/01 | OSK, native per platform: Win32 + Direct2D (Mica, light/dark from Windows, finger zones, UI Automation per key, short layer fade) | not started |
+| ui/02 | Settings window `crates/reneo-settings`: WinUI 3 via windows-reactor, separate process | prototype |
+| ui/03+ | Flyout, dark menus, macOS (AppKit + Core Graphics) | not started |
 
 Designs: [ReNeo UI designs](https://claude.ai/artifact/Nj2wCtn5fpKUXZLveUTv4g) (approved: icon A, menu flyout C,
 OSK Fluent light/dark with finger zones and numpad toggle, settings window).
