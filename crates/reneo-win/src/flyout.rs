@@ -243,7 +243,7 @@ const ICON_HAND: &str = "\u{E7C9}";
 const ICON_CHEVRON_RIGHT: &str = "\u{E76C}";
 const ICON_BACK: &str = "\u{E72B}";
 const ICON_SETTINGS: &str = "\u{E713}";
-const ICON_POWER: &str = "\u{E7E8}";
+const ICON_CLOSE: &str = "\u{E711}";
 const ICON_CHECK: &str = "\u{E73E}";
 
 struct Palette {
@@ -516,7 +516,7 @@ impl Flyout {
             }
         };
         controls.push(footer(FlyoutAction::OpenSettings, self.t(Text::FlyoutSettings), ICON_SETTINGS, false));
-        controls.push(footer(FlyoutAction::Quit, self.t(Text::FlyoutQuit), ICON_POWER, true));
+        controls.push(footer(FlyoutAction::Quit, self.t(Text::FlyoutQuit), ICON_CLOSE, true));
         controls
     }
 
@@ -856,9 +856,13 @@ unsafe fn draw_control(rt: &ID2D1RenderTarget, formats: &Formats, colors: &Palet
                 } else if hovered || !critical {
                     rounded(rt, r, 6.0 * s, plain(hovered), None)?;
                 }
-                let icon = D2D_RECT_F { left: r.left + 10.0 * s, right: r.left + 30.0 * s, ..r };
+                // The gear leads, the × trails
+                let (icon, caption) = if critical {
+                    (D2D_RECT_F { left: r.right - 30.0 * s, right: r.right - 10.0 * s, ..r }, D2D_RECT_F { left: r.left + 12.0 * s, right: r.right - 34.0 * s, ..r })
+                } else {
+                    (D2D_RECT_F { left: r.left + 10.0 * s, right: r.left + 30.0 * s, ..r }, D2D_RECT_F { left: r.left + 36.0 * s, right: r.right - 6.0 * s, ..r })
+                };
                 label(rt, &formats.glyph, control.icon, icon, fg)?;
-                let caption = D2D_RECT_F { left: r.left + 36.0 * s, right: r.right - 6.0 * s, ..r };
                 label(rt, &formats.body, &control.caption, caption, fg)?;
             }
             Kind::Back => {
