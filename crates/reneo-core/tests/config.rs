@@ -42,7 +42,7 @@ fn shipped_defaults() {
 
 #[test]
 fn shipped_example_configs_apply() {
-    for name in ["config.neo.json", "config.bone.json", "config.3l.json", "config.neoqwertz.json"] {
+    for name in ["config.neo.json", "config.bone.json", "config.3l.json", "config.neoqwertz.json", "config.noted.json"] {
         let mut json = defaults();
         merge(&read_json(&repo_file(name), Language::English).unwrap(), &mut json);
         Config::from_json(&json).unwrap_or_else(|e| panic!("{name}: {e}"));

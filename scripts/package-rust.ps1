@@ -20,7 +20,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 $targetDir = "target\package"
-$families = [ordered]@{ Neo = "config.neo.json"; NeoQwertz = "config.neoqwertz.json"; Bone = "config.bone.json"; "3l" = "config.3l.json" }
+$families = [ordered]@{ Neo = "config.neo.json"; NeoQwertz = "config.neoqwertz.json"; Bone = "config.bone.json"; "3l" = "config.3l.json"; Noted = "config.noted.json" }
 
 function Build([string[]]$extraArgs) {
     cargo build --release --locked -p reneo-win --target-dir $targetDir @extraArgs

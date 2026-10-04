@@ -26,7 +26,7 @@ fn shipped_layouts_load() {
     let keysyms = keysyms();
     let layouts = parse_layouts(&std::fs::read_to_string(repo_file("layouts.json")).unwrap(), &keysyms).unwrap();
     let names: Vec<_> = layouts.iter().map(|l| l.name.as_str()).collect();
-    assert_eq!(names, ["Neo", "Bone", "NeoQwertz", "AdNW", "Mine", "KOY", "VOU", "3l"]);
+    assert_eq!(names, ["Neo", "Bone", "NeoQwertz", "AdNW", "Mine", "KOY", "VOU", "3l", "Noted"]);
 
     for layout in &layouts {
         for entry in layout.map.values() {
@@ -41,6 +41,12 @@ fn shipped_layouts_load() {
     // Neo layer 4 on the i key is the left arrow
     assert_eq!(neo.key(Scancode::new(0x1F, false), 4).unwrap().action, KeyAction::Vk { vk: 0x25, mods: Default::default() });
     assert_eq!(neo.key(Scancode::new(0x20, false), 3).unwrap().action, KeyAction::Char('{'));
+
+    // Noted puts Mod3 on Ä and Mod4 left of Y as well
+    let noted = layouts.iter().find(|l| l.name == "Noted").unwrap();
+    assert_eq!(noted.dll_name.as_deref(), Some("kbdnoted.dll"));
+    assert_eq!(noted.modifiers[&Scancode::new(0x28, false)], Modifier::RMOD3);
+    assert_eq!(noted.modifiers[&Scancode::new(0x56, false)], Modifier::LMOD4);
 }
 
 #[test]
