@@ -1,8 +1,8 @@
 //! The tray flyout (approved design C), opened by a left click on the tray icon.
 //!
-//! A small Direct2D window with Acrylic behind it, like Windows' own flyouts: an on/off switch, the layout choice in
-//! standalone mode, tiles for the on-screen keyboard, one-handed mode and pausing, the current layer, and buttons for
-//! the settings and quitting. Unlike the OSK it takes the focus, so it works with the keyboard (Tab, arrows, Enter,
+//! A small Direct2D window with Acrylic behind it, like Windows' own flyouts: an on/off switch with its hotkey (the
+//! header turns yellow while paused), the layout choice in standalone mode as a row that opens a list page, tiles for
+//! the on-screen keyboard and one-handed mode, the current layer, and buttons for the settings and quitting. Unlike the OSK it takes the focus, so it works with the keyboard (Tab, arrows, Enter,
 //! Space, Esc), and it closes when it loses the focus. Screen readers can read and press every control. Actions are
 //! posted to the tray window, which handles them like its menu commands. Lives on the UI thread.
 
@@ -23,7 +23,7 @@ use windows::Win32::Graphics::DirectWrite::{
     DWriteCreateFactory, IDWriteFactory, IDWriteTextFormat, DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STRETCH_NORMAL,
     DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_WEIGHT_SEMI_BOLD,
     DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING,
-    DWRITE_WORD_WRAPPING_NO_WRAP,
+    DWRITE_TEXT_ALIGNMENT_TRAILING,    DWRITE_WORD_WRAPPING_NO_WRAP,
 };
 use windows::Win32::Graphics::Dwm::{
     DwmExtendFrameIntoClientArea, DwmSetWindowAttribute, DWMSBT_TRANSIENTWINDOW, DWMWA_SYSTEMBACKDROP_TYPE,
@@ -31,19 +31,18 @@ use windows::Win32::Graphics::Dwm::{
 };
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Graphics::Gdi::{
-    BeginPaint, ClientToScreen, EndPaint, GetMonitorInfoW, InvalidateRect, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST, PAINTSTRUCT,
+    BeginPaint, EndPaint, GetMonitorInfoW, InvalidateRect, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST, PAINTSTRUCT,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Accessibility::{IRawElementProviderSimple, UiaReturnRawElementProvider, UiaRootObjectId};
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetKeyState, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT, VK_DOWN, VK_ESCAPE, VK_LEFT, VK_RETURN, VK_RIGHT, VK_SHIFT,
+    GetKeyState, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT, VK_BACK, VK_DOWN, VK_ESCAPE, VK_LEFT, VK_RETURN, VK_RIGHT, VK_SHIFT,
     VK_SPACE, VK_TAB, VK_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, GetClientRect, PostMessageW,
-    RegisterClassW, SetForegroundWindow, SetWindowPos, ShowWindow, TrackPopupMenuEx, HWND_TOPMOST, MF_CHECKED, MF_STRING,
-    SWP_SHOWWINDOW, SW_HIDE, TPM_LEFTALIGN, TPM_RETURNCMD, TPM_TOPALIGN, WA_INACTIVE, WM_ACTIVATE, WM_APP, WM_CLOSE,
+    CreateWindowExW, DefWindowProcW, GetClientRect, PostMessageW, RegisterClassW, SetForegroundWindow, SetWindowPos,
+    ShowWindow, HWND_TOPMOST, SWP_SHOWWINDOW, SW_HIDE, WA_INACTIVE, WM_ACTIVATE, WM_APP, WM_CLOSE,
     WM_GETOBJECT, WM_KEYDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_PAINT, WM_SETTINGCHANGE, WNDCLASSW,
     WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
@@ -98,6 +97,8 @@ pub struct FlyoutData {
     pub language: Language,
     pub dark: bool,
     pub enabled: bool,
+    /// Label of the on/off hotkey, e.g. "Shift+Pause"; empty if there is none
+    pub activation_hotkey: String,
     /// Layout and mode, or why ReNeo is bypassed
     pub subtitle: String,
     /// Standalone layouts to choose from; empty when the layout is chosen in Windows
@@ -166,12 +167,19 @@ pub fn debug_state() -> String {
     .unwrap_or_else(|| "no flyout".to_string())
 }
 
+/// For the debug preview: shows the layout list page
+#[cfg(debug_assertions)]
+pub fn debug_open_layouts() {
+    with_flyout(|flyout| flyout.open_page(Page::Layouts));
+}
+
 /// New state while the flyout is open (e.g. after one of its actions)
 pub fn update(data: FlyoutData) {
     with_flyout(|flyout| {
         if flyout.visible && flyout.data != data {
             flyout.data = data;
             flyout.apply_appearance();
+            flyout.place();
             flyout.redraw();
         }
     });
@@ -182,19 +190,37 @@ pub fn update(data: FlyoutData) {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
     Switch,
-    Dropdown,
+    /// Quick settings style row that opens a page, e.g. "Keyboard layout · Neo ›"
+    Row,
     Tile,
     Button,
+    Back,
+    /// Entry of a list page, checked when it's the current choice
+    Item,
+}
+
+/// What a control does when pressed
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Command {
+    Action(FlyoutAction),
+    OpenLayouts,
+    Back,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Page {
+    Main,
+    Layouts,
 }
 
 #[derive(Clone, Debug)]
 struct Control {
     kind: Kind,
-    action: Option<FlyoutAction>,
-    /// Opens the layout menu instead of an action
-    choose_layout: bool,
+    command: Command,
     rect: D2D_RECT_F,
     caption: String,
+    /// Secondary text: the hotkey below the switch, the chosen layout in a row
+    detail: String,
     icon: &'static str,
     on: bool,
     /// Spoken by screen readers
@@ -208,14 +234,21 @@ const WM_MOUSELEAVE: u32 = 0x02A3;
 const WIDTH: f32 = 340.0;
 const PADDING: f32 = 16.0;
 const GAP: f32 = 14.0;
+/// Height of the header (title, subtitle, switch), coloured while paused
+const HEADER: f32 = PADDING + 40.0 + 12.0;
 
 /// Segoe Fluent Icons / Segoe MDL2 Assets glyphs
 const ICON_KEYBOARD: &str = "\u{E765}";
 const ICON_HAND: &str = "\u{E7C9}";
-const ICON_PAUSE: &str = "\u{E769}";
-const ICON_CHEVRON: &str = "\u{E70D}";
+const ICON_CHEVRON_RIGHT: &str = "\u{E76C}";
+const ICON_BACK: &str = "\u{E72B}";
+const ICON_SETTINGS: &str = "\u{E713}";
+const ICON_POWER: &str = "\u{E7E8}";
+const ICON_CHECK: &str = "\u{E73E}";
 
 struct Palette {
+    /// Painted when transparency effects are off; the opaque taskbar colour
+    background: Rgba,
     text: Rgba,
     dim: Rgba,
     fill: Rgba,
@@ -223,11 +256,17 @@ struct Palette {
     border: Rgba,
     accent: Rgba,
     accent_text: Rgba,
+    /// Header background while paused
+    caution: Rgba,
+    /// Quitting
+    critical: Rgba,
 }
 
+/// All text colours reach 4.5:1 on the background, the paused header and the fills
 fn palette(dark: bool) -> Palette {
     if dark {
         Palette {
+            background: Rgba::rgb(0x1c, 0x1c, 0x1c),
             text: Rgba::rgb(0xf5, 0xf5, 0xf5),
             dim: Rgba::rgb(0xc8, 0xc8, 0xc8),
             fill: Rgba::rgb(0xff, 0xff, 0xff).with_alpha(0.06),
@@ -235,9 +274,12 @@ fn palette(dark: bool) -> Palette {
             border: Rgba::rgb(0xff, 0xff, 0xff).with_alpha(0.14),
             accent: Rgba::rgb(0x3c, 0xc3, 0xd6),
             accent_text: Rgba::rgb(0x0b, 0x1f, 0x22),
+            caution: Rgba::rgb(0x5c, 0x4a, 0x00),
+            critical: Rgba::rgb(0xff, 0x99, 0xa4),
         }
     } else {
         Palette {
+            background: Rgba::rgb(0xee, 0xee, 0xee),
             text: Rgba::rgb(0x1a, 0x1a, 0x1a),
             dim: Rgba::rgb(0x5c, 0x5c, 0x5c),
             fill: Rgba::rgb(0, 0, 0).with_alpha(0.04),
@@ -245,6 +287,8 @@ fn palette(dark: bool) -> Palette {
             border: Rgba::rgb(0, 0, 0).with_alpha(0.14),
             accent: Rgba::rgb(0x05, 0x7a, 0x8c),
             accent_text: Rgba::rgb(0xff, 0xff, 0xff),
+            caution: Rgba::rgb(0xff, 0xe5, 0x8a),
+            critical: Rgba::rgb(0xc4, 0x2b, 0x1c),
         }
     }
 }
@@ -255,10 +299,12 @@ struct Formats {
     scale: f32,
     title: IDWriteTextFormat,
     body: IDWriteTextFormat,
+    body_right: IDWriteTextFormat,
     small: IDWriteTextFormat,
+    small_right: IDWriteTextFormat,
     centered: IDWriteTextFormat,
     icon: IDWriteTextFormat,
-    chevron: IDWriteTextFormat,
+    glyph: IDWriteTextFormat,
 }
 
 struct Flyout {
@@ -267,6 +313,9 @@ struct Flyout {
     data: FlyoutData,
     visible: bool,
     hidden_at: Instant,
+    /// The tray icon's anchor point of the last opening
+    anchor: POINT,
+    page: Page,
     d2d: ID2D1Factory,
     dwrite: IDWriteFactory,
     target: Option<ID2D1HwndRenderTarget>,
@@ -293,7 +342,8 @@ impl Flyout {
             let _ = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, (&raw const corner).cast(), 4);
             let margins = windows::Win32::UI::Controls::MARGINS { cxLeftWidth: -1, cxRightWidth: -1, cyTopHeight: -1, cyBottomHeight: -1 };
             let _ = DwmExtendFrameIntoClientArea(hwnd, &margins);
-            // Acrylic, the material of Windows' own flyouts (a plain colour when transparency effects are off)
+            // Acrylic, the material of Windows' own flyouts. Without transparency effects it's a plain grey, which
+            // `paint` covers with the taskbar's colour.
             let backdrop = DWMSBT_TRANSIENTWINDOW;
             let _ = DwmSetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, (&raw const backdrop).cast(), 4);
             (D2D1CreateFactory::<ID2D1Factory>(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?, DWriteCreateFactory::<IDWriteFactory>(DWRITE_FACTORY_TYPE_SHARED)?)
@@ -304,6 +354,8 @@ impl Flyout {
             data,
             visible: false,
             hidden_at: Instant::now() - Duration::from_secs(1),
+            anchor: POINT::default(),
+            page: Page::Main,
             d2d,
             dwrite,
             target: None,
@@ -315,7 +367,6 @@ impl Flyout {
             uia_root: None,
         };
         flyout.apply_appearance();
-        crate::theme::apply_menu_theme(hwnd, flyout.data.dark);
         Ok(flyout)
     }
 
@@ -333,10 +384,21 @@ impl Flyout {
     fn show(&mut self, anchor: POINT) {
         self.focus = None;
         self.hover = None;
+        self.page = Page::Main;
+        self.anchor = anchor;
+        self.place();
+        // SAFETY: our own window
+        let _ = unsafe { SetForegroundWindow(self.hwnd) };
+        self.visible = true;
+        self.redraw();
+    }
+
+    /// Sizes the window to the page and puts it next to the tray icon
+    fn place(&mut self) {
         let scale = self.scale();
         self.layout_controls(scale);
-        let height = self.content_height(scale);
-        let (width, height) = ((WIDTH * scale) as i32, height as i32);
+        let (width, height) = ((WIDTH * scale) as i32, self.content_height(scale) as i32);
+        let anchor = self.anchor;
         // SAFETY: plain FFI calls with valid pointers
         unsafe {
             let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
@@ -347,10 +409,7 @@ impl Flyout {
             // Above the anchor if the taskbar is at the bottom, below it if it's at the top
             let y = if anchor.y > (work.top + work.bottom) / 2 { work.bottom - height - gap } else { work.top + gap };
             let _ = SetWindowPos(self.hwnd, Some(HWND_TOPMOST), x, y, width, height, SWP_SHOWWINDOW);
-            let _ = SetForegroundWindow(self.hwnd);
         }
-        self.visible = true;
-        self.redraw();
     }
 
     fn hide(&mut self) {
@@ -375,86 +434,126 @@ impl Flyout {
         self.t(if on { Text::FlyoutOn } else { Text::FlyoutOff })
     }
 
-    /// Places every control; positions in client pixels
+    /// Places every control of the current page; positions in client pixels
     fn layout_controls(&mut self, s: f32) {
+        if self.data.layouts.is_empty() {
+            self.page = Page::Main;
+        }
+        self.controls = match self.page {
+            Page::Main => self.main_controls(s),
+            Page::Layouts => self.layout_list_controls(s),
+        };
+    }
+
+    fn main_controls(&self, s: f32) -> Vec<Control> {
         let (pad, gap, width) = (PADDING * s, GAP * s, WIDTH * s);
         let data = &self.data;
         let mut controls = Vec::new();
 
-        // Header: on/off switch at the right of the title
-        let switch_caption = self.t(Text::FlyoutActive);
+        // Header: on/off switch at the right of the title, its hotkey below
         controls.push(Control {
             kind: Kind::Switch,
-            action: Some(FlyoutAction::ToggleEnabled),
-            choose_layout: false,
-            rect: D2D_RECT_F { left: width - pad - 110.0 * s, top: pad, right: width - pad, bottom: pad + 40.0 * s },
-            caption: switch_caption,
+            command: Command::Action(FlyoutAction::ToggleEnabled),
+            rect: D2D_RECT_F { left: width - pad - 120.0 * s, top: pad, right: width - pad, bottom: pad + 40.0 * s },
+            caption: self.t(Text::FlyoutActive),
+            detail: data.activation_hotkey.clone(),
             icon: "",
             on: data.enabled,
             status: self.on_off(data.enabled),
         });
-        let mut y = pad + 40.0 * s + gap;
+        let mut y = HEADER * s + gap;
 
         if !data.layouts.is_empty() {
-            y += 20.0 * s;
-            let caption = data.selected_layout.and_then(|i| data.layouts.get(i)).cloned().unwrap_or_default();
+            let chosen = data.selected_layout.and_then(|i| data.layouts.get(i)).cloned().unwrap_or_default();
             controls.push(Control {
-                kind: Kind::Dropdown,
-                action: None,
-                choose_layout: true,
-                rect: D2D_RECT_F { left: pad, top: y, right: width - pad, bottom: y + 34.0 * s },
-                status: caption.clone(),
-                caption,
-                icon: ICON_CHEVRON,
+                kind: Kind::Row,
+                command: Command::OpenLayouts,
+                rect: D2D_RECT_F { left: pad, top: y, right: width - pad, bottom: y + 40.0 * s },
+                caption: self.t(Text::FlyoutLayout),
+                status: chosen.clone(),
+                detail: chosen,
+                icon: ICON_CHEVRON_RIGHT,
                 on: false,
             });
-            y += 34.0 * s + gap;
+            y += 40.0 * s + 8.0 * s;
         }
 
-        let tile_width = (width - 2.0 * pad - 2.0 * 8.0 * s) / 3.0;
+        let tile_width = (width - 2.0 * pad - 8.0 * s) / 2.0;
         let tiles = [
             (FlyoutAction::ToggleOsk, Text::FlyoutOsk, ICON_KEYBOARD, data.osk_visible),
             (FlyoutAction::ToggleOneHanded, Text::FlyoutOneHanded, ICON_HAND, data.one_handed),
-            (FlyoutAction::ToggleEnabled, Text::FlyoutPause, ICON_PAUSE, !data.enabled),
         ];
         for (i, (action, caption, icon, on)) in tiles.into_iter().enumerate() {
             let left = pad + i as f32 * (tile_width + 8.0 * s);
             controls.push(Control {
                 kind: Kind::Tile,
-                action: Some(action),
-                choose_layout: false,
+                command: Command::Action(action),
                 rect: D2D_RECT_F { left, top: y, right: left + tile_width, bottom: y + 64.0 * s },
                 caption: self.t(caption),
+                detail: String::new(),
                 icon,
                 on,
                 status: self.on_off(on),
             });
         }
-        // Chips and separator below the tiles, then the footer buttons
+        // Chips and separator below the tiles, then the footer buttons with their icons
         y += 64.0 * s + gap + 22.0 * s + gap + 12.0 * s;
-        let footer = |caption: String, action, left: f32, right: f32| Control {
-            kind: Kind::Button,
-            action: Some(action),
-            choose_layout: false,
-            rect: D2D_RECT_F { left, top: y, right, bottom: y + 32.0 * s },
-            caption,
-            icon: "",
+        let formats = self.formats.as_ref();
+        // SAFETY: valid factory and format
+        let measured = |caption: &str| formats.and_then(|f| unsafe { measure(&self.dwrite, &f.body, caption) }.ok()).unwrap_or(100.0 * s);
+        let footer = |action, caption: String, icon, right_aligned: bool| {
+            let button_width = measured(&caption) + 48.0 * s;
+            let (left, right) = if right_aligned { (width - pad - button_width, width - pad) } else { (pad, pad + button_width) };
+            Control {
+                kind: Kind::Button,
+                command: Command::Action(action),
+                rect: D2D_RECT_F { left, top: y, right, bottom: y + 32.0 * s },
+                caption,
+                detail: String::new(),
+                icon,
+                on: false,
+                status: String::new(),
+            }
+        };
+        controls.push(footer(FlyoutAction::OpenSettings, self.t(Text::FlyoutSettings), ICON_SETTINGS, false));
+        controls.push(footer(FlyoutAction::Quit, self.t(Text::FlyoutQuit), ICON_POWER, true));
+        controls
+    }
+
+    /// Back button, then one entry per layout
+    fn layout_list_controls(&self, s: f32) -> Vec<Control> {
+        let (pad, width) = (PADDING * s, WIDTH * s);
+        let mut controls = vec![Control {
+            kind: Kind::Back,
+            command: Command::Back,
+            rect: D2D_RECT_F { left: pad, top: pad, right: pad + 36.0 * s, bottom: pad + 36.0 * s },
+            caption: self.t(Text::FlyoutBack),
+            detail: String::new(),
+            icon: ICON_BACK,
             on: false,
             status: String::new(),
-        };
-        let settings = self.t(Text::FlyoutSettings);
-        let quit = self.t(Text::FlyoutQuit);
-        let formats = self.formats.as_ref();
-        let measured = |caption: &str| formats.and_then(|f| unsafe { measure(&self.dwrite, &f.body, caption) }.ok()).unwrap_or(100.0 * s);
-        let settings_width = measured(&settings) + 24.0 * s;
-        let quit_width = measured(&quit) + 24.0 * s;
-        controls.push(footer(settings, FlyoutAction::OpenSettings, pad, pad + settings_width));
-        controls.push(footer(quit, FlyoutAction::Quit, width - pad - quit_width, width - pad));
-        self.controls = controls;
+        }];
+        let mut y = pad + 36.0 * s + 10.0 * s;
+        for (i, name) in self.data.layouts.iter().enumerate() {
+            let on = self.data.selected_layout == Some(i);
+            controls.push(Control {
+                kind: Kind::Item,
+                command: Command::Action(FlyoutAction::Layout(i)),
+                rect: D2D_RECT_F { left: pad, top: y, right: width - pad, bottom: y + 36.0 * s },
+                caption: name.clone(),
+                detail: String::new(),
+                icon: ICON_CHECK,
+                on,
+                status: if on { self.t(Text::FlyoutSelected) } else { String::new() },
+            });
+            y += 36.0 * s + 2.0 * s;
+        }
+        controls
     }
 
     fn content_height(&self, s: f32) -> f32 {
-        self.controls.last().map_or(200.0 * s, |control| control.rect.bottom + PADDING * s)
+        let bottom = self.controls.iter().map(|control| control.rect.bottom).fold(0.0, f32::max);
+        if bottom > 0.0 { bottom + PADDING * s } else { 200.0 * s }
     }
 
     fn formats(&mut self, s: f32) -> windows::core::Result<()> {
@@ -477,10 +576,12 @@ impl Flyout {
             scale: s,
             title: make(text, 15.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_LEADING)?,
             body: make(text, 13.0, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_LEADING)?,
+            body_right: make(text, 13.0, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_TRAILING)?,
             small: make(text, 12.0, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_LEADING)?,
+            small_right: make(text, 11.0, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_TRAILING)?,
             centered: make(text, 12.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER)?,
             icon: make(icons, 20.0, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER)?,
-            chevron: make(icons, 12.0, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER)?,
+            glyph: make(icons, 14.0, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER)?,
         });
         Ok(())
     }
@@ -523,15 +624,24 @@ impl Flyout {
         // SAFETY: drawing between BeginDraw and EndDraw on a valid target
         let result = unsafe {
             target.BeginDraw();
-            target.Clear(Some(&color(Rgba { r: 0.0, g: 0.0, b: 0.0, a: 0.0 })));
+            let background = if crate::theme::transparency_enabled() { Rgba { r: 0.0, g: 0.0, b: 0.0, a: 0.0 } } else { colors.background };
+            target.Clear(Some(&color(background)));
             let rt: &ID2D1RenderTarget = &target;
 
-            label(rt, &formats.title, "ReNeo", D2D_RECT_F { left: pad, top: pad, right: width - pad, bottom: pad + 20.0 * s }, colors.text)?;
-            label(rt, &formats.small, &self.data.subtitle, D2D_RECT_F { left: pad, top: pad + 20.0 * s, right: width - pad - 110.0 * s, bottom: pad + 38.0 * s }, colors.dim)?;
-            if let Some(dropdown) = self.controls.iter().find(|c| c.kind == Kind::Dropdown) {
-                let caption = self.t(Text::FlyoutLayout);
-                let rect = D2D_RECT_F { left: pad, top: dropdown.rect.top - 20.0 * s, right: width - pad, bottom: dropdown.rect.top - 4.0 * s };
-                label(rt, &formats.small, &caption, rect, colors.dim)?;
+            match self.page {
+                Page::Main => {
+                    if !self.data.enabled {
+                        let header = D2D_RECT_F { left: 0.0, top: 0.0, right: width, bottom: HEADER * s };
+                        rt.FillRectangle(&header, &rt.CreateSolidColorBrush(&color(colors.caution), None)?);
+                    }
+                    label(rt, &formats.title, "ReNeo", D2D_RECT_F { left: pad, top: pad, right: width - pad, bottom: pad + 20.0 * s }, colors.text)?;
+                    let subtitle = D2D_RECT_F { left: pad, top: pad + 20.0 * s, right: width - pad - 120.0 * s, bottom: pad + 38.0 * s };
+                    label(rt, &formats.small, &self.data.subtitle, subtitle, colors.dim)?;
+                }
+                Page::Layouts => {
+                    let title = D2D_RECT_F { left: pad + 46.0 * s, top: pad, right: width - pad, bottom: pad + 36.0 * s };
+                    label(rt, &formats.title, &self.t(Text::FlyoutLayout), title, colors.text)?;
+                }
             }
 
             for (i, control) in self.controls.iter().enumerate() {
@@ -592,39 +702,36 @@ impl Flyout {
 
     fn activate(&mut self, index: usize) {
         let Some(control) = self.controls.get(index).cloned() else { return };
-        if control.choose_layout {
-            self.choose_layout(&control);
-            return;
+        match control.command {
+            Command::OpenLayouts => self.open_page(Page::Layouts),
+            Command::Back => self.open_page(Page::Main),
+            Command::Action(action) => {
+                self.post(action);
+                match action {
+                    FlyoutAction::OpenSettings | FlyoutAction::Quit => self.hide(),
+                    FlyoutAction::Layout(_) => self.open_page(Page::Main),
+                    _ => {}
+                }
+            }
         }
-        let Some(action) = control.action else { return };
-        self.post(action);
-        if matches!(action, FlyoutAction::OpenSettings | FlyoutAction::Quit) {
-            self.hide();
-        }
+    }
+
+    /// Switches the page. Keyboard focus moves to the chosen layout, or back to the row that opened the list.
+    fn open_page(&mut self, page: Page) {
+        let keyboard = self.focus.is_some();
+        self.page = page;
+        self.hover = None;
+        self.place();
+        self.focus = keyboard.then(|| match page {
+            Page::Layouts => self.controls.iter().position(|c| c.kind == Kind::Item && c.on).unwrap_or(0),
+            Page::Main => self.controls.iter().position(|c| c.kind == Kind::Row).unwrap_or(0),
+        });
+        self.redraw();
     }
 
     fn post(&self, action: FlyoutAction) {
         // SAFETY: plain FFI call to the tray window
         let _ = unsafe { PostMessageW(Some(self.owner), WM_FLYOUT_ACTION, WPARAM(action.code()), LPARAM(0)) };
-    }
-
-    /// The layout list as a native menu below the dropdown
-    fn choose_layout(&mut self, control: &Control) {
-        let mut corner = POINT { x: control.rect.left as i32, y: control.rect.bottom as i32 };
-        // SAFETY: a menu created and destroyed here, shown for our own window
-        unsafe {
-            let _ = ClientToScreen(self.hwnd, &mut corner);
-            let Ok(menu) = CreatePopupMenu() else { return };
-            for (i, name) in self.data.layouts.iter().enumerate() {
-                let flags = if self.data.selected_layout == Some(i) { MF_STRING | MF_CHECKED } else { MF_STRING };
-                let _ = AppendMenuW(menu, flags, i + 1, &HSTRING::from(name.as_str()));
-            }
-            let chosen = TrackPopupMenuEx(menu, (TPM_LEFTALIGN | TPM_TOPALIGN | TPM_RETURNCMD).0, corner.x, corner.y, self.hwnd, None).0;
-            let _ = DestroyMenu(menu);
-            if chosen > 0 {
-                self.post(FlyoutAction::Layout(chosen as usize - 1));
-            }
-        }
     }
 
     fn move_focus(&mut self, forward: bool) {
@@ -639,6 +746,15 @@ impl Flyout {
             (Some(i), false) => (i + count - 1) % count,
         });
         self.redraw();
+    }
+
+    /// Esc and Backspace go back from the layout list; Esc closes the main page
+    fn escape(&mut self, close: bool) {
+        match self.page {
+            Page::Layouts => self.open_page(Page::Main),
+            Page::Main if close => self.hide(),
+            Page::Main => {}
+        }
     }
 
     fn accessible(&self) -> AccessibleState {
@@ -657,7 +773,11 @@ impl Flyout {
                 height: c.rect.bottom - c.rect.top,
             })
             .collect();
-        AccessibleState { name: "ReNeo".to_string(), keys, invoke: Some(invoke_from_screen_reader) }
+        let name = match self.page {
+            Page::Main => "ReNeo".to_string(),
+            Page::Layouts => self.t(Text::FlyoutLayout),
+        };
+        AccessibleState { name, keys, invoke: Some(invoke_from_screen_reader) }
     }
 }
 
@@ -684,39 +804,42 @@ fn font_installed(dwrite: &IDWriteFactory, family: &str) -> bool {
 
 unsafe fn draw_control(rt: &ID2D1RenderTarget, formats: &Formats, colors: &Palette, control: &Control, hovered: bool, s: f32) -> windows::core::Result<()> {
     let r = control.rect;
+    let plain = |hovered: bool| if hovered { colors.hover } else { colors.fill };
     // SAFETY: valid render target inside BeginDraw
     unsafe {
         match control.kind {
             Kind::Switch => {
-                // "Active" and a toggle switch, right-aligned
-                let track = D2D_RECT_F { left: r.right - 40.0 * s, top: r.top + 10.0 * s, right: r.right, bottom: r.top + 30.0 * s };
-                let caption = D2D_RECT_F { left: r.left, top: r.top, right: track.left - 8.0 * s, bottom: r.bottom };
-                let format = &formats.body;
-                format.SetTextAlignment(windows::Win32::Graphics::DirectWrite::DWRITE_TEXT_ALIGNMENT_TRAILING)?;
-                label(rt, format, &control.caption, caption, colors.text)?;
-                format.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING)?;
+                // "Active" and a toggle switch, right-aligned; the hotkey below in small text
+                let track = D2D_RECT_F { left: r.right - 40.0 * s, top: r.top + 2.0 * s, right: r.right, bottom: r.top + 22.0 * s };
+                let caption = D2D_RECT_F { left: r.left, top: track.top - 4.0 * s, right: track.left - 8.0 * s, bottom: track.bottom + 4.0 * s };
+                label(rt, &formats.body_right, &control.caption, caption, colors.text)?;
+                if !control.detail.is_empty() {
+                    let detail = D2D_RECT_F { left: r.left, top: r.top + 24.0 * s, right: r.right, bottom: r.bottom };
+                    label(rt, &formats.small_right, &control.detail, detail, colors.dim)?;
+                }
                 let knob_x = if control.on { track.right - 10.0 * s } else { track.left + 10.0 * s };
                 if control.on {
                     rounded(rt, track, 10.0 * s, if hovered { colors.accent.with_alpha(0.85) } else { colors.accent }, None)?;
                 } else {
-                    rounded(rt, track, 10.0 * s, if hovered { colors.hover } else { colors.fill }, Some(colors.dim))?;
+                    rounded(rt, track, 10.0 * s, plain(hovered), Some(colors.dim))?;
                 }
                 let knob = D2D1_ELLIPSE { point: Vector2 { X: knob_x, Y: (track.top + track.bottom) / 2.0 }, radiusX: 6.0 * s, radiusY: 6.0 * s };
                 let knob_color = if control.on { colors.accent_text } else { colors.dim };
                 rt.FillEllipse(&knob, &rt.CreateSolidColorBrush(&color(knob_color), None)?);
             }
-            Kind::Dropdown => {
-                rounded(rt, r, 6.0 * s, if hovered { colors.hover } else { colors.fill }, Some(colors.border))?;
-                let caption = D2D_RECT_F { left: r.left + 10.0 * s, right: r.right - 30.0 * s, ..r };
+            Kind::Row => {
+                rounded(rt, r, 6.0 * s, plain(hovered), Some(colors.border))?;
+                let caption = D2D_RECT_F { left: r.left + 12.0 * s, right: r.right - 34.0 * s, ..r };
                 label(rt, &formats.body, &control.caption, caption, colors.text)?;
-                let chevron = D2D_RECT_F { left: r.right - 30.0 * s, ..r };
-                label(rt, &formats.chevron, control.icon, chevron, colors.dim)?;
+                label(rt, &formats.body_right, &control.detail, caption, colors.dim)?;
+                let chevron = D2D_RECT_F { left: r.right - 32.0 * s, right: r.right - 6.0 * s, ..r };
+                label(rt, &formats.glyph, control.icon, chevron, colors.dim)?;
             }
             Kind::Tile => {
                 let (fill, fg) = if control.on {
                     (if hovered { colors.accent.with_alpha(0.85) } else { colors.accent }, colors.accent_text)
                 } else {
-                    (if hovered { colors.hover } else { colors.fill }, colors.text)
+                    (plain(hovered), colors.text)
                 };
                 rounded(rt, r, 8.0 * s, fill, None)?;
                 let icon = D2D_RECT_F { top: r.top + 8.0 * s, bottom: r.top + 36.0 * s, ..r };
@@ -725,10 +848,37 @@ unsafe fn draw_control(rt: &ID2D1RenderTarget, formats: &Formats, colors: &Palet
                 label(rt, &formats.centered, &control.caption, caption, fg)?;
             }
             Kind::Button => {
-                if hovered || control.action == Some(FlyoutAction::OpenSettings) {
-                    rounded(rt, r, 6.0 * s, if hovered { colors.hover } else { colors.fill }, None)?;
+                // Settings is filled; quitting is red like Windows' destructive actions
+                let critical = control.command == Command::Action(FlyoutAction::Quit);
+                let fg = if critical { colors.critical } else { colors.text };
+                if critical && hovered {
+                    rounded(rt, r, 6.0 * s, colors.critical.with_alpha(0.12), None)?;
+                } else if hovered || !critical {
+                    rounded(rt, r, 6.0 * s, plain(hovered), None)?;
                 }
-                label(rt, &formats.centered, &control.caption, r, colors.text)?;
+                let icon = D2D_RECT_F { left: r.left + 10.0 * s, right: r.left + 30.0 * s, ..r };
+                label(rt, &formats.glyph, control.icon, icon, fg)?;
+                let caption = D2D_RECT_F { left: r.left + 36.0 * s, right: r.right - 6.0 * s, ..r };
+                label(rt, &formats.body, &control.caption, caption, fg)?;
+            }
+            Kind::Back => {
+                if hovered {
+                    rounded(rt, r, 6.0 * s, colors.hover, None)?;
+                }
+                label(rt, &formats.glyph, control.icon, r, colors.text)?;
+            }
+            Kind::Item => {
+                if hovered {
+                    rounded(rt, r, 6.0 * s, colors.hover, None)?;
+                } else if control.on {
+                    rounded(rt, r, 6.0 * s, colors.fill, None)?;
+                }
+                if control.on {
+                    let check = D2D_RECT_F { left: r.left + 6.0 * s, right: r.left + 30.0 * s, ..r };
+                    label(rt, &formats.glyph, control.icon, check, colors.accent)?;
+                }
+                let caption = D2D_RECT_F { left: r.left + 36.0 * s, right: r.right - 8.0 * s, ..r };
+                label(rt, &formats.body, &control.caption, caption, colors.text)?;
             }
         }
     }
@@ -806,7 +956,8 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
                         flyout.activate(index);
                     }
                 }
-                k if k == VK_ESCAPE.0 => flyout.hide(),
+                k if k == VK_ESCAPE.0 => flyout.escape(true),
+                k if k == VK_BACK.0 => flyout.escape(false),
                 _ => {}
             });
             return LRESULT(0);
@@ -819,7 +970,8 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
             }
         }
         WM_SETTINGCHANGE => {
-            with_flyout(|flyout| crate::theme::apply_menu_theme(flyout.hwnd, flyout.data.dark));
+            // Transparency effects may have changed
+            with_flyout(|flyout| flyout.redraw());
         }
         WM_CLOSE => {
             with_flyout(Flyout::hide);

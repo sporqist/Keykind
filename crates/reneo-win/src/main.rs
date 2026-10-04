@@ -175,10 +175,13 @@ mod startup {
         let setup = setup::load(&data_dir()?)?;
         let language = setup.config.language;
         let layouts: Vec<String> = setup.engine.layouts().iter().map(|layout| layout.name.clone()).collect();
+        // "paused" shows the paused header, "list" the layout list page
+        let option = |name: &str| std::env::args().any(|arg| arg == name);
         let data = crate::flyout::FlyoutData {
             language,
             dark: !crate::osk::system_is_light(),
-            enabled: true,
+            enabled: !option("paused"),
+            activation_hotkey: setup.config.hotkeys.toggle_activation.map(|h| h.label(language)).unwrap_or_else(|| "Shift+Pause".to_string()),
             subtitle: text(language, Text::FlyoutStandalone, &[&"Neo"]),
             selected_layout: setup.hook.standalone_layout,
             layouts,
@@ -199,6 +202,9 @@ mod startup {
             let anchor = POINT { x: GetSystemMetrics(SM_CXSCREEN) / 2, y: GetSystemMetrics(SM_CYSCREEN) - 20 };
             crate::flyout::set_pinned(true);
             crate::flyout::toggle(owner, anchor, data);
+            if option("list") {
+                crate::flyout::debug_open_layouts();
+            }
             let end = SetTimer(None, 0, 10_000, None);
             let report = SetTimer(None, 0, 3_000, None);
             let mut msg = MSG::default();

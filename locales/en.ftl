@@ -186,9 +186,9 @@ settings-dark-menus-note = Follow Windows' dark mode
 ## Flyout
 flyout-active = Active
 flyout-layout = Keyboard layout
-flyout-osk = Keyboard
-flyout-one-handed = One hand
-flyout-pause = Pause
+flyout-osk = On-screen keyboard
+flyout-one-handed = One-handed mode
+flyout-back = Back
 flyout-settings = Settings
 flyout-quit = Quit
 flyout-mod4-lock-off = Mod4 lock off
@@ -196,3 +196,4 @@ flyout-standalone = { $layout } · Standalone
 flyout-extension = { $layout } · Extension
 flyout-on = on
 flyout-off = off
+flyout-selected = selected

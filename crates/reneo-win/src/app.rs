@@ -309,6 +309,7 @@ impl App {
             language,
             dark: !osk::system_is_light(),
             enabled: status.enabled,
+            activation_hotkey: self.config.hotkeys.toggle_activation.map(|h| h.label(language)).unwrap_or_default(),
             subtitle,
             selected_layout: self.layouts.iter().position(|(name, _)| *name == self.config.standalone_layout),
             layouts,
