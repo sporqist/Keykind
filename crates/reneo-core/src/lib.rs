@@ -7,3 +7,4 @@ pub mod keys;
 pub mod keysym;
 pub mod layout;
 pub mod localization;
+pub mod osk;

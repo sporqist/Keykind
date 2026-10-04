@@ -6,6 +6,7 @@
 //! output buffers are warm.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use crate::compose::{Compose, ComposeResult};
 use crate::keys::{vk, ForcedModifiers, ModKind, Modifier, Scancode, Side, NATIVE_MODIFIERS};
@@ -193,7 +194,8 @@ fn modifier_slot(modifier: Modifier) -> usize {
 
 pub struct Engine {
     pub config: EngineConfig,
-    layouts: Vec<Layout>,
+    /// Shared with the UI thread, which shows them in the on-screen keyboard
+    layouts: Arc<Vec<Layout>>,
     keysyms: Keysyms,
     compose: Compose,
     active: Option<usize>,
@@ -227,7 +229,7 @@ impl Engine {
     pub fn new(layouts: Vec<Layout>, keysyms: Keysyms, compose: Compose, config: EngineConfig) -> Engine {
         Engine {
             config,
-            layouts,
+            layouts: Arc::new(layouts),
             keysyms,
             compose,
             active: None,
@@ -252,6 +254,11 @@ impl Engine {
 
     pub fn layouts(&self) -> &[Layout] {
         &self.layouts
+    }
+
+    /// The layouts, for another thread
+    pub fn shared_layouts(&self) -> Arc<Vec<Layout>> {
+        Arc::clone(&self.layouts)
     }
 
     pub fn active_layout(&self) -> Option<&Layout> {

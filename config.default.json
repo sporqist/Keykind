@@ -8,7 +8,7 @@
     "warnUnprotectedInstallation": true,
     "debugLogRetentionDays": 7,
     "osk": {
-        "numpad": true,
+        "numpad": false,
         "theme": "ColorClassic",
         "layout": "iso",
         "numberRow": true,

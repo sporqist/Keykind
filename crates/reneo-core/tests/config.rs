@@ -4,7 +4,8 @@ use std::fs;
 use std::path::PathBuf;
 
 use common::repo_file;
-use reneo_core::config::{config_dir, hotkey_mods, load, merge, read_json, Config, Hotkey};
+use reneo_core::config::{config_dir, hotkey_mods, load, merge, read_json, AppearanceSetting, Config, Hotkey};
+use reneo_core::osk::HomeMark;
 use reneo_core::keys::{vk, Scancode};
 use reneo_core::localization::Language;
 use serde_json::{json, Value};
@@ -33,6 +34,10 @@ fn shipped_defaults() {
     assert_eq!(config.mirror_key, Scancode::new(0x39, false));
     assert_eq!(config.mirror_map[&Scancode::new(0x02, false)], Scancode::new(0x0B, false));
     assert!(config.blacklist.is_empty());
+    // The shipped default theme ColorClassic shows finger zones, the numpad is hidden by default
+    assert!(config.osk.options.finger_zones && !config.osk.options.numpad && config.osk.options.iso);
+    assert_eq!(config.osk.appearance, AppearanceSetting::System);
+    assert_eq!(config.osk.options.home_mark, HomeMark::Nub);
 }
 
 #[test]
@@ -82,6 +87,8 @@ fn invalid_settings_give_helpful_errors() {
     assert!(error(json!({ "language": "english", "blacklist": [{ "title": "x" }] })).contains("windowTitle"));
     assert!(error(json!({ "language": "english", "blacklist": [{ "windowTitle": "(" }] })).contains("'('"));
     assert!(error(json!({ "language": "german", "oneHandedMode": { "mirrorKey": "space" } })).contains("Ungültige Einstellung"));
+    assert!(error(json!({ "language": "english", "osk": { "theme": "Rainbow" } })).contains("osk/theme"));
+    assert!(error(json!({ "language": "english", "osk": { "homeMark": "star" } })).contains("osk/homeMark"));
 }
 
 #[test]

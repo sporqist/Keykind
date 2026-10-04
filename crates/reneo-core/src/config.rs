@@ -13,6 +13,7 @@ use serde_json::Value;
 
 use crate::keys::{vk, Scancode};
 use crate::localization::{text, Language, Text};
+use crate::osk::{HomeMark, OskOptions};
 
 // ─── Hotkeys ───────────────────────────────────────────────────────────────────
 
@@ -101,8 +102,7 @@ pub struct Config {
     pub enable_mod4_lock: bool,
     pub warn_unprotected_installation: bool,
     pub debug_log_retention_days: u32,
-    /// On-screen keyboard settings, interpreted by the OSK (ui/01)
-    pub osk: Value,
+    pub osk: OskConfig,
     pub hotkeys: Hotkeys,
     /// The hook is bypassed in windows whose title matches one of these
     pub blacklist: Vec<Regex>,
@@ -158,7 +158,7 @@ impl Config {
             enable_mod4_lock: boolean("enableMod4Lock")?,
             warn_unprotected_installation: boolean("warnUnprotectedInstallation")?,
             debug_log_retention_days: retention.ok_or_else(|| invalid(language, "debugLogRetentionDays"))?,
-            osk: get("osk")?.clone(),
+            osk: osk_config(get("osk")?, language)?,
             hotkeys: Hotkeys {
                 toggle_activation: hotkey("hotkeys/toggleActivation")?,
                 toggle_osk: hotkey("hotkeys/toggleOSK")?,
@@ -169,6 +169,66 @@ impl Config {
             mirror_map,
         })
     }
+}
+
+/// Light or dark on-screen keyboard
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AppearanceSetting {
+    /// Follow the Windows setting for apps
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct OskConfig {
+    pub options: OskOptions,
+    pub appearance: AppearanceSetting,
+}
+
+/// The "osk" object. The D version reads the same keys and fails on values it doesn't know, so "theme" keeps its four
+/// D values: the coloured themes mean finger zones, the plain ones not. "appearance" and "homeMark" are new and
+/// optional, D ignores them.
+fn osk_config(json: &Value, language: Language) -> Result<OskConfig, String> {
+    let get = |key: &str| json.get(key).ok_or_else(|| invalid(language, &format!("osk/{key}")));
+    let boolean = |key: &str| get(key)?.as_bool().ok_or_else(|| invalid(language, &format!("osk/{key}")));
+    let string = |key: &str| get(key)?.as_str().ok_or_else(|| invalid(language, &format!("osk/{key}")));
+    let finger_zones = match string("theme")? {
+        "ColorClassic" | "ColorGreen" => true,
+        "Grey" | "NeoBlue" => false,
+        _ => return Err(invalid(language, "osk/theme")),
+    };
+    let iso = match string("layout")?.to_ascii_lowercase().as_str() {
+        "iso" => true,
+        "ansi" => false,
+        _ => return Err(invalid(language, "osk/layout")),
+    };
+    let three_modifier_names = match string("modifierNames")?.to_ascii_lowercase().as_str() {
+        "standard" => false,
+        "three" => true,
+        _ => return Err(invalid(language, "osk/modifierNames")),
+    };
+    let appearance = match json.get("appearance").and_then(Value::as_str).map(str::to_ascii_lowercase).as_deref() {
+        None | Some("system") => AppearanceSetting::System,
+        Some("light") => AppearanceSetting::Light,
+        Some("dark") => AppearanceSetting::Dark,
+        Some(_) => return Err(invalid(language, "osk/appearance")),
+    };
+    let home_mark = match json.get("homeMark").and_then(Value::as_str) {
+        None => HomeMark::default(),
+        Some(name) => HomeMark::parse(name).ok_or_else(|| invalid(language, "osk/homeMark"))?,
+    };
+    let options = OskOptions {
+        numpad: boolean("numpad")?,
+        number_row: boolean("numberRow")?,
+        iso,
+        three_modifier_names,
+        finger_zones,
+        home_mark,
+        ..OskOptions::default()
+    };
+    Ok(OskConfig { options, appearance })
 }
 
 fn invalid(language: Language, path: &str) -> String {
