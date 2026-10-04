@@ -1,8 +1,15 @@
-//! User-visible texts in English and German.
+//! User-visible texts, from the Fluent files `locales/de.ftl` and `locales/en.ftl`.
 //!
-//! Ported from source/localization.d. Texts take positional arguments marked with `{}`.
+//! Translators edit those plain text files (format: <https://projectfluent.org/fluent/guide/>); they are compiled
+//! into the program. Code refers to texts by [`Text`] and passes placeholder values in the order of the message's
+//! variables, see [`message`]. A message missing in German falls back to English.
 
 use std::fmt::Display;
+use std::sync::OnceLock;
+
+use fluent_bundle::concurrent::FluentBundle;
+use fluent_bundle::{FluentArgs, FluentResource};
+use unic_langid::LanguageIdentifier;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Language {
@@ -43,7 +50,6 @@ pub enum Text {
     MenuOpenLogFolder,
     MenuLayoutFromWindows,
     MenuDevelopmentVersion,
-
     TrayPaused,
     TrayResumeHint,
     TrayBypassed,
@@ -54,7 +60,6 @@ pub enum Text {
     TrayMod4Lock,
     TrayOneHanded,
     TrayLogging,
-
     OskLayer,
     OskMod4Lock,
     OskClose,
@@ -75,13 +80,10 @@ pub enum Text {
     KeyEnter,
     KeySpace,
     KeyTab,
-
     LogConsentTitle,
     LogConsent,
-
     WarningSecurity,
     WarningUnprotectedInstallation,
-
     ErrorInvalidHotkeyModifier,
     ErrorInvalidHotkeyKey,
     ErrorBlacklistMustContainWindowTitle,
@@ -93,166 +95,117 @@ pub enum Text {
     ErrorWhileParsing,
 }
 
-/// The text with `{}` replaced by the arguments in order
-pub fn text(language: Language, id: Text, args: &[&dyn Display]) -> String {
-    let template = template(language, id);
-    let mut result = String::with_capacity(template.len() + 16);
-    let mut args = args.iter();
-    let mut parts = template.split("{}");
-    if let Some(first) = parts.next() {
-        result.push_str(first);
-    }
-    for part in parts {
-        if let Some(arg) = args.next() {
-            result.push_str(&arg.to_string());
-        }
-        result.push_str(part);
-    }
-    result
+impl Text {
+    pub const ALL: [Text; 54] = [Text::MenuDisable, Text::MenuEnable, Text::MenuReload, Text::MenuChooseLayout, Text::MenuQuit, Text::MenuOsk, Text::MenuOneHandedMode, Text::MenuOpenSettings, Text::MenuOpenLogFolder, Text::MenuLayoutFromWindows, Text::MenuDevelopmentVersion, Text::TrayPaused, Text::TrayResumeHint, Text::TrayBypassed, Text::TrayBlacklisted, Text::TrayNoNeoLayout, Text::TrayStandalone, Text::TrayExtension, Text::TrayMod4Lock, Text::TrayOneHanded, Text::TrayLogging, Text::OskLayer, Text::OskMod4Lock, Text::OskClose, Text::FingerPinky, Text::FingerRing, Text::FingerMiddle, Text::FingerIndex, Text::SpokenPinky, Text::SpokenRing, Text::SpokenMiddle, Text::SpokenIndex, Text::SpokenThumb, Text::SpokenLeft, Text::SpokenRight, Text::SpokenHeld, Text::KeyShift, Text::KeyBackspace, Text::KeyEnter, Text::KeySpace, Text::KeyTab, Text::LogConsentTitle, Text::LogConsent, Text::WarningSecurity, Text::WarningUnprotectedInstallation, Text::ErrorInvalidHotkeyModifier, Text::ErrorInvalidHotkeyKey, Text::ErrorBlacklistMustContainWindowTitle, Text::ErrorInvalidBlacklistPattern, Text::ErrorInvalidSetting, Text::ErrorOccurredWhileStarting, Text::ErrorWhileInitializing, Text::ErrorPathDoesNotExist, Text::ErrorWhileParsing];
 }
 
-fn template(language: Language, id: Text) -> &'static str {
-    use Language::{English as En, German as De};
-    use Text::*;
-    // "&" marks the access key of a menu item, "\t" separates the hotkey
-    match (id, language) {
-        (MenuDisable, En) => "&Deactivate\t{}",
-        (MenuDisable, De) => "&Deaktivieren\t{}",
-        (MenuEnable, En) => "&Activate\t{}",
-        (MenuEnable, De) => "&Aktivieren\t{}",
-        (MenuReload, En) => "&Reload",
-        (MenuReload, De) => "Neu &laden",
-        (MenuChooseLayout, En) => "&Layout",
-        (MenuChooseLayout, De) => "&Tastaturlayout",
-        (MenuQuit, En) => "&Quit",
-        (MenuQuit, De) => "Beende&n",
-        (MenuOsk, En) => "&On-Screen Keyboard\t{}",
-        (MenuOsk, De) => "&Bildschirmtastatur\t{}",
-        (MenuOneHandedMode, En) => "One-&Handed Mode\t{}",
-        (MenuOneHandedMode, De) => "&Einhandmodus\t{}",
-        (MenuOpenSettings, En) => "Open &settings (config.json)",
-        (MenuOpenSettings, De) => "Ein&stellungen öffnen (config.json)",
-        (MenuOpenLogFolder, En) => "Open log &folder",
-        (MenuOpenLogFolder, De) => "&Protokollordner öffnen",
-        (MenuLayoutFromWindows, En) => "Layout (selected in Windows)",
-        (MenuLayoutFromWindows, De) => "Tastaturlayout (in Windows gewählt)",
-        (MenuDevelopmentVersion, En) => "ReNeo (development build)",
-        (MenuDevelopmentVersion, De) => "ReNeo (Entwicklungsversion)",
-
-        (TrayPaused, En) => "paused",
-        (TrayPaused, De) => "pausiert",
-        (TrayResumeHint, En) => "{} to resume",
-        (TrayResumeHint, De) => "{} zum Fortsetzen",
-        (TrayBypassed, En) => "bypassed",
-        (TrayBypassed, De) => "umgangen",
-        (TrayBlacklisted, En) => "Window is on the blacklist",
-        (TrayBlacklisted, De) => "Fenster steht auf der Ausschlussliste",
-        (TrayNoNeoLayout, En) => "No Neo layout selected in Windows",
-        (TrayNoNeoLayout, De) => "Kein Neo-Layout in Windows gewählt",
-        (TrayStandalone, _) => "Standalone",
-        (TrayExtension, En) => "Extension for {}",
-        (TrayExtension, De) => "Erweiterung für {}",
-        (TrayMod4Lock, En) => "Mod4 lock on",
-        (TrayMod4Lock, De) => "Mod4-Lock aktiv",
-        (TrayOneHanded, En) => "One-handed mode on",
-        (TrayOneHanded, De) => "Einhandmodus aktiv",
-        (TrayLogging, En) => "Writing log",
-        (TrayLogging, De) => "Protokoll wird geschrieben",
-
-        (OskLayer, En) => "Layer {}",
-        (OskLayer, De) => "Ebene {}",
-        (OskMod4Lock, _) => "Mod4-Lock",
-        (OskClose, En) => "Close on-screen keyboard",
-        (OskClose, De) => "Bildschirmtastatur schließen",
-        (FingerPinky, En) => "Pinky",
-        (FingerPinky, De) => "Kleiner F.",
-        (FingerRing, _) => "Ring",
-        (FingerMiddle, En) => "Middle",
-        (FingerMiddle, De) => "Mittel",
-        (FingerIndex, En) => "Index",
-        (FingerIndex, De) => "Zeige",
-        // Spoken by screen readers, so in full words
-        (SpokenPinky, En) => "pinky",
-        (SpokenPinky, De) => "kleiner Finger",
-        (SpokenRing, En) => "ring finger",
-        (SpokenRing, De) => "Ringfinger",
-        (SpokenMiddle, En) => "middle finger",
-        (SpokenMiddle, De) => "Mittelfinger",
-        (SpokenIndex, En) => "index finger",
-        (SpokenIndex, De) => "Zeigefinger",
-        (SpokenThumb, En) => "thumbs",
-        (SpokenThumb, De) => "Daumen",
-        (SpokenLeft, En) => "left {}",
-        (SpokenLeft, De) => "{} links",
-        (SpokenRight, En) => "right {}",
-        (SpokenRight, De) => "{} rechts",
-        (SpokenHeld, En) => "held",
-        (SpokenHeld, De) => "gehalten",
-        (KeyShift, En) => "Shift",
-        (KeyShift, De) => "Umschalt",
-        (KeyBackspace, En) => "Backspace",
-        (KeyBackspace, De) => "Rücktaste",
-        (KeyEnter, En) => "Enter",
-        (KeyEnter, De) => "Eingabe",
-        (KeySpace, En) => "Space",
-        (KeySpace, De) => "Leertaste",
-        (KeyTab, En) => "Tab",
-        (KeyTab, De) => "Tabulator",
-
-        (LogConsentTitle, En) => "ReNeo debug version",
-        (LogConsentTitle, De) => "ReNeo-Debugversion",
-        (LogConsent, En) => concat!(
-            "This is the debug version of ReNeo. It can write a diagnostic log for bug reports to:\n{}\n\n",
-            "The log is meant to be safe to share: keys that produce text, typed characters, compose input and ",
-            "window titles are replaced by placeholders. It still shows when and how many keys you pressed, ",
-            "and which modifiers and special keys you used.\n\n",
-            "Log files are deleted after {} days.\n\nWrite a log?",
-        ),
-        (LogConsent, De) => concat!(
-            "Dies ist die Debugversion von ReNeo. Sie kann für Fehlerberichte ein Diagnoseprotokoll schreiben nach:\n{}\n\n",
-            "Das Protokoll ist zum Teilen gedacht: Tasten, die Text erzeugen, getippte Zeichen, Compose-Eingaben und ",
-            "Fenstertitel werden durch Platzhalter ersetzt. Es zeigt aber weiterhin, wann und wie viele Tasten du gedrückt hast ",
-            "und welche Modifier und Sondertasten du benutzt hast.\n\n",
-            "Protokolldateien werden nach {} Tagen gelöscht.\n\nProtokoll schreiben?",
-        ),
-
-        (WarningSecurity, En) => "ReNeo security warning",
-        (WarningSecurity, De) => "ReNeo-Sicherheitswarnung",
-        (WarningUnprotectedInstallation, En) => concat!(
-            "ReNeo runs with administrator rights, but its files can be changed without administrator rights:\n{}\n\n",
-            "Any program you run could replace ReNeo's files or layouts and gain administrator rights at your next logon.\n\n",
-            "Move ReNeo to a folder that only administrators can change, e.g. C:\\Program Files\\ReNeo. ",
-            "Your settings are then stored in %APPDATA%\\ReNeo.\n\n",
-            "If you accept the risk, set \"warnUnprotectedInstallation\" to false in config.json.",
-        ),
-        (WarningUnprotectedInstallation, De) => concat!(
-            "ReNeo läuft mit Administratorrechten, aber seine Dateien können ohne Administratorrechte verändert werden:\n{}\n\n",
-            "Jedes Programm, das du startest, könnte ReNeos Dateien oder Layouts austauschen und bei der nächsten Anmeldung ",
-            "Administratorrechte erlangen.\n\n",
-            "Verschiebe ReNeo in einen Ordner, den nur Administratoren ändern können, z. B. C:\\Program Files\\ReNeo. ",
-            "Deine Einstellungen liegen dann in %APPDATA%\\ReNeo.\n\n",
-            "Wenn du das Risiko in Kauf nimmst, setze \"warnUnprotectedInstallation\" in config.json auf false.",
-        ),
-
-        (ErrorInvalidHotkeyModifier, En) => "Non-existent hotkey modifier '{}'. Possible values are Shift, Ctrl, Alt, Win.",
-        (ErrorInvalidHotkeyModifier, De) => "Nicht existierender Hotkey-Modifier '{}'. Mögliche Werte sind Shift, Ctrl, Alt, Win.",
-        (ErrorInvalidHotkeyKey, En) => "Unknown hotkey key '{}', e.g. Pause, F12 or A.",
-        (ErrorInvalidHotkeyKey, De) => "Unbekannte Hotkey-Taste '{}', z. B. Pause, F12 oder A.",
-        (ErrorBlacklistMustContainWindowTitle, En) => "Blacklist entries must contain \"windowTitle\".",
-        (ErrorBlacklistMustContainWindowTitle, De) => "Blacklist-Einträge müssen \"windowTitle\" enthalten.",
-        (ErrorInvalidBlacklistPattern, En) => "Invalid blacklist pattern '{}':\n{}",
-        (ErrorInvalidBlacklistPattern, De) => "Ungültiges Blacklist-Muster '{}':\n{}",
-        (ErrorInvalidSetting, En) => "Invalid setting \"{}\" in config.json.",
-        (ErrorInvalidSetting, De) => "Ungültige Einstellung \"{}\" in config.json.",
-        (ErrorOccurredWhileStarting, En) => "An error occurred while starting ReNeo:\n{}",
-        (ErrorOccurredWhileStarting, De) => "Beim Starten von ReNeo ist ein Fehler aufgetreten:\n{}",
-        (ErrorWhileInitializing, En) => "Error during initialization",
-        (ErrorWhileInitializing, De) => "Fehler beim Initialisieren",
-        (ErrorPathDoesNotExist, En) => "{} does not exist.",
-        (ErrorPathDoesNotExist, De) => "{} existiert nicht.",
-        (ErrorWhileParsing, En) => "Error while parsing {}.\n{}",
-        (ErrorWhileParsing, De) => "Fehler beim Parsen von {}.\n{}",
+/// The message ID in the Fluent files and the names of its variables, in the order `text` takes their values
+pub fn message(id: Text) -> (&'static str, &'static [&'static str]) {
+    match id {
+        Text::MenuDisable => ("menu-disable", &[]),
+        Text::MenuEnable => ("menu-enable", &[]),
+        Text::MenuReload => ("menu-reload", &[]),
+        Text::MenuChooseLayout => ("menu-choose-layout", &[]),
+        Text::MenuQuit => ("menu-quit", &[]),
+        Text::MenuOsk => ("menu-osk", &[]),
+        Text::MenuOneHandedMode => ("menu-one-handed-mode", &[]),
+        Text::MenuOpenSettings => ("menu-open-settings", &[]),
+        Text::MenuOpenLogFolder => ("menu-open-log-folder", &[]),
+        Text::MenuLayoutFromWindows => ("menu-layout-from-windows", &[]),
+        Text::MenuDevelopmentVersion => ("menu-development-version", &[]),
+        Text::TrayPaused => ("tray-paused", &[]),
+        Text::TrayResumeHint => ("tray-resume-hint", &["hotkey"]),
+        Text::TrayBypassed => ("tray-bypassed", &[]),
+        Text::TrayBlacklisted => ("tray-blacklisted", &[]),
+        Text::TrayNoNeoLayout => ("tray-no-neo-layout", &[]),
+        Text::TrayStandalone => ("tray-standalone", &[]),
+        Text::TrayExtension => ("tray-extension", &["driver"]),
+        Text::TrayMod4Lock => ("tray-mod4-lock", &[]),
+        Text::TrayOneHanded => ("tray-one-handed", &[]),
+        Text::TrayLogging => ("tray-logging", &[]),
+        Text::OskLayer => ("osk-layer", &["layer"]),
+        Text::OskMod4Lock => ("osk-mod4-lock", &[]),
+        Text::OskClose => ("osk-close", &[]),
+        Text::FingerPinky => ("finger-pinky", &[]),
+        Text::FingerRing => ("finger-ring", &[]),
+        Text::FingerMiddle => ("finger-middle", &[]),
+        Text::FingerIndex => ("finger-index", &[]),
+        Text::SpokenPinky => ("spoken-pinky", &[]),
+        Text::SpokenRing => ("spoken-ring", &[]),
+        Text::SpokenMiddle => ("spoken-middle", &[]),
+        Text::SpokenIndex => ("spoken-index", &[]),
+        Text::SpokenThumb => ("spoken-thumb", &[]),
+        Text::SpokenLeft => ("spoken-left", &["finger"]),
+        Text::SpokenRight => ("spoken-right", &["finger"]),
+        Text::SpokenHeld => ("spoken-held", &[]),
+        Text::KeyShift => ("key-shift", &[]),
+        Text::KeyBackspace => ("key-backspace", &[]),
+        Text::KeyEnter => ("key-enter", &[]),
+        Text::KeySpace => ("key-space", &[]),
+        Text::KeyTab => ("key-tab", &[]),
+        Text::LogConsentTitle => ("log-consent-title", &[]),
+        Text::LogConsent => ("log-consent", &["folder", "days"]),
+        Text::WarningSecurity => ("warning-security", &[]),
+        Text::WarningUnprotectedInstallation => ("warning-unprotected-installation", &["path"]),
+        Text::ErrorInvalidHotkeyModifier => ("error-invalid-hotkey-modifier", &["modifier"]),
+        Text::ErrorInvalidHotkeyKey => ("error-invalid-hotkey-key", &["key"]),
+        Text::ErrorBlacklistMustContainWindowTitle => ("error-blacklist-must-contain-window-title", &[]),
+        Text::ErrorInvalidBlacklistPattern => ("error-invalid-blacklist-pattern", &["pattern", "error"]),
+        Text::ErrorInvalidSetting => ("error-invalid-setting", &["setting"]),
+        Text::ErrorOccurredWhileStarting => ("error-occurred-while-starting", &["error"]),
+        Text::ErrorWhileInitializing => ("error-while-initializing", &[]),
+        Text::ErrorPathDoesNotExist => ("error-path-does-not-exist", &["path"]),
+        Text::ErrorWhileParsing => ("error-while-parsing", &["file", "error"]),
     }
+}
+
+const GERMAN: &str = include_str!("../../../locales/de.ftl");
+const ENGLISH: &str = include_str!("../../../locales/en.ftl");
+
+struct Bundles {
+    german: FluentBundle<FluentResource>,
+    english: FluentBundle<FluentResource>,
+}
+
+fn bundles() -> &'static Bundles {
+    static BUNDLES: OnceLock<Bundles> = OnceLock::new();
+    BUNDLES.get_or_init(|| Bundles { german: bundle("de", GERMAN), english: bundle("en", ENGLISH) })
+}
+
+fn bundle(locale: &str, source: &str) -> FluentBundle<FluentResource> {
+    // A syntax error only drops the broken message, the others stay usable (the tests catch both)
+    let resource = FluentResource::try_new(source.to_string()).unwrap_or_else(|(resource, _)| resource);
+    let language: LanguageIdentifier = locale.parse().unwrap_or_default();
+    let mut bundle = FluentBundle::new_concurrent(vec![language]);
+    // No invisible direction marks around placeholders: the texts end up in menus, tooltips and dialogs
+    bundle.set_use_isolating(false);
+    let _ = bundle.add_resource(resource);
+    bundle
+}
+
+/// The text in the language, with the values filled in. Whole numbers are passed as numbers, so plural rules apply.
+pub fn text(language: Language, id: Text, args: &[&dyn Display]) -> String {
+    let (key, names) = message(id);
+    let mut values = FluentArgs::new();
+    for (name, value) in names.iter().zip(args) {
+        let value = value.to_string();
+        match value.parse::<i64>() {
+            Ok(number) => values.set(*name, number),
+            Err(_) => values.set(*name, value),
+        }
+    }
+    let bundles = bundles();
+    let order = match language {
+        Language::German => [&bundles.german, &bundles.english],
+        Language::English => [&bundles.english, &bundles.english],
+    };
+    for bundle in order {
+        if let Some(pattern) = bundle.get_message(key).and_then(|message| message.value()) {
+            let mut errors = Vec::new();
+            return bundle.format_pattern(pattern, Some(&values), &mut errors).into_owned();
+        }
+    }
+    key.to_string()
 }
 
 #[cfg(test)]
@@ -265,12 +218,58 @@ mod tests {
     fn fills_in_arguments() {
         for language in LANGUAGES {
             let consent = text(language, Text::LogConsent, &[&r"C:\logs", &7]);
-            assert!(consent.contains(r"C:\logs") && consent.contains('7') && !consent.contains("{}"), "{consent}");
+            assert!(consent.contains(r"C:\logs") && consent.contains('7') && !consent.contains('{'), "{consent}");
         }
         assert_eq!(text(Language::English, Text::MenuReload, &[]), "&Reload");
         assert_eq!(text(Language::German, Text::TrayResumeHint, &[&"Shift+Pause"]), "Shift+Pause zum Fortsetzen");
         assert_eq!(Language::parse("German"), Some(Language::German));
         assert_eq!(Language::parse("klingon"), None);
+    }
+
+    #[test]
+    fn every_message_exists_and_formats() {
+        for language in LANGUAGES {
+            let bundle = match language {
+                Language::German => &bundles().german,
+                Language::English => &bundles().english,
+            };
+            for id in Text::ALL {
+                let (key, names) = message(id);
+                let pattern = bundle.get_message(key).and_then(|m| m.value()).unwrap_or_else(|| panic!("{language:?}: {key} missing"));
+                let mut values = FluentArgs::new();
+                for name in names {
+                    values.set(*name, "x");
+                }
+                let mut errors = Vec::new();
+                let formatted = bundle.format_pattern(pattern, Some(&values), &mut errors);
+                assert!(errors.is_empty(), "{language:?} {key}: {errors:?}");
+                assert!(!formatted.contains('{'), "{language:?} {key}: {formatted}");
+            }
+        }
+    }
+
+    #[test]
+    fn files_parse_and_have_no_unknown_messages() {
+        let known: Vec<&str> = Text::ALL.iter().map(|id| message(*id).0).collect();
+        for (name, source) in [("de.ftl", GERMAN), ("en.ftl", ENGLISH)] {
+            let resource = FluentResource::try_new(source.to_string()).unwrap_or_else(|(_, errors)| panic!("{name}: {errors:?}"));
+            for entry in resource.entries() {
+                if let fluent_syntax::ast::Entry::Message(message) = entry {
+                    assert!(known.contains(&message.id.name), "{name}: unused message {}", message.id.name);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn plurals_and_paragraphs() {
+        assert!(text(Language::German, Text::LogConsent, &[&r"C:\logs", &1]).contains("nach einem Tag gelöscht"));
+        assert!(text(Language::German, Text::LogConsent, &[&r"C:\logs", &7]).contains("nach 7 Tagen gelöscht"));
+        assert!(text(Language::English, Text::LogConsent, &[&r"C:\logs", &1]).contains("after one day"));
+        // Blank lines separate paragraphs, the file's indentation is gone
+        assert!(text(Language::English, Text::LogConsent, &[&r"C:\logs", &7]).contains("logs\n\nThe log"));
+        assert_eq!(text(Language::English, Text::OskLayer, &[&3]), "Layer 3");
+        assert_eq!(text(Language::German, Text::SpokenLeft, &[&"Zeigefinger"]), "Zeigefinger links");
     }
 
     #[test]

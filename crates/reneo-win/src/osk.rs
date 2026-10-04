@@ -223,8 +223,8 @@ fn accessible_state() -> Option<AccessibleState> {
 }
 
 fn window_title(language: Language) -> String {
-    // Without the access key marker and the hotkey column of the menu item
-    text(language, Text::MenuOsk, &[&""]).replace(['&', '\t'], "").trim().to_string()
+    // The menu item without its access key marker
+    text(language, Text::MenuOsk, &[]).replace('&', "")
 }
 
 /// What a screen reader says for a key: symbols of special keys as words, Neo modifiers by name
@@ -282,7 +282,7 @@ impl Osk {
             let instance = GetModuleHandleW(None)?;
             let class = WNDCLASSW { lpfnWndProc: Some(window_proc), hInstance: instance.into(), lpszClassName: w!("ReNeoOsk"), ..Default::default() };
             RegisterClassW(&class);
-            let title = HSTRING::from(text(setup.language, Text::MenuOsk, &[&""]).replace(['&', '\t'], ""));
+            let title = HSTRING::from(window_title(setup.language));
             CreateWindowExW(
                 WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
                 w!("ReNeoOsk"),

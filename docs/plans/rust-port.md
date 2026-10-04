@@ -12,7 +12,8 @@ two disagree and the plan doesn't say otherwise, the D behaviour wins.
 ## Crates
 
 - `crates/reneo-core`: everything that can be tested without Windows. Keysyms, layouts, compose, settings
-  (config.json), texts in English and German, and the key handling engine as a state machine: physical key events in, output actions out. Platform queries
+  (config.json), texts (Fluent files in `locales/`, compiled in; translators edit those, e.g. through Weblate), and
+  the key handling engine as a state machine: physical key events in, output actions out. Platform queries
   (native layout lookups, Capslock state) go through the `Platform` trait so tests can fake them.
 - `crates/reneo-win`: the Windows side. Keyboard hook thread, input injection, layout detection, tray, OSK,
   config, logging. Uses `windows` 0.62. The hook runs on its own thread (`hook.rs`), which owns the engine; the

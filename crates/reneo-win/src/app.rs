@@ -295,6 +295,11 @@ impl App {
         let status = self.status();
         let hotkey_label = |hotkey: Option<reneo_core::config::Hotkey>| hotkey.map(|h| h.label(language)).unwrap_or_default();
         let item = |id: Text, args: &[&dyn std::fmt::Display]| HSTRING::from(text(language, id, args));
+        // Menu items with a hotkey show it right-aligned after a tab
+        let with_hotkey = |id: Text, hotkey: &str| {
+            let label = text(language, id, &[]);
+            HSTRING::from(if hotkey.is_empty() { label } else { format!("{label}	{hotkey}") })
+        };
 
         // SAFETY: menus are created and filled by us; strings live until the call returns
         unsafe {
@@ -315,10 +320,10 @@ impl App {
 
             let osk_hotkey = hotkey_label(self.config.hotkeys.toggle_osk);
             let osk_hotkey = if osk_hotkey.is_empty() { BUILTIN_OSK_HOTKEY.to_string() } else { osk_hotkey };
-            AppendMenuW(menu, MF_STRING | checked(osk::is_visible()), ID_OSK as usize, &item(Text::MenuOsk, &[&osk_hotkey]))?;
+            AppendMenuW(menu, MF_STRING | checked(osk::is_visible()), ID_OSK as usize, &with_hotkey(Text::MenuOsk, &osk_hotkey))?;
             let one_handed = hotkey_label(self.config.hotkeys.toggle_one_handed_mode);
             let one_handed = if one_handed.is_empty() { BUILTIN_ONE_HANDED_HOTKEY.to_string() } else { one_handed };
-            AppendMenuW(menu, MF_STRING | checked(status.one_handed), ID_ONE_HANDED_MODE as usize, &item(Text::MenuOneHandedMode, &[&one_handed]))?;
+            AppendMenuW(menu, MF_STRING | checked(status.one_handed), ID_ONE_HANDED_MODE as usize, &with_hotkey(Text::MenuOneHandedMode, &one_handed))?;
             AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null())?;
             AppendMenuW(menu, MF_STRING, ID_OPEN_SETTINGS as usize, &item(Text::MenuOpenSettings, &[]))?;
             if cfg!(feature = "file-log") {
@@ -327,7 +332,7 @@ impl App {
             AppendMenuW(menu, MF_STRING, ID_RELOAD as usize, &item(Text::MenuReload, &[]))?;
             let activation = hotkey_label(self.config.hotkeys.toggle_activation);
             let toggle = if status.enabled { Text::MenuDisable } else { Text::MenuEnable };
-            AppendMenuW(menu, MF_STRING, ID_ACTIVATE as usize, &item(toggle, &[&activation]))?;
+            AppendMenuW(menu, MF_STRING, ID_ACTIVATE as usize, &with_hotkey(toggle, &activation))?;
             AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null())?;
             AppendMenuW(menu, MF_STRING | MF_GRAYED, ID_VERSION as usize, &HSTRING::from(version_label(language)))?;
             AppendMenuW(menu, MF_STRING, ID_QUIT as usize, &item(Text::MenuQuit, &[]))?;
