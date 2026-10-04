@@ -55,6 +55,14 @@ pub enum Text {
     TrayOneHanded,
     TrayLogging,
 
+    OskLayer,
+    OskMod4Lock,
+    OskClose,
+    FingerPinky,
+    FingerRing,
+    FingerMiddle,
+    FingerIndex,
+
     LogConsentTitle,
     LogConsent,
 
@@ -137,6 +145,19 @@ fn template(language: Language, id: Text) -> &'static str {
         (TrayOneHanded, De) => "Einhandmodus aktiv",
         (TrayLogging, En) => "Writing log",
         (TrayLogging, De) => "Protokoll wird geschrieben",
+
+        (OskLayer, En) => "Layer {}",
+        (OskLayer, De) => "Ebene {}",
+        (OskMod4Lock, _) => "Mod4-Lock",
+        (OskClose, En) => "Close on-screen keyboard",
+        (OskClose, De) => "Bildschirmtastatur schließen",
+        (FingerPinky, En) => "Pinky",
+        (FingerPinky, De) => "Kleiner F.",
+        (FingerRing, _) => "Ring",
+        (FingerMiddle, En) => "Middle",
+        (FingerMiddle, De) => "Mittel",
+        (FingerIndex, En) => "Index",
+        (FingerIndex, De) => "Zeige",
 
         (LogConsentTitle, En) => "ReNeo debug version",
         (LogConsentTitle, De) => "ReNeo-Debugversion",

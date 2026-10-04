@@ -25,6 +25,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::hook::{Command, HookSetup, HookThread, Snapshot, UiNotice, WM_HOOK_NOTICE};
+use crate::osk::{self, OskSetup, OskState};
 use crate::setup::{self, Setup};
 use crate::tray::{TrayIcon, TrayIcons, TrayState, NIN_KEYSELECT, WM_TRAYICON};
 
@@ -33,6 +34,7 @@ const TRAY_ICON_ID: u32 = 0x1000;
 // Menu commands
 const ID_ACTIVATE: u32 = 0x1100;
 const ID_RELOAD: u32 = 0x1101;
+const ID_OSK: u32 = 0x1102;
 const ID_ONE_HANDED_MODE: u32 = 0x1103;
 const ID_OPEN_SETTINGS: u32 = 0x1104;
 const ID_OPEN_LOG_FOLDER: u32 = 0x1105;
@@ -43,10 +45,12 @@ const ID_LAYOUT: u32 = 0x1200;
 
 // Global hotkeys
 const HOTKEY_ACTIVATION: i32 = 1;
+const HOTKEY_OSK: i32 = 2;
 const HOTKEY_ONE_HANDED_MODE: i32 = 3;
 
-/// Mod3+F10 always toggles one-handed mode, also without a configured hotkey
+/// Mod3+F10 always toggles one-handed mode and Mod3+F1 the OSK, also without a configured hotkey
 const BUILTIN_ONE_HANDED_HOTKEY: &str = "M3+F10";
+const BUILTIN_OSK_HOTKEY: &str = "M3+F1";
 
 thread_local! {
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
@@ -68,13 +72,14 @@ pub fn run(data_dir: PathBuf, setup: Setup, log_dir: PathBuf) -> Result<(), Box<
 
     let Setup { config, config_dir, engine, hook } = setup;
     let layouts = layout_names(&engine);
+    let osk = osk_setup(&config, &engine);
     let hook = HookThread::spawn(HookSetup { engine, config: hook, notify: Some(hwnd.0 as isize) })?;
 
     let icons = TrayIcons::load();
     let mut tray = TrayIcon::new(hwnd, TRAY_ICON_ID, icons.as_ref().map(|i| i.get(TrayState::Active)).unwrap_or_default());
     tray.show();
 
-    let mut app = App { hwnd, data_dir, config_dir, log_dir, config, layouts, hook: Some(hook), tray, icons, taskbar_created, quitting: false };
+    let mut app = App { hwnd, data_dir, config_dir, log_dir, config, layouts, osk, hook: Some(hook), tray, icons, taskbar_created, quitting: false };
     app.register_hotkeys();
     app.refresh();
     APP.with(|cell| *cell.borrow_mut() = Some(app));
@@ -94,6 +99,10 @@ pub fn run(data_dir: PathBuf, setup: Setup, log_dir: PathBuf) -> Result<(), Box<
 /// Name and driver of each layout, for the menu and tooltip
 fn layout_names(engine: &reneo_core::engine::Engine) -> Vec<(String, Option<String>)> {
     engine.layouts().iter().map(|layout| (layout.name.clone(), layout.dll_name.clone())).collect()
+}
+
+fn osk_setup(config: &Config, engine: &reneo_core::engine::Engine) -> OskSetup {
+    OskSetup { layouts: engine.shared_layouts(), options: config.osk.options.clone(), appearance: config.osk.appearance, language: config.language }
 }
 
 fn with_app<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
@@ -132,19 +141,22 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
         }
         WM_HOOK_NOTICE => {
             match UiNotice::from_wparam(wparam) {
-                Some(UiNotice::State) => {
-                    if with_app(App::refresh).is_none() {
-                        REFRESH_PENDING.set(true);
-                    }
+                Some(UiNotice::State) if with_app(App::refresh).is_none() => REFRESH_PENDING.set(true),
+                Some(UiNotice::State) => {}
+                Some(UiNotice::ToggleOsk) => {
+                    with_app(|app| app.handle_command(ID_OSK));
                 }
-                Some(UiNotice::ToggleOsk) => debug_log!("The on-screen keyboard comes with ui/01"),
-                Some(UiNotice::Osk) | None => {}
+                Some(UiNotice::Osk) => {
+                    with_app(|app| osk::update(app.osk_state()));
+                }
+                None => {}
             }
             return LRESULT(0);
         }
         WM_HOTKEY => {
             let command = match wparam.0 as i32 {
                 HOTKEY_ACTIVATION => ID_ACTIVATE,
+                HOTKEY_OSK => ID_OSK,
                 HOTKEY_ONE_HANDED_MODE => ID_ONE_HANDED_MODE,
                 _ => 0,
             };
@@ -193,6 +205,7 @@ struct App {
     log_dir: PathBuf,
     config: Config,
     layouts: Vec<(String, Option<String>)>,
+    osk: OskSetup,
     /// `None` after quitting
     hook: Option<HookThread>,
     tray: TrayIcon,
@@ -216,6 +229,11 @@ impl App {
         self.config.language
     }
 
+    fn osk_state(&self) -> OskState {
+        let status = self.status();
+        OskState { layout: status.layout, layer: status.osk_layer, capslock: status.capslock, mod4_lock: status.mod4_lock }
+    }
+
     /// Updates icon and tooltip from the hook's status
     fn refresh(&mut self) {
         let status = self.status();
@@ -237,6 +255,7 @@ impl App {
     fn register_hotkeys(&self) {
         let hotkeys = [
             (HOTKEY_ACTIVATION, self.config.hotkeys.toggle_activation),
+            (HOTKEY_OSK, self.config.hotkeys.toggle_osk),
             (HOTKEY_ONE_HANDED_MODE, self.config.hotkeys.toggle_one_handed_mode),
         ];
         for (id, hotkey) in hotkeys {
@@ -286,6 +305,9 @@ impl App {
                 AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null())?;
             }
 
+            let osk_hotkey = hotkey_label(self.config.hotkeys.toggle_osk);
+            let osk_hotkey = if osk_hotkey.is_empty() { BUILTIN_OSK_HOTKEY.to_string() } else { osk_hotkey };
+            AppendMenuW(menu, MF_STRING | checked(osk::is_visible()), ID_OSK as usize, &item(Text::MenuOsk, &[&osk_hotkey]))?;
             let one_handed = hotkey_label(self.config.hotkeys.toggle_one_handed_mode);
             let one_handed = if one_handed.is_empty() { BUILTIN_ONE_HANDED_HOTKEY.to_string() } else { one_handed };
             AppendMenuW(menu, MF_STRING | checked(status.one_handed), ID_ONE_HANDED_MODE as usize, &item(Text::MenuOneHandedMode, &[&one_handed]))?;
@@ -310,6 +332,7 @@ impl App {
         match command {
             0 => {} // dismissed
             ID_ACTIVATE => self.send(Command::ToggleEnabled),
+            ID_OSK => osk::toggle(&self.osk, self.osk_state()),
             ID_ONE_HANDED_MODE => self.send(Command::ToggleOneHandedMode),
             ID_OPEN_SETTINGS => open_in_shell(self.hwnd, &self.config_dir.join("config.json"), true),
             ID_OPEN_LOG_FOLDER => {
@@ -330,6 +353,8 @@ impl App {
         match setup::load(&self.data_dir) {
             Ok(Setup { config, config_dir, engine, hook }) => {
                 self.layouts = layout_names(&engine);
+                self.osk = osk_setup(&config, &engine);
+                osk::set_setup(&self.osk);
                 self.config = config;
                 self.config_dir = config_dir;
                 self.send(Command::Reload(Box::new(engine), hook));
@@ -368,6 +393,7 @@ impl App {
         // SAFETY: plain FFI calls with our own window
         unsafe {
             let _ = UnregisterHotKey(Some(self.hwnd), HOTKEY_ACTIVATION);
+            let _ = UnregisterHotKey(Some(self.hwnd), HOTKEY_OSK);
             let _ = UnregisterHotKey(Some(self.hwnd), HOTKEY_ONE_HANDED_MODE);
         }
         self.tray.hide();

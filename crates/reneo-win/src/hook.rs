@@ -118,6 +118,8 @@ impl Status {
             standalone: self.standalone.load(Ordering::Relaxed),
             one_handed: self.one_handed.load(Ordering::Relaxed),
             mod4_lock: self.mod4_lock.load(Ordering::Relaxed),
+            capslock: self.capslock.load(Ordering::Relaxed),
+            osk_layer: self.osk_layer.load(Ordering::Relaxed),
         }
     }
 }
@@ -132,6 +134,8 @@ pub struct Snapshot {
     pub standalone: bool,
     pub one_handed: bool,
     pub mod4_lock: bool,
+    pub capslock: bool,
+    pub osk_layer: usize,
 }
 
 pub struct HookThread {

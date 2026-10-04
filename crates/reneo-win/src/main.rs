@@ -23,6 +23,8 @@ mod inject;
 #[cfg(windows)]
 mod native;
 #[cfg(windows)]
+mod osk;
+#[cfg(windows)]
 mod setup;
 #[cfg(windows)]
 mod tray;
@@ -38,6 +40,18 @@ fn main() -> ExitCode {
 #[cfg(windows)]
 fn main() -> ExitCode {
     startup::harden_dll_loading();
+    // Development builds can show the on-screen keyboard alone, without the keyboard hook, to look at the design
+    #[cfg(debug_assertions)]
+    if let Some(position) = std::env::args().position(|arg| arg == "--osk-preview") {
+        let layer = std::env::args().nth(position + 1).and_then(|arg| arg.parse().ok()).unwrap_or(1);
+        return match startup::osk_preview(layer) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("ReNeo: {e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     match startup::run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
@@ -85,6 +99,34 @@ mod startup {
         let log_dir = set_up_log_file(&setup.config, &dir);
         warn_about_unprotected_installation(&setup.config, &dir);
         app::run(dir, setup, log_dir)
+    }
+
+    /// Shows the on-screen keyboard for 10 seconds with the configured layout on the given layer. No hook.
+    #[cfg(debug_assertions)]
+    pub fn osk_preview(layer: usize) -> Result<(), Box<dyn Error>> {
+        use windows::Win32::UI::WindowsAndMessaging::{DispatchMessageW, GetMessageW, SetTimer, MSG, WM_TIMER};
+
+        let setup = setup::load(&data_dir()?)?;
+        let osk_setup = crate::osk::OskSetup {
+            layouts: setup.engine.shared_layouts(),
+            options: setup.config.osk.options.clone(),
+            appearance: setup.config.osk.appearance,
+            language: setup.config.language,
+        };
+        let state = crate::osk::OskState { layout: setup.hook.standalone_layout, layer, capslock: false, mod4_lock: layer == 4 };
+        crate::osk::toggle(&osk_setup, state);
+        let mut msg = MSG::default();
+        // SAFETY: a thread timer and a standard message loop
+        unsafe {
+            SetTimer(None, 0, 10_000, None);
+            while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+                if msg.message == WM_TIMER && msg.hwnd.is_invalid() {
+                    break;
+                }
+                DispatchMessageW(&msg);
+            }
+        }
+        Ok(())
     }
 
     /// Log files are kept in `%LOCALAPPDATA%\ReNeo\logs` and deleted after the retention period. The debug version
