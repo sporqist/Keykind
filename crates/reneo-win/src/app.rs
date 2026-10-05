@@ -91,7 +91,7 @@ pub fn run(data_dir: PathBuf, setup: Setup, log_dir: PathBuf) -> Result<(), Box<
         message
     };
 
-    let Setup { config, config_dir, engine, hook } = setup;
+    let Setup { config, config_dir, engine, hook, first_start } = setup;
     let layouts = layout_names(&engine);
     let osk = osk_setup(&config, &engine, &config_dir);
     let hook = HookThread::spawn(HookSetup { engine, config: hook, notify: Some(hwnd.0 as isize) })?;
@@ -110,6 +110,9 @@ pub fn run(data_dir: PathBuf, setup: Setup, log_dir: PathBuf) -> Result<(), Box<
     app.register_hotkeys();
     theme::apply_menu_theme(hwnd, app.config.dark_menus);
     app.refresh();
+    if first_start {
+        app.open_onboarding();
+    }
     APP.with(|cell| *cell.borrow_mut() = Some(app));
 
     let mut msg = MSG::default();
@@ -470,10 +473,17 @@ impl App {
         }
     }
 
+    /// The first start: choose the layout and whether to install the Windows driver
+    fn open_onboarding(&self) {
+        let Some(window) = std::env::current_exe().ok().map(|exe| exe.with_file_name("reneo-settings.exe")).filter(|w| w.is_file()) else { return };
+        // SAFETY: plain FFI call with valid strings
+        unsafe { ShellExecuteW(Some(self.hwnd), w!("open"), &HSTRING::from(window.as_os_str()), w!("--onboarding"), None, SW_SHOWNORMAL) };
+    }
+
     fn reload(&mut self) {
         debug_log!("Reloading");
         match setup::load(&self.data_dir) {
-            Ok(Setup { config, config_dir, engine, hook }) => {
+            Ok(Setup { config, config_dir, engine, hook, .. }) => {
                 self.layouts = layout_names(&engine);
                 self.osk = osk_setup(&config, &engine, &self.config_dir);
                 osk::set_setup(&self.osk);

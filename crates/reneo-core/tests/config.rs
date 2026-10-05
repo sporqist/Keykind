@@ -150,3 +150,14 @@ fn load_writes_the_combined_settings_back() {
     assert!(load(&exe, None).unwrap_err().contains("config.json"));
     fs::remove_dir_all(exe).unwrap();
 }
+
+#[test]
+fn the_first_start_is_noticed_once() {
+    let exe = temp_dir("first");
+    fs::copy(repo_file("config.default.json"), exe.join("config.default.json")).unwrap();
+    // No config.json yet: first start, and the defaults are written
+    assert!(load(&exe, None).unwrap().first_start);
+    assert!(exe.join("config.json").is_file());
+    assert!(!load(&exe, None).unwrap().first_start);
+    fs::remove_dir_all(exe).unwrap();
+}

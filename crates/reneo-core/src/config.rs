@@ -294,6 +294,8 @@ pub struct Loaded {
     pub dir: PathBuf,
     /// Writing the combined config.json failed. Not fatal, settings just aren't persisted.
     pub write_error: Option<String>,
+    /// There was no config.json yet: ReNeo starts for the first time (and shows the onboarding)
+    pub first_start: bool,
 }
 
 /// Reads config.default.json from `exe_dir` and the user's config.json, and writes the combination back
@@ -312,7 +314,7 @@ pub fn load(exe_dir: &Path, appdata: Option<&Path>) -> Result<Loaded, String> {
         merge(user, &mut json);
     }
     let write_error = write_json(&user_path, &json).err().map(|e| e.to_string());
-    Ok(Loaded { config: Config::from_json(&json)?, dir, write_error })
+    Ok(Loaded { config: Config::from_json(&json)?, dir, write_error, first_start: user.is_none() })
 }
 
 /// Reads a JSON file, with errors for users

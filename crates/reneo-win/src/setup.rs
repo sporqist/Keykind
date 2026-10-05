@@ -20,6 +20,8 @@ pub struct Setup {
     pub config_dir: PathBuf,
     pub engine: Engine,
     pub hook: HookConfig,
+    /// No config.json existed before this start
+    pub first_start: bool,
 }
 
 /// Loads the data files from `data_dir` (the program folder) and the user's settings
@@ -58,7 +60,7 @@ pub fn load(data_dir: &Path) -> Result<Setup, String> {
         blacklist: config.blacklist.clone(),
     };
     debug_log!("Initialization complete");
-    Ok(Setup { engine: Engine::new(layouts, keysyms, compose, engine_config), hook, config, config_dir: loaded.dir })
+    Ok(Setup { engine: Engine::new(layouts, keysyms, compose, engine_config), hook, config, config_dir: loaded.dir, first_start: loaded.first_start })
 }
 
 #[cfg(test)]

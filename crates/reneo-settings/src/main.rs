@@ -9,6 +9,8 @@
 mod model;
 #[cfg(windows)]
 mod drivers;
+#[cfg(windows)]
+mod onboarding;
 
 #[cfg(not(windows))]
 fn main() {
@@ -45,7 +47,13 @@ mod window {
             Ok(dir) => dir,
             Err(e) => return message_box(Language::default(), &e),
         };
-        if let Err(e) = App::run_component::<SettingsWindow>(data_dir.clone()) {
+        // First start: ReNeo opens the onboarding instead of the settings
+        let result = if std::env::args().any(|arg| arg == "--onboarding") {
+            App::run_component::<crate::onboarding::Onboarding>(data_dir.clone())
+        } else {
+            App::run_component::<SettingsWindow>(data_dir.clone())
+        };
+        if let Err(e) = result {
             // Most likely the Windows App Runtime is missing: fall back to editing config.json
             let appdata = std::env::var_os("APPDATA").map(PathBuf::from);
             let settings = Settings::load(&data_dir, appdata.as_deref());
@@ -86,7 +94,7 @@ mod window {
     }
 
     /// Asks a running ReNeo to apply the saved settings. False if none runs.
-    fn apply_in_reneo() -> bool {
+    pub(crate) fn apply_in_reneo() -> bool {
         // SAFETY: plain FFI calls; the tray window lets exactly this message through
         unsafe {
             let message = RegisterWindowMessageW(w!("ReNeoReloadSettings"));
@@ -685,7 +693,7 @@ mod window {
             }))
     }
 
-    fn note(text: &str) -> TextBlock {
+    pub(crate) fn note(text: &str) -> TextBlock {
         TextBlock::new().text(text).font_size(12.0).text_wrapping(TextWrapping::Wrap)
     }
 
@@ -731,7 +739,7 @@ mod window {
 
     /// A check's result: a coloured sign in front of its title
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    enum Mark {
+    pub(crate) enum Mark {
         Ok,
         Warn,
         Bad,
@@ -751,7 +759,7 @@ mod window {
     }
 
     /// A status with its sign, e.g. "✓ Treiber aktiv"
-    fn chip(mark: Mark, label: &str) -> View {
+    pub(crate) fn chip(mark: Mark, label: &str) -> View {
         StackPanel::new().orientation(Orientation::Horizontal).spacing(6.0).vertical_alignment(VerticalAlignment::Center).children((mark.symbol(), TextBlock::new().text(label).font_size(12.0)))
     }
 
@@ -762,7 +770,7 @@ mod window {
         Color::rgb(byte(c.r), byte(c.g), byte(c.b))
     }
 
-    fn card(content: impl Into<View>) -> View {
+    pub(crate) fn card(content: impl Into<View>) -> View {
         Border::new()
             .background(ThemeBrush::CardBackground)
             .border_brush(ThemeBrush::CardStroke)
@@ -772,7 +780,7 @@ mod window {
             .content(content.into())
     }
 
-    fn info_bar(title: &str, message: &str, severity: InfoBarSeverity) -> View {
+    pub(crate) fn info_bar(title: &str, message: &str, severity: InfoBarSeverity) -> View {
         InfoBar::new().title(title).message(message).severity(severity).is_open(true).is_closable(false).into()
     }
 }
