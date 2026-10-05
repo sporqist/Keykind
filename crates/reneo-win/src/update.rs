@@ -16,6 +16,9 @@ use serde_json::{json, Value};
 /// GitHub's API for the newest release of the fork
 pub const RELEASES_URL: &str = "https://api.github.com/repos/sporqist/ReNeo/releases/latest";
 
+/// Which setup this build updates itself with
+pub const ARCH: &str = if cfg!(target_arch = "aarch64") { "arm64" } else { "x64" };
+
 /// Releases are tagged "v2.1.0"; development builds have no version and never update
 pub fn current_version() -> Option<Version> {
     Version::parse(option_env!("RENEO_VERSION").unwrap_or(""))
@@ -93,7 +96,7 @@ pub fn check(fetch: Fetch, current: Option<Version>, action: UpdateAction, downl
         state.available = None;
         return Ok(Outcome::NoRelease);
     };
-    let Some(release) = parse_release(&String::from_utf8_lossy(&json)) else { return Ok(Outcome::NoRelease) };
+    let Some(release) = parse_release(&String::from_utf8_lossy(&json), ARCH) else { return Ok(Outcome::NoRelease) };
     let Some(release) = newer(current, release) else {
         state.available = None;
         return Ok(Outcome::UpToDate);

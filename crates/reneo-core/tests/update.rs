@@ -1,6 +1,6 @@
 //! Update logic: when to look, versions, GitHub's release data and checksums
 
-use reneo_core::update::{checksum_for, newer, parse_release, CheckInterval, UpdateAction, Version};
+use reneo_core::update::{checksum_for, newer, parse_release, setup_name, CheckInterval, UpdateAction, Version};
 
 #[test]
 fn intervals() {
@@ -45,7 +45,7 @@ const RELEASE: &str = r#"{
 
 #[test]
 fn releases() {
-    let release = parse_release(RELEASE).unwrap();
+    let release = parse_release(RELEASE, "x64").unwrap();
     assert_eq!(release.version, Version(2, 1, 0));
     assert_eq!(release.setup_url, "https://example.org/setup.exe");
     assert_eq!(release.checksums_url, "https://example.org/SHA256SUMS");
@@ -57,10 +57,21 @@ fn releases() {
     // Development builds never update
     assert!(newer(None, release).is_none());
 
-    assert!(parse_release(&RELEASE.replace(r#""prerelease": false"#, r#""prerelease": true"#)).is_none());
-    assert!(parse_release(&RELEASE.replace("SHA256SUMS", "checksums.txt")).is_none());
-    assert!(parse_release(&RELEASE.replace("ReNeo-Setup-v2.1.0.exe", "setup.exe")).is_none());
-    assert!(parse_release("{\"message\": \"Not Found\"}").is_none());
+    assert!(parse_release(&RELEASE.replace(r#""prerelease": false"#, r#""prerelease": true"#), "x64").is_none());
+    assert!(parse_release(&RELEASE.replace("SHA256SUMS", "checksums.txt"), "x64").is_none());
+    assert!(parse_release(&RELEASE.replace("ReNeo-Setup-v2.1.0.exe", "setup.exe"), "x64").is_none());
+    assert!(parse_release("{\"message\": \"Not Found\"}", "x64").is_none());
+
+    // The native ARM64 build looks for its own setup
+    assert_eq!(setup_name("v2.1.0", "arm64"), "ReNeo-Setup-v2.1.0-arm64.exe");
+    assert!(parse_release(RELEASE, "arm64").is_none());
+    let both = RELEASE.replace(
+        r#"{"name": "SHA256SUMS""#,
+        r#"{"name": "ReNeo-Setup-v2.1.0-arm64.exe", "browser_download_url": "https://example.org/setup-arm64.exe"},
+    {"name": "SHA256SUMS""#,
+    );
+    assert_eq!(parse_release(&both, "arm64").unwrap().setup_url, "https://example.org/setup-arm64.exe");
+    assert_eq!(parse_release(&both, "x64").unwrap().setup_url, "https://example.org/setup.exe");
 }
 
 #[test]

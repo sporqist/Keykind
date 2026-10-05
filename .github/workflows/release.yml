@@ -64,6 +64,11 @@ jobs:
       # ZIP files and ReNeo-Setup-<tag>.exe, which the automatic update looks for
       - name: Package Rust version
         run: .\scripts\package-rust.ps1 -Version $Env:GITHUB_REF.Substring(10) -Installer -NeoLayout ..\neo-layout
+      # Native Windows on ARM build: ReNeo-Rust_<Family>-arm64.zip and ReNeo-Setup-<tag>-arm64.exe
+      - name: Package Rust version for ARM64
+        run: |
+          rustup target add aarch64-pc-windows-msvc
+          .\scripts\package-rust.ps1 -Version $Env:GITHUB_REF.Substring(10) -Installer -NeoLayout ..\neo-layout -Arch arm64
       - name: Create directory for ZIP file
         run: mkdir ReNeo
       - name: Move release files into directory (except default config)

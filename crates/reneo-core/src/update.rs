@@ -136,9 +136,15 @@ pub struct Release {
     pub checksums_url: String,
 }
 
-/// Reads GitHub's answer for the latest release. `None` if it's a draft, a pre-release, or lacks the setup or the
-/// checksums.
-pub fn parse_release(json: &str) -> Option<Release> {
+/// The setup's file name in a release: "ReNeo-Setup-v2.1.0.exe" for x64 (which also runs on ARM64 Windows),
+/// "ReNeo-Setup-v2.1.0-arm64.exe" for the native ARM64 build
+pub fn setup_name(tag: &str, arch: &str) -> String {
+    if arch == "arm64" { format!("ReNeo-Setup-{tag}-arm64.exe") } else { format!("ReNeo-Setup-{tag}.exe") }
+}
+
+/// Reads GitHub's answer for the latest release, for the running build's architecture ("x64" or "arm64").
+/// `None` if it's a draft, a pre-release, or lacks the setup or the checksums.
+pub fn parse_release(json: &str, arch: &str) -> Option<Release> {
     let value: Value = serde_json::from_str(json).ok()?;
     if value.get("draft").and_then(Value::as_bool) == Some(true) || value.get("prerelease").and_then(Value::as_bool) == Some(true) {
         return None;
@@ -149,7 +155,7 @@ pub fn parse_release(json: &str) -> Option<Release> {
     let asset = |name: &str| {
         assets.iter().find(|a| a.get("name").and_then(Value::as_str) == Some(name)).and_then(|a| a.get("browser_download_url")?.as_str()).map(str::to_string)
     };
-    let setup_name = format!("ReNeo-Setup-{tag}.exe");
+    let setup_name = setup_name(&tag, arch);
     Some(Release {
         version,
         page: value.get("html_url").and_then(Value::as_str).unwrap_or_default().to_string(),

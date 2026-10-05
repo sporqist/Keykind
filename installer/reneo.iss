@@ -15,6 +15,17 @@
 #ifndef Families
   #define Families "..\dist\staging\families"
 #endif
+; "x64" (also runs on ARM64 Windows, emulated) or "arm64" (native build, only for ARM64 Windows)
+#ifndef Arch
+  #define Arch "x64"
+#endif
+#if Arch == "arm64"
+  #define Architectures "arm64"
+  #define Suffix "-arm64"
+#else
+  #define Architectures "x64compatible"
+  #define Suffix ""
+#endif
 
 [Setup]
 AppId={{6B1E4C0A-2F7D-4D1C-9B3E-5A8F2C7D9E41}
@@ -27,11 +38,11 @@ AppSupportURL=https://github.com/sporqist/ReNeo/issues
 DefaultDirName={autopf}\ReNeo
 DisableProgramGroupPage=yes
 PrivilegesRequired=admin
-ArchitecturesAllowed=x64compatible
-ArchitecturesInstallIn64BitMode=x64compatible
+ArchitecturesAllowed={#Architectures}
+ArchitecturesInstallIn64BitMode={#Architectures}
 MinVersion=10.0.17763
 LicenseFile={#Source}\COPYING
-OutputBaseFilename=ReNeo-Setup-{#AppVersion}
+OutputBaseFilename=ReNeo-Setup-{#AppVersion}{#Suffix}
 SetupIconFile=..\res\reneo.ico
 ; The tile from the tray icon at the top right of every page, in two sizes for high DPI
 WizardSmallImageFile=..\res\setup_small_64.png,..\res\setup_small_128.png

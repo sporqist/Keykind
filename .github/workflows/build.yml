@@ -69,6 +69,13 @@ jobs:
           }
       - name: Package
         run: .\scripts\package-rust.ps1 -Installer -NeoLayout ..\neo-layout
+      # Native Windows on ARM build, cross-compiled (the image has the MSVC ARM64 tools; tests run on x64 above)
+      - name: Add the ARM64 target
+        run: rustup target add aarch64-pc-windows-msvc
+      - name: Run Clippy for ARM64
+        run: cargo clippy --workspace --target aarch64-pc-windows-msvc --locked -- -D warnings
+      - name: Package for ARM64
+        run: .\scripts\package-rust.ps1 -Installer -NeoLayout ..\neo-layout -Arch arm64
       - name: Upload packages
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
