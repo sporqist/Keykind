@@ -183,7 +183,7 @@ mod window {
         applied: Option<bool>,
         /// What the user typed in the hotkey fields, possibly not valid yet
         hotkeys: [String; 4],
-        hotkey_errors: [Option<String>; 3],
+        hotkey_errors: [Option<String>; 4],
         blacklist_draft: String,
     }
 
@@ -229,7 +229,7 @@ mod window {
                 error: None,
                 applied: None,
                 hotkeys,
-                hotkey_errors: [None, None, None],
+                hotkey_errors: [None, None, None, None],
                 blacklist_draft: String::new(),
             }
         }
