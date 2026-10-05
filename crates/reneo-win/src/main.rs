@@ -15,6 +15,8 @@ mod app;
 #[cfg(windows)]
 mod detect;
 #[cfg(windows)]
+mod driver;
+#[cfg(windows)]
 mod elevation;
 #[cfg(windows)]
 mod flyout;
@@ -48,6 +50,11 @@ fn main() -> ExitCode {
 #[cfg(windows)]
 fn main() -> ExitCode {
     startup::harden_dll_loading();
+    // Checking and installing the native layout drivers, for the settings window (no tray, no hook)
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("--driver") {
+        return driver::cli(&args[1..]);
+    }
     // Development builds can show the on-screen keyboard alone, without the keyboard hook, to look at the design
     #[cfg(debug_assertions)]
     if let Some(position) = std::env::args().position(|arg| arg == "--osk-preview") {

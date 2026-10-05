@@ -48,7 +48,7 @@ fn process_token() -> Option<Token> {
     Some(Token(token))
 }
 
-fn is_process_elevated() -> bool {
+pub fn is_process_elevated() -> bool {
     let Some(token) = process_token() else { return false };
     let mut elevation = TOKEN_ELEVATION::default();
     let mut size = 0;
