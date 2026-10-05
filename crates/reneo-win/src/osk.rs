@@ -46,15 +46,19 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
 use windows::Win32::UI::Controls::MARGINS;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
+use windows::Win32::UI::Input::KeyboardAndMouse::{TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, GetClientRect, GetWindowRect, KillTimer, RegisterClassW, SetTimer, SetWindowPos,
     ShowWindow, SystemParametersInfoW, SPI_GETCLIENTAREAANIMATION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WM_TIMER,
     HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTCAPTION, HTCLIENT, HTLEFT, HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT,
     HWND_TOPMOST, MA_NOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE, SW_SHOWNOACTIVATE,
     WMSZ_BOTTOM, WMSZ_TOP, WMSZ_TOPLEFT, WMSZ_TOPRIGHT, WM_CLOSE, WM_DPICHANGED,
-    WM_GETOBJECT, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_NCCALCSIZE, WM_NCHITTEST, WM_PAINT, WM_SETTINGCHANGE, WM_SIZE, WM_SIZING,
+    WM_GETOBJECT, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_NCCALCSIZE, WM_NCHITTEST, WM_PAINT, WM_SETTINGCHANGE, WM_SIZE, WM_SIZING,
     WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WS_THICKFRAME,
 };
+
+/// Not exported by the windows crate
+const WM_MOUSELEAVE: u32 = 0x02A3;
 
 // ─── Interface ─────────────────────────────────────────────────────────────────
 
@@ -210,6 +214,8 @@ struct Osk {
     formats: Option<(f32, [IDWriteTextFormat; 4])>,
     /// Close button in client pixels, for hit testing
     close_button: D2D_RECT_F,
+    /// The mouse is over the close button (it turns red like a title bar's)
+    close_hover: bool,
     /// Layer change in progress: the state faded from, and when the fade started
     fade: Option<(OskState, Instant)>,
     /// The keys of the last drawn frame, for screen readers
@@ -321,6 +327,7 @@ impl Osk {
             target: None,
             formats: None,
             close_button: D2D_RECT_F::default(),
+            close_hover: false,
             fade: None,
             accessible: Vec::new(),
             uia_root: None,
@@ -502,7 +509,7 @@ impl Osk {
             target.BeginDraw();
             target.Clear(Some(&color(Rgba { r: 0.0, g: 0.0, b: 0.0, a: 0.0 })));
             let rt: &ID2D1RenderTarget = &target;
-            self.close_button = draw_status(rt, &self.dwrite, &formats[2], &scene, status, layout_name.as_deref(), &self.state, self.setup.language, self.dark)?;
+            self.close_button = draw_status(rt, &self.dwrite, &formats[2], &scene, status, layout_name.as_deref(), &self.state, self.setup.language, self.dark, self.close_hover)?;
             for header in &scene.headers {
                 draw_header(rt, &formats[3], &frame, header, self.setup.language)?;
             }
@@ -733,6 +740,7 @@ unsafe fn draw_status(
     state: &OskState,
     language: Language,
     dark: bool,
+    close_hover: bool,
 ) -> windows::core::Result<D2D_RECT_F> {
     let height = rect.bottom - rect.top;
     let neutral = if dark { Rgba::rgb(0xff, 0xff, 0xff).with_alpha(0.10) } else { Rgba::rgb(0, 0, 0).with_alpha(0.06) };
@@ -756,7 +764,11 @@ unsafe fn draw_status(
             x += width + height * 0.3;
         }
         let close = D2D_RECT_F { left: rect.right - height * 1.3, top: rect.top, right: rect.right, bottom: rect.bottom };
-        label(rt, format, "✕", close, scene.text)?;
+        // Hovered: Windows' red title bar close button
+        if close_hover {
+            rounded(rt, close, height * 0.25, Rgba::rgb(0xc4, 0x2b, 0x1c), None)?;
+        }
+        label(rt, format, "✕", close, if close_hover { Rgba::rgb(0xff, 0xff, 0xff) } else { scene.text })?;
         Ok(close)
     }
 }
@@ -814,7 +826,34 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
             let (x, y) = (f32::from(lparam.0 as u16 as i16), f32::from((lparam.0 >> 16) as u16 as i16));
             with_osk(|osk| {
                 if contains(osk.close_button, x, y) {
+                    osk.close_hover = false;
                     osk.set_visible(false);
+                }
+            });
+            return LRESULT(0);
+        }
+        // Only the close button is client area, so mouse moves arrive only over it
+        WM_MOUSEMOVE => {
+            let (x, y) = (f32::from(lparam.0 as u16 as i16), f32::from((lparam.0 >> 16) as u16 as i16));
+            with_osk(|osk| {
+                let hover = contains(osk.close_button, x, y);
+                if hover != osk.close_hover {
+                    osk.close_hover = hover;
+                    if hover {
+                        let mut track = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
+                        // SAFETY: valid structure for our own window
+                        let _ = unsafe { TrackMouseEvent(&mut track) };
+                    }
+                    osk.redraw();
+                }
+            });
+            return LRESULT(0);
+        }
+        WM_MOUSELEAVE => {
+            with_osk(|osk| {
+                if osk.close_hover {
+                    osk.close_hover = false;
+                    osk.redraw();
                 }
             });
             return LRESULT(0);
