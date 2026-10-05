@@ -2,6 +2,7 @@
 
 pub mod compose;
 pub mod config;
+pub mod driver;
 pub mod engine;
 pub mod keys;
 pub mod keysym;
