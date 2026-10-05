@@ -202,6 +202,7 @@ pub mod vk {
     pub const KEY_Q: u16 = 0x51;
     pub const DIVIDE: u16 = 0x6F;
     pub const F1: u16 = 0x70;
+    pub const F2: u16 = 0x71;
     pub const F10: u16 = 0x79;
     pub const NUMLOCK: u16 = 0x90;
     pub const LSHIFT: u16 = 0xA0;

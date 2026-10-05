@@ -51,11 +51,13 @@ pub enum UiNotice {
     State = 2,
     /// Mod3+F1 was pressed
     ToggleOsk = 3,
+    /// Mod3+F2 was pressed
+    ToggleOskEvade = 4,
 }
 
 impl UiNotice {
     pub fn from_wparam(wparam: WPARAM) -> Option<UiNotice> {
-        [UiNotice::Osk, UiNotice::State, UiNotice::ToggleOsk].into_iter().find(|n| *n as usize == wparam.0)
+        [UiNotice::Osk, UiNotice::State, UiNotice::ToggleOsk, UiNotice::ToggleOskEvade].into_iter().find(|n| *n as usize == wparam.0)
     }
 }
 
@@ -598,6 +600,7 @@ impl HookState {
                 Notice::OskChanged => self.notify(UiNotice::Osk),
                 Notice::StateChanged => self.notify(UiNotice::State),
                 Notice::ToggleOsk => self.notify(UiNotice::ToggleOsk),
+                Notice::ToggleOskEvade => self.notify(UiNotice::ToggleOskEvade),
                 Notice::ToggleOneHandedMode => {
                     self.engine.set_one_handed(!self.engine.one_handed());
                     self.notify(UiNotice::State);

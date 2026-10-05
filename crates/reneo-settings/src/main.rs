@@ -152,9 +152,10 @@ mod window {
     }
 
     /// The three configurable hotkeys: config.json key and label
-    const HOTKEYS: [(&str, Text); 3] = [
+    const HOTKEYS: [(&str, Text); 4] = [
         ("/hotkeys/toggleActivation", Text::SettingsHotkeyActivation),
         ("/hotkeys/toggleOSK", Text::SettingsHotkeyOsk),
+        ("/hotkeys/toggleOskEvade", Text::SettingsHotkeyOskEvade),
         ("/hotkeys/toggleOneHandedMode", Text::SettingsHotkeyOneHanded),
     ];
 
@@ -181,7 +182,7 @@ mod window {
         /// Result of the last successful change, for the status line
         applied: Option<bool>,
         /// What the user typed in the hotkey fields, possibly not valid yet
-        hotkeys: [String; 3],
+        hotkeys: [String; 4],
         hotkey_errors: [Option<String>; 3],
         blacklist_draft: String,
     }

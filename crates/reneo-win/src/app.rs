@@ -52,6 +52,7 @@ const ID_LAYOUT: u32 = 0x1200;
 const HOTKEY_ACTIVATION: i32 = 1;
 const HOTKEY_OSK: i32 = 2;
 const HOTKEY_ONE_HANDED_MODE: i32 = 3;
+const HOTKEY_OSK_EVADE: i32 = 4;
 
 /// Mod3+F10 always toggles one-handed mode and Mod3+F1 the OSK, also without a configured hotkey
 const BUILTIN_ONE_HANDED_HOTKEY: &str = "M3+F10";
@@ -198,6 +199,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
                 Some(UiNotice::ToggleOsk) => {
                     with_app(|app| app.handle_command(ID_OSK));
                 }
+                Some(UiNotice::ToggleOskEvade) => osk::toggle_evade(),
                 Some(UiNotice::Osk) => {
                     with_app(|app| osk::update(app.osk_state()));
                 }
@@ -206,6 +208,10 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
             return LRESULT(0);
         }
         WM_HOTKEY => {
+            if wparam.0 as i32 == HOTKEY_OSK_EVADE {
+                osk::toggle_evade();
+                return LRESULT(0);
+            }
             let command = match wparam.0 as i32 {
                 HOTKEY_ACTIVATION => ID_ACTIVATE,
                 HOTKEY_OSK => ID_OSK,
@@ -358,6 +364,7 @@ impl App {
             (HOTKEY_ACTIVATION, self.config.hotkeys.toggle_activation),
             (HOTKEY_OSK, self.config.hotkeys.toggle_osk),
             (HOTKEY_ONE_HANDED_MODE, self.config.hotkeys.toggle_one_handed_mode),
+            (HOTKEY_OSK_EVADE, self.config.hotkeys.toggle_osk_evade),
         ];
         for (id, hotkey) in hotkeys {
             // SAFETY: plain FFI calls with our own window
@@ -511,6 +518,7 @@ impl App {
             let _ = UnregisterHotKey(Some(self.hwnd), HOTKEY_ACTIVATION);
             let _ = UnregisterHotKey(Some(self.hwnd), HOTKEY_OSK);
             let _ = UnregisterHotKey(Some(self.hwnd), HOTKEY_ONE_HANDED_MODE);
+            let _ = UnregisterHotKey(Some(self.hwnd), HOTKEY_OSK_EVADE);
         }
         self.tray.hide();
         self.quitting = true;

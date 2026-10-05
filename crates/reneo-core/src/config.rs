@@ -88,6 +88,7 @@ impl Hotkey {
 pub struct Hotkeys {
     pub toggle_activation: Option<Hotkey>,
     pub toggle_osk: Option<Hotkey>,
+    pub toggle_osk_evade: Option<Hotkey>,
     pub toggle_one_handed_mode: Option<Hotkey>,
 }
 
@@ -169,6 +170,7 @@ impl Config {
             hotkeys: Hotkeys {
                 toggle_activation: hotkey("hotkeys/toggleActivation")?,
                 toggle_osk: hotkey("hotkeys/toggleOSK")?,
+                toggle_osk_evade: hotkey("hotkeys/toggleOskEvade")?,
                 toggle_one_handed_mode: hotkey("hotkeys/toggleOneHandedMode")?,
             },
             blacklist,

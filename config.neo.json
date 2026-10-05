@@ -19,6 +19,7 @@
     "hotkeys": {
         "toggleActivation": "Shift+Pause",
         "toggleOSK": null,
+        "toggleOskEvade": null,
         "toggleOneHandedMode": null
     },
     "blacklist": [],

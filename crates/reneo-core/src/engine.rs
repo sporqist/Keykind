@@ -67,6 +67,8 @@ pub enum Notice {
     StateChanged,
     ToggleOsk,
     ToggleOneHandedMode,
+    /// Mod3+F2: the on-screen keyboard moves away from the mouse
+    ToggleOskEvade,
 }
 
 /// Inputs to send, grouped in batches. Each batch must be sent with one SendInput call, so that no other input can
@@ -434,6 +436,10 @@ impl Engine {
             }
             if vk_code == vk::F10 {
                 out.notice(Notice::ToggleOneHandedMode);
+                return true;
+            }
+            if vk_code == vk::F2 {
+                out.notice(Notice::ToggleOskEvade);
                 return true;
             }
         }

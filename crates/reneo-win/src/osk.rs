@@ -50,11 +50,11 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
 use windows::Win32::UI::Controls::MARGINS;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
-use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, ReleaseCapture, SetCapture, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT, VK_LBUTTON};
 use windows::Win32::UI::Input::Pointer::GetPointerType;
 use windows::Win32::UI::WindowsAndMessaging::{POINTER_INPUT_TYPE, PT_MOUSE};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, GetClientRect, GetWindowRect, KillTimer, RegisterClassW, SetTimer, SetWindowPos,
+    CreateWindowExW, DefWindowProcW, GetClientRect, GetCursorPos, GetWindowRect, KillTimer, RegisterClassW, SetTimer, SetWindowPos,
     ShowWindow, SystemParametersInfoW, SPI_GETCLIENTAREAANIMATION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WM_TIMER,
     HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTCAPTION, HTCLIENT, HTLEFT, HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT,
     HWND_TOPMOST, MA_NOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE, SW_SHOWNOACTIVATE,
@@ -73,6 +73,8 @@ const BUTTON_LARGER: usize = 1;
 const BUTTON_CLOSE: usize = 2;
 /// Toggles typing by clicking and touching the keys
 const BUTTON_INTERACTIVE: usize = 3;
+/// Toggles moving away from the mouse
+const BUTTON_EVADE: usize = 4;
 /// Pointer id used for the mouse (touch and pen pointers have their own ids)
 const MOUSE_POINTER: u32 = u32::MAX;
 /// Each click on + or − scales the keyboard by this factor
@@ -179,6 +181,11 @@ pub fn update(state: OskState) {
     });
 }
 
+/// Mod3+F2 or the evade hotkey: the keyboard moves away from the mouse (or stops doing so)
+pub fn toggle_evade() {
+    with_osk(|osk| osk.set_evade(!osk.evade));
+}
+
 /// For the debug preview: switches interactive mode on
 #[cfg(debug_assertions)]
 pub fn debug_set_interactive(interactive: bool) {
@@ -276,8 +283,12 @@ struct Osk {
     target: Option<ID2D1HwndRenderTarget>,
     /// Text formats for the current unit size: labels, small labels, status bar and headers
     formats: Option<(f32, [IDWriteTextFormat; 4])>,
-    /// Smaller, larger, close and interactive buttons in client pixels, for hit testing
-    buttons: [D2D_RECT_F; 4],
+    /// Smaller, larger, close, interactive and evade buttons in client pixels, for hit testing
+    buttons: [D2D_RECT_F; 5],
+    /// Moves away when the mouse comes close (not while interactive, and not over the status bar)
+    evade: bool,
+    /// Evade move in progress: from and to top edge, and when it started
+    evade_move: Option<(i32, i32, Instant)>,
     /// Typing by clicking and touching the keys is on
     interactive: bool,
     /// Drawn keys of the last frame, for hit testing in interactive mode (same order as the accessible keys)
@@ -307,12 +318,13 @@ fn accessible_state() -> Option<AccessibleState> {
 /// The status bar buttons follow the keys in the accessible list
 fn invoke_from_screen_reader(index: usize) {
     with_osk(|osk| {
-        let first_button = osk.accessible.len().saturating_sub(4);
+        let first_button = osk.accessible.len().saturating_sub(5);
         match index.checked_sub(first_button) {
             Some(BUTTON_SMALLER) => osk.scale(1.0 / SCALE_STEP, BUTTON_SMALLER),
             Some(BUTTON_LARGER) => osk.scale(SCALE_STEP, BUTTON_LARGER),
             Some(BUTTON_CLOSE) => osk.set_visible(false),
             Some(BUTTON_INTERACTIVE) => osk.set_interactive(!osk.interactive),
+            Some(BUTTON_EVADE) => osk.set_evade(!osk.evade),
             Some(_) => {}
             // A key, in interactive mode: a tap
             None => {
@@ -369,6 +381,12 @@ fn spoken_finger(key: &KeyView, language: Language) -> String {
 /// Duration of the cross-fade when the layer changes
 const FADE: Duration = Duration::from_millis(80);
 const FADE_TIMER: usize = 1;
+/// Watches the mouse while the keyboard evades it, and drives the move animation
+const EVADE_TIMER: usize = 2;
+const EVADE_INTERVAL_MS: u32 = 40;
+/// How close the mouse may come before the keyboard moves, in pixels at 96 DPI
+const EVADE_MARGIN_96DPI: f32 = 16.0;
+const EVADE_MOVE: Duration = Duration::from_millis(160);
 
 /// Is "Animation effects" on in Windows' accessibility settings?
 fn animations_enabled() -> bool {
@@ -422,7 +440,9 @@ impl Osk {
             dwrite,
             target: None,
             formats: None,
-            buttons: [D2D_RECT_F::default(); 4],
+            buttons: [D2D_RECT_F::default(); 5],
+            evade: false,
+            evade_move: None,
             hover: None,
             interactive: false,
             key_hits: Vec::new(),
@@ -446,6 +466,7 @@ impl Osk {
         if !visible {
             self.release_all();
         }
+        self.update_evade_timer();
         VISIBILITY_LISTENER.with(|cell| {
             if let Some(listener) = cell.borrow().as_ref() {
                 listener(visible);
@@ -505,6 +526,7 @@ impl Osk {
         let number = |key: &str| json.get(key).and_then(serde_json::Value::as_i64).and_then(|v| i32::try_from(v).ok());
         let (Some(left), Some(top), Some(width)) = (number("left"), number("top"), number("width")) else { return false };
         self.interactive = json.get("interactive").and_then(serde_json::Value::as_bool).unwrap_or(false);
+        self.evade = json.get("evade").and_then(serde_json::Value::as_bool).unwrap_or(false);
         let height = self.height_for_width(width);
         let rect = RECT { left, top, right: left + width, bottom: top + height };
         // SAFETY: plain FFI calls with valid pointers and our own window
@@ -525,7 +547,13 @@ impl Osk {
         if unsafe { GetWindowRect(self.hwnd, &mut rect) }.is_err() {
             return;
         }
-        let json = serde_json::json!({ "left": rect.left, "top": rect.top, "width": rect.right - rect.left, "interactive": self.interactive });
+        let json = serde_json::json!({
+            "left": rect.left,
+            "top": rect.top,
+            "width": rect.right - rect.left,
+            "interactive": self.interactive,
+            "evade": self.evade,
+        });
         if let Err(e) = std::fs::write(path, format!("{json:#}\n")) {
             debug_log!("Could not save the on-screen keyboard's position: {e}");
         }
@@ -706,7 +734,7 @@ impl Osk {
             target.BeginDraw();
             target.Clear(Some(&color(Rgba { r: 0.0, g: 0.0, b: 0.0, a: 0.0 })));
             let rt: &ID2D1RenderTarget = &target;
-            self.buttons = draw_status(rt, &self.dwrite, &formats[2], &scene, status, layout_name.as_deref(), &self.state, self.setup.language, self.dark, self.hover, self.interactive)?;
+            self.buttons = draw_status(rt, &self.dwrite, &formats[2], &scene, status, layout_name.as_deref(), &self.state, self.setup.language, self.dark, self.hover, self.interactive, self.evade)?;
             for header in &scene.headers {
                 draw_header(rt, &formats[3], &frame, header, self.setup.language)?;
             }
@@ -717,7 +745,7 @@ impl Osk {
             draw_split(rt, &frame, &scene)?;
             target.EndDraw(None, None)
         };
-        let buttons = [Text::OskSmaller, Text::OskLarger, Text::OskClose, Text::OskInteractive];
+        let buttons = [Text::OskSmaller, Text::OskLarger, Text::OskClose, Text::OskInteractive, Text::OskEvade];
         for (i, (rect, name)) in self.buttons.iter().zip(buttons).enumerate() {
             self.accessible.push(AccessibleKey {
                 id: format!("button-{i}"),
@@ -809,6 +837,89 @@ impl Osk {
         }
         self.save_placement();
         self.redraw();
+    }
+
+    fn set_evade(&mut self, evade: bool) {
+        self.evade = evade;
+        self.update_evade_timer();
+        self.save_placement();
+        self.redraw();
+    }
+
+    fn update_evade_timer(&mut self) {
+        // SAFETY: our own window and timer
+        unsafe {
+            if self.evade && self.visible {
+                SetTimer(Some(self.hwnd), EVADE_TIMER, EVADE_INTERVAL_MS, None);
+            } else {
+                let _ = KillTimer(Some(self.hwnd), EVADE_TIMER);
+                self.evade_move = None;
+            }
+        }
+    }
+
+    /// Called by the timer: continues a move, or starts one when the mouse comes close. Over the status bar the
+    /// keyboard stays, so its buttons and the drag area remain reachable; same while a mouse button is held.
+    fn evade_tick(&mut self) {
+        let mut rect = RECT::default();
+        let mut cursor = POINT::default();
+        // SAFETY: plain FFI calls with valid pointers and our own window
+        unsafe {
+            let _ = GetWindowRect(self.hwnd, &mut rect);
+            let _ = GetCursorPos(&mut cursor);
+        }
+        if let Some((from, to, start)) = self.evade_move {
+            let t = (start.elapsed().as_secs_f32() / EVADE_MOVE.as_secs_f32()).min(1.0);
+            // Ease out: fast start, gentle stop
+            let eased = 1.0 - (1.0 - t).powi(3);
+            let top = from + ((to - from) as f32 * eased).round() as i32;
+            // SAFETY: our own window
+            let _ = unsafe { SetWindowPos(self.hwnd, None, rect.left, top, 0, 0, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSIZE) };
+            if t >= 1.0 {
+                self.evade_move = None;
+                self.save_placement();
+            }
+            return;
+        }
+        // SAFETY: plain FFI call
+        let button_held = unsafe { GetKeyState(i32::from(VK_LBUTTON.0)) } < 0;
+        if self.interactive || button_held {
+            return;
+        }
+        let margin = (EVADE_MARGIN_96DPI * self.dpi() / 96.0) as i32;
+        let near = cursor.x >= rect.left - margin && cursor.x < rect.right + margin && cursor.y >= rect.top - margin && cursor.y < rect.bottom + margin;
+        let status = self.status_bar_bottom();
+        let over_status_bar = cursor.x >= rect.left && cursor.x < rect.right && cursor.y >= rect.top && cursor.y < rect.top + status;
+        if !near || over_status_bar {
+            return;
+        }
+        // To the other half of the screen, keeping the horizontal position
+        let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        // SAFETY: valid pointer
+        let _ = unsafe { GetMonitorInfoW(MonitorFromWindow(self.hwnd, MONITOR_DEFAULTTONEAREST), &mut info) };
+        let work = info.rcWork;
+        let height = rect.bottom - rect.top;
+        let offset = (8.0 * self.dpi() / 96.0) as i32;
+        let in_lower_half = (rect.top + rect.bottom) / 2 > (work.top + work.bottom) / 2;
+        let to = if in_lower_half { work.top + offset } else { work.bottom - height - offset };
+        // Nowhere to go (the keyboard fills the screen) or the mouse would be under it again
+        if to == rect.top || (cursor.y >= to - margin && cursor.y < to + height + margin) {
+            return;
+        }
+        if animations_enabled() {
+            self.evade_move = Some((rect.top, to, Instant::now()));
+            // SAFETY: our own window and timer; smooth while moving
+            unsafe { SetTimer(Some(self.hwnd), EVADE_TIMER, 15, None) };
+        } else {
+            // SAFETY: our own window
+            let _ = unsafe { SetWindowPos(self.hwnd, None, rect.left, to, 0, 0, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSIZE) };
+            self.save_placement();
+        }
+    }
+
+    /// Height of the status bar from the window's top edge, in pixels
+    fn status_bar_bottom(&self) -> i32 {
+        self.buttons.iter().map(|b| b.bottom).fold(0.0, f32::max).round() as i32 + (6.0 * self.dpi() / 96.0) as i32
     }
 
     /// A pointer went down on a key
@@ -1011,7 +1122,8 @@ unsafe fn draw_status(
     dark: bool,
     hover: Option<usize>,
     interactive: bool,
-) -> windows::core::Result<[D2D_RECT_F; 4]> {
+    evade: bool,
+) -> windows::core::Result<[D2D_RECT_F; 5]> {
     let height = rect.bottom - rect.top;
     let neutral = if dark { Rgba::oklch(1.0, 0.0, 0.0).with_alpha(0.10) } else { Rgba::oklch(0.0, 0.0, 0.0).with_alpha(0.06) };
     let mut chips: Vec<(String, Rgba, Rgba)> = Vec::new();
@@ -1052,6 +1164,13 @@ unsafe fn draw_status(
         let (toggle_fill, toggle_fg) = if interactive { (scene.accent, scene.accent_text) } else { (neutral, scene.text) };
         rounded(rt, toggle, height / 2.0, if hover == Some(BUTTON_INTERACTIVE) && !interactive { neutral.with_alpha(neutral.a * 2.0) } else { toggle_fill }, None)?;
         label(rt, format, &toggle_text, toggle, toggle_fg)?;
+        // "Ausweichen": moves away from the mouse, accent while on
+        let evade_text = text(language, Text::OskEvade, &[]);
+        let evade_width = measure(dwrite, format, &evade_text)? + height * 0.9;
+        let evade_rect = D2D_RECT_F { left: toggle.left - height * 0.3 - evade_width, right: toggle.left - height * 0.3, ..rect };
+        let (evade_fill, evade_fg) = if evade { (scene.accent, scene.accent_text) } else { (neutral, scene.text) };
+        rounded(rt, evade_rect, height / 2.0, if hover == Some(BUTTON_EVADE) && !evade { neutral.with_alpha(neutral.a * 2.0) } else { evade_fill }, None)?;
+        label(rt, format, &evade_text, evade_rect, evade_fg)?;
         rounded(rt, pill, height / 2.0, neutral, None)?;
         let divider = rt.CreateSolidColorBrush(&color(scene.text.with_alpha(0.25)), None)?;
         rt.DrawLine(Vector2 { X: larger.left, Y: rect.top + height * 0.25 }, Vector2 { X: larger.left, Y: rect.bottom - height * 0.25 }, &divider, 1.0, None);
@@ -1071,7 +1190,7 @@ unsafe fn draw_status(
             };
             label(rt, format, glyph, rect, fg)?;
         }
-        Ok([smaller, larger, close, toggle])
+        Ok([smaller, larger, close, toggle, evade_rect])
     }
 }
 
@@ -1145,6 +1264,17 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
             with_osk(|osk| osk.redraw());
             return LRESULT(0);
         }
+        WM_TIMER if wparam.0 == EVADE_TIMER => {
+            with_osk(|osk| {
+                let moving = osk.evade_move.is_some();
+                osk.evade_tick();
+                // Back to the slow watch interval after a move
+                if moving && osk.evade_move.is_none() {
+                    osk.update_evade_timer();
+                }
+            });
+            return LRESULT(0);
+        }
         WM_LBUTTONDOWN => {
             let (x, y) = (f32::from(lparam.0 as u16 as i16), f32::from((lparam.0 >> 16) as u16 as i16));
             with_osk(|osk| {
@@ -1170,6 +1300,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
                     Some(BUTTON_LARGER) => osk.scale(SCALE_STEP, BUTTON_LARGER),
                     Some(BUTTON_CLOSE) => osk.set_visible(false),
                     Some(BUTTON_INTERACTIVE) => osk.set_interactive(!osk.interactive),
+                    Some(BUTTON_EVADE) => osk.set_evade(!osk.evade),
                     _ => {}
                 }
             });
