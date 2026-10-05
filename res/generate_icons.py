@@ -1,4 +1,5 @@
-"""Generates the tray icons in res/ (design option A: tile with monogram).
+"""Generates the icons in res/ (design option A: tile with monogram): reneo.ico (the program icon, also the tray
+icon's active state), the other tray states, and the setup's small wizard image.
 
 Every size is drawn on its own (8x supersampled) instead of scaling one image, so the small tray sizes stay crisp.
 Requires Pillow and the Segoe UI Bold font that ships with Windows. Run from the repository root:
@@ -65,12 +66,16 @@ def draw_icon(size, state):
 
 
 def main():
-    for state, name in [("active", "tray_active"), ("paused", "tray_paused"),
+    for state, name in [("active", "reneo"), ("paused", "tray_paused"),
                         ("bypassed", "tray_bypassed"), ("lock", "tray_lock")]:
         images = [draw_icon(size, state) for size in SIZES]
         largest = images[-1]
         largest.save(OUT / f"{name}.ico", format="ICO", sizes=[(s, s) for s in SIZES], append_images=images[:-1])
         print(f"{name}.ico: {SIZES}")
+        if state == "active":
+            # The setup shows the tile at the top right of every page, at 100 % and 200 %
+            for px in (64, 128):
+                draw_icon(px, state).save(OUT / f"setup_small_{px}.png")
 
 
 if __name__ == "__main__":

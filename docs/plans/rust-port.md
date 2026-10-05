@@ -77,6 +77,7 @@ runtime, and a crash there can't affect typing. It uses the Windows App Runtime 
 | ui/02 | Settings window `crates/reneo-settings`: WinUI 3 via windows-reactor, separate process, changes applied right away | landed |
 | ui/03 | Tray flyout (left click), dark tray menus | landed |
 | ui/04+ | Auto-update, learning mode and layout info, macOS (AppKit + Core Graphics) | not started |
+| ui/icon | A proper new program icon (today the tray tile, design A, stands in: res/reneo.ico) | not started |
 
 Designs: [ReNeo UI designs](https://claude.ai/artifact/Nj2wCtn5fpKUXZLveUTv4g) (approved: icon A, menu flyout C,
 OSK Fluent light/dark with finger zones and numpad toggle, settings window).

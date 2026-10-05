@@ -1,5 +1,5 @@
-IDI_APPLICATION ICON "tray_active.ico"
-trayactive   ICON "tray_active.ico"
+IDI_APPLICATION ICON "reneo.ico"
+trayactive   ICON "reneo.ico"
 traypaused   ICON "tray_paused.ico"
 traybypassed ICON "tray_bypassed.ico"
 traylock     ICON "tray_lock.ico"
