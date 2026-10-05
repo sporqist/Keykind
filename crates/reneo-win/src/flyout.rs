@@ -266,29 +266,29 @@ struct Palette {
 fn palette(dark: bool) -> Palette {
     if dark {
         Palette {
-            background: Rgba::rgb(0x1c, 0x1c, 0x1c),
-            text: Rgba::rgb(0xf5, 0xf5, 0xf5),
-            dim: Rgba::rgb(0xc8, 0xc8, 0xc8),
-            fill: Rgba::rgb(0xff, 0xff, 0xff).with_alpha(0.06),
-            hover: Rgba::rgb(0xff, 0xff, 0xff).with_alpha(0.11),
-            border: Rgba::rgb(0xff, 0xff, 0xff).with_alpha(0.14),
-            accent: Rgba::rgb(0x3c, 0xc3, 0xd6),
-            accent_text: Rgba::rgb(0x0b, 0x1f, 0x22),
-            caution: Rgba::rgb(0x5c, 0x4a, 0x00),
-            critical: Rgba::rgb(0xff, 0x99, 0xa4),
+            background: Rgba::oklch(0.2264, 0.0, 0.0),
+            text: Rgba::oklch(0.9702, 0.0, 0.0),
+            dim: Rgba::oklch(0.8328, 0.0, 0.0),
+            fill: Rgba::oklch(1.0, 0.0, 0.0).with_alpha(0.06),
+            hover: Rgba::oklch(1.0, 0.0, 0.0).with_alpha(0.11),
+            border: Rgba::oklch(1.0, 0.0, 0.0).with_alpha(0.14),
+            accent: Rgba::oklch(0.754, 0.1152, 208.77),
+            accent_text: Rgba::oklch(0.2241, 0.0265, 208.21),
+            caution: Rgba::oklch(0.4157, 0.0851, 92.83),
+            critical: Rgba::oklch(0.7911, 0.1225, 13.3),
         }
     } else {
         Palette {
-            background: Rgba::rgb(0xee, 0xee, 0xee),
-            text: Rgba::rgb(0x1a, 0x1a, 0x1a),
-            dim: Rgba::rgb(0x5c, 0x5c, 0x5c),
-            fill: Rgba::rgb(0, 0, 0).with_alpha(0.04),
-            hover: Rgba::rgb(0, 0, 0).with_alpha(0.08),
-            border: Rgba::rgb(0, 0, 0).with_alpha(0.14),
-            accent: Rgba::rgb(0x05, 0x7a, 0x8c),
-            accent_text: Rgba::rgb(0xff, 0xff, 0xff),
-            caution: Rgba::rgb(0xff, 0xe5, 0x8a),
-            critical: Rgba::rgb(0xc4, 0x2b, 0x1c),
+            background: Rgba::oklch(0.9491, 0.0, 0.0),
+            text: Rgba::oklch(0.2178, 0.0, 0.0),
+            dim: Rgba::oklch(0.4748, 0.0, 0.0),
+            fill: Rgba::oklch(0.0, 0.0, 0.0).with_alpha(0.04),
+            hover: Rgba::oklch(0.0, 0.0, 0.0).with_alpha(0.08),
+            border: Rgba::oklch(0.0, 0.0, 0.0).with_alpha(0.14),
+            accent: Rgba::oklch(0.5326, 0.0921, 212.73),
+            accent_text: Rgba::oklch(1.0, 0.0, 0.0),
+            caution: Rgba::oklch(0.924, 0.1147, 93.95),
+            critical: Rgba::oklch(0.5361, 0.1912, 30.07),
         }
     }
 }
@@ -665,7 +665,7 @@ impl Flyout {
                 let chips = [
                     (text(self.data.language, Text::OskLayer, &[&self.data.layer.max(1)]), colors.accent, colors.accent_text),
                     if self.data.mod4_lock {
-                        (self.t(Text::OskMod4Lock), Rgba::rgb(0x9a, 0x47, 0x08), Rgba::rgb(0xff, 0xff, 0xff))
+                        (self.t(Text::OskMod4Lock), Rgba::oklch(0.4966, 0.1286, 49.39), Rgba::oklch(1.0, 0.0, 0.0))
                     } else {
                         (self.t(Text::FlyoutMod4LockOff), colors.fill, colors.dim)
                     },

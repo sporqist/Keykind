@@ -1,7 +1,8 @@
 //! What the on-screen keyboard shows: key shapes, colours and labels for a layout, layer and appearance.
 //!
 //! Pure data, drawn by a platform renderer (Direct2D on Windows). Geometry and labels follow the D version's
-//! `drawOsk` (source/osk.d); the look is the approved Fluent design with generated OKLCH finger zones. Positions are
+//! `drawOsk` (source/osk.d); the look is the approved Fluent design with generated OKLCH finger zones. All colours are defined in OKLCH
+//! and blended in OKLab. Positions are
 //! in key units: a normal key is 1×1, the keyboard is 15 (or 20 with numpad) units wide.
 
 use std::collections::HashMap;
@@ -91,6 +92,8 @@ pub struct Rgba {
 }
 
 impl Rgba {
+    /// From sRGB bytes. ReNeo defines its colours with [`Rgba::oklch`]; this is for known sRGB values (tests, contrast
+    /// references).
     pub const fn rgb(r: u8, g: u8, b: u8) -> Rgba {
         Rgba { r: r as f32 / 255.0, g: g as f32 / 255.0, b: b as f32 / 255.0, a: 1.0 }
     }
@@ -119,9 +122,32 @@ impl Rgba {
 
     /// The colour as it appears over the keyboard's ground (Mica's fallback grey in light or dark)
     pub fn opaque(self, dark: bool) -> Rgba {
-        let ground = if dark { Rgba::rgb(0x20, 0x20, 0x20) } else { Rgba::rgb(0xf3, 0xf3, 0xf3) };
+        let ground = if dark { Rgba::oklch(0.2435, 0.0, 0.0) } else { Rgba::oklch(0.9642, 0.0, 0.0) };
         let over = |c: f32, g: f32| c * self.a + g * (1.0 - self.a);
         Rgba { r: over(self.r, ground.r), g: over(self.g, ground.g), b: over(self.b, ground.b), a: 1.0 }
+    }
+
+    /// To OKLab: lightness and the two colour axes
+    pub fn oklab(self) -> (f32, f32, f32) {
+        let linear = |c: f32| if c <= 0.040_45 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) };
+        let (r, g, b) = (linear(self.r), linear(self.g), linear(self.b));
+        let l = (0.412_221_46 * r + 0.536_332_55 * g + 0.051_445_995 * b).cbrt();
+        let m = (0.211_903_5 * r + 0.680_699_5 * g + 0.107_396_96 * b).cbrt();
+        let s = (0.088_302_46 * r + 0.281_718_85 * g + 0.629_978_7 * b).cbrt();
+        (
+            0.210_454_26 * l + 0.793_617_8 * m - 0.004_072_047 * s,
+            1.977_998_5 * l - 2.428_592_2 * m + 0.450_593_7 * s,
+            0.025_904_037 * l + 0.782_771_77 * m - 0.808_675_77 * s,
+        )
+    }
+
+    /// Blends towards `other` by `t` (0 to 1) in OKLab, so the steps look even and hues don't turn grey halfway
+    pub fn mix(self, other: Rgba, t: f32) -> Rgba {
+        let ((l1, a1, b1), (l2, a2, b2)) = (self.oklab(), other.oklab());
+        let lerp = |x: f32, y: f32| x + (y - x) * t;
+        let (l, a, b) = (lerp(l1, l2), lerp(a1, a2), lerp(b1, b2));
+        let mixed = Rgba::oklch(l, a.hypot(b), b.atan2(a).to_degrees());
+        Rgba { a: lerp(self.a, other.a), ..mixed }
     }
 
     /// WCAG relative luminance, for contrast checks
@@ -139,8 +165,9 @@ pub fn contrast(a: Rgba, b: Rgba) -> f32 {
 
 /// Fluent accent used for held modifiers (ReNeo teal). The light one is a little darker than the design's #06889c,
 /// which gives white labels only 4.2:1.
-const ACCENT_LIGHT: Rgba = Rgba::rgb(0x05, 0x7a, 0x8c);
-const ACCENT_DARK: Rgba = Rgba::rgb(0x3c, 0xc3, 0xd6);
+fn accent(dark: bool) -> Rgba {
+    if dark { Rgba::oklch(0.754, 0.1152, 208.77) } else { Rgba::oklch(0.5326, 0.0921, 212.73) }
+}
 
 // ─── Pressed keys ──────────────────────────────────────────────────────────────
 
@@ -291,8 +318,8 @@ pub struct Mirror<'a> {
 
 pub fn scene(input: &SceneInput, options: &OskOptions) -> Scene {
     let dark = input.appearance == Appearance::Dark;
-    let text = if dark { Rgba::rgb(0xf5, 0xf5, 0xf5) } else { Rgba::rgb(0x1a, 0x1a, 0x1a) };
-    let (accent, accent_text) = if dark { (ACCENT_DARK, Rgba::rgb(0x0b, 0x1f, 0x22)) } else { (ACCENT_LIGHT, Rgba::rgb(0xff, 0xff, 0xff)) };
+    let text = if dark { Rgba::oklch(0.9702, 0.0, 0.0) } else { Rgba::oklch(0.2178, 0.0, 0.0) };
+    let (accent, accent_text) = if dark { (accent(true), Rgba::oklch(0.2241, 0.0265, 208.21)) } else { (accent(false), Rgba::oklch(1.0, 0.0, 0.0)) };
     let held_kinds = held_kinds(input);
 
     let mut keys = Vec::with_capacity(80);
@@ -316,8 +343,8 @@ pub fn scene(input: &SceneInput, options: &OskOptions) -> Scene {
             w,
             h,
             shape,
-            fill: Rgba::rgb(0xff, 0xff, 0xff).with_alpha(0.92),
-            border: Rgba::rgb(0, 0, 0).with_alpha(0.08),
+            fill: Rgba::oklch(1.0, 0.0, 0.0).with_alpha(0.92),
+            border: Rgba::oklch(0.0, 0.0, 0.0).with_alpha(0.08),
             label,
             label_color: text,
             underline: false,
@@ -333,10 +360,10 @@ pub fn scene(input: &SceneInput, options: &OskOptions) -> Scene {
         } else if options.finger_zones && finger.is_some() && !is_modifier {
             let finger = finger.unwrap_or(Finger::Thumb);
             key.fill = zone(options, finger, dark, 0.0);
-            key.border = if dark { Rgba::rgb(0xff, 0xff, 0xff).with_alpha(0.08) } else { Rgba::rgb(0, 0, 0).with_alpha(0.10) };
-            key.label_color = if dark { Rgba::rgb(0xf7, 0xf7, 0xf7) } else { Rgba::rgb(0x14, 0x14, 0x14) };
+            key.border = if dark { Rgba::oklch(1.0, 0.0, 0.0).with_alpha(0.08) } else { Rgba::oklch(0.0, 0.0, 0.0).with_alpha(0.10) };
+            key.label_color = if dark { Rgba::oklch(0.9761, 0.0, 0.0) } else { Rgba::oklch(0.1913, 0.0, 0.0) };
             if home {
-                let mark = if dark { Rgba::rgb(0xff, 0xff, 0xff).with_alpha(0.7) } else { Rgba::rgb(0, 0, 0).with_alpha(0.55) };
+                let mark = if dark { Rgba::oklch(1.0, 0.0, 0.0).with_alpha(0.7) } else { Rgba::oklch(0.0, 0.0, 0.0).with_alpha(0.55) };
                 match options.home_mark {
                     HomeMark::Bar => key.mark = Some(Mark::Bar(mark)),
                     HomeMark::Nub => key.mark = Some(Mark::Nub(mark)),
@@ -347,18 +374,18 @@ pub fn scene(input: &SceneInput, options: &OskOptions) -> Scene {
         } else {
             let other = is_modifier || finger.is_none();
             key.fill = match (dark, other) {
-                (false, false) => Rgba::rgb(0xff, 0xff, 0xff).with_alpha(0.92),
-                (false, true) => Rgba::rgb(0xff, 0xff, 0xff).with_alpha(0.55),
-                (true, false) => Rgba::rgb(0xff, 0xff, 0xff).with_alpha(0.11),
-                (true, true) => Rgba::rgb(0xff, 0xff, 0xff).with_alpha(0.05),
+                (false, false) => Rgba::oklch(1.0, 0.0, 0.0).with_alpha(0.92),
+                (false, true) => Rgba::oklch(1.0, 0.0, 0.0).with_alpha(0.55),
+                (true, false) => Rgba::oklch(1.0, 0.0, 0.0).with_alpha(0.11),
+                (true, true) => Rgba::oklch(1.0, 0.0, 0.0).with_alpha(0.05),
             };
             if dark {
-                key.border = Rgba::rgb(0xff, 0xff, 0xff).with_alpha(0.08);
+                key.border = Rgba::oklch(1.0, 0.0, 0.0).with_alpha(0.08);
             }
         }
         if pressed && !held {
             // Tinted towards the accent, with an accent border, so it reads as "down" on every finger zone colour
-            key.fill = mix(key.fill.opaque(dark), accent, if dark { 0.45 } else { 0.35 });
+            key.fill = key.fill.opaque(dark).mix(accent, if dark { 0.45 } else { 0.35 });
             key.border = accent;
             key.label_color = if contrast(key.fill, text) >= 4.5 { text } else { accent_text };
         }
@@ -436,10 +463,7 @@ fn split(options: &OskOptions) -> Vec<(f32, f32)> {
     points
 }
 
-fn mix(a: Rgba, b: Rgba, t: f32) -> Rgba {
-    let lerp = |x: f32, y: f32| x + (y - x) * t;
-    Rgba { r: lerp(a.r, b.r), g: lerp(a.g, b.g), b: lerp(a.b, b.b), a: 1.0 }
-}
+
 
 /// Modifier kinds held on the layer: those the layer requires
 fn held_kinds(input: &SceneInput) -> Vec<ModKind> {

@@ -678,12 +678,6 @@ fn contains(rect: D2D_RECT_F, x: f32, y: f32) -> bool {
 
 // ─── Drawing ───────────────────────────────────────────────────────────────────
 
-/// Linear blend of two colours, `t` from 0 (`a`) to 1 (`b`)
-fn mix(a: Rgba, b: Rgba, t: f32) -> Rgba {
-    let lerp = |x: f32, y: f32| x + (y - x) * t;
-    Rgba { r: lerp(a.r, b.r), g: lerp(a.g, b.g), b: lerp(a.b, b.b), a: lerp(a.a, b.a) }
-}
-
 /// Draws a key. During a layer change `from` is the same key before the change and the fade's progress: colours blend
 /// and the old label fades out while the new one fades in.
 unsafe fn draw_key(
@@ -697,7 +691,7 @@ unsafe fn draw_key(
     let blended;
     let key = match from {
         Some((old, t)) => {
-            blended = KeyView { fill: mix(old.fill, key.fill, t), border: mix(old.border, key.border, t), ..key.clone() };
+            blended = KeyView { fill: old.fill.mix(key.fill, t), border: old.border.mix(key.border, t), ..key.clone() };
             &blended
         }
         None => key,
@@ -817,14 +811,14 @@ unsafe fn draw_status(
     hover: Option<usize>,
 ) -> windows::core::Result<[D2D_RECT_F; 3]> {
     let height = rect.bottom - rect.top;
-    let neutral = if dark { Rgba::rgb(0xff, 0xff, 0xff).with_alpha(0.10) } else { Rgba::rgb(0, 0, 0).with_alpha(0.06) };
+    let neutral = if dark { Rgba::oklch(1.0, 0.0, 0.0).with_alpha(0.10) } else { Rgba::oklch(0.0, 0.0, 0.0).with_alpha(0.06) };
     let mut chips: Vec<(String, Rgba, Rgba)> = Vec::new();
     if let Some(name) = layout_name {
         chips.push((name.to_string(), neutral, scene.text));
     }
     chips.push((text(language, Text::OskLayer, &[&state.layer.max(1)]), scene.accent, scene.accent_text));
     if state.mod4_lock {
-        chips.push((text(language, Text::OskMod4Lock, &[]), Rgba::rgb(0x9a, 0x47, 0x08), Rgba::rgb(0xff, 0xff, 0xff)));
+        chips.push((text(language, Text::OskMod4Lock, &[]), Rgba::oklch(0.4966, 0.1286, 49.39), Rgba::oklch(1.0, 0.0, 0.0)));
     }
     if state.one_handed {
         // Accent while the mirror key is held, like a held modifier
@@ -850,8 +844,8 @@ unsafe fn draw_status(
             // Close turns red like a title bar's close button, the others get the usual hover fill
             let fg = match (hovered, i) {
                 (true, BUTTON_CLOSE) => {
-                    rounded(rt, rect, height * 0.25, Rgba::rgb(0xc4, 0x2b, 0x1c), None)?;
-                    Rgba::rgb(0xff, 0xff, 0xff)
+                    rounded(rt, rect, height * 0.25, Rgba::oklch(0.5361, 0.1912, 30.07), None)?;
+                    Rgba::oklch(1.0, 0.0, 0.0)
                 }
                 (true, _) => {
                     rounded(rt, rect, height * 0.25, neutral, None)?;

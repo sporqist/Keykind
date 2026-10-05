@@ -197,3 +197,18 @@ fn ortholinear_grid() {
     assert_eq!(with_numpad.width, 19.0);
     assert!(with_numpad.keys.iter().all(|k| k.x + k.w <= 19.0));
 }
+
+#[test]
+fn colours_blend_in_oklab() {
+    let (black, white) = (Rgba::oklch(0.0, 0.0, 0.0), Rgba::oklch(1.0, 0.0, 0.0));
+    // Halfway in OKLab is perceptual middle grey (about #636363), not the sRGB average (#808080, which looks light)
+    let grey = black.mix(white, 0.5);
+    assert!((grey.oklab().0 - 0.5).abs() < 0.001, "{grey:?}");
+    assert!((grey.r - 0.389).abs() < 0.01 && (grey.r - grey.g).abs() < 0.001, "{grey:?}");
+    // Hues stay saturated halfway between two colours of similar lightness
+    let teal = Rgba::oklch(0.72, 0.12, 200.0);
+    let red = Rgba::oklch(0.72, 0.12, 20.0);
+    let (_, a, b) = teal.mix(red, 0.25).oklab();
+    assert!(a.hypot(b) > 0.05);
+    assert_eq!(teal.mix(red, 0.0).oklab().0, teal.oklab().0);
+}
