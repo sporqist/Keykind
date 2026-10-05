@@ -9,3 +9,4 @@ pub mod keysym;
 pub mod layout;
 pub mod localization;
 pub mod osk;
+pub mod update;

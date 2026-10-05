@@ -1,0 +1,74 @@
+//! Update logic: when to look, versions, GitHub's release data and checksums
+
+use reneo_core::update::{checksum_for, newer, parse_release, CheckInterval, UpdateAction, Version};
+
+#[test]
+fn intervals() {
+    let day = 24 * 60 * 60;
+    assert!(!CheckInterval::Never.due(None, 1_000_000));
+    assert!(CheckInterval::Weekly.due(None, 1_000_000));
+    assert!(!CheckInterval::Weekly.due(Some(1_000_000), 1_000_000 + 6 * day));
+    assert!(CheckInterval::Weekly.due(Some(1_000_000), 1_000_000 + 7 * day));
+    assert!(CheckInterval::Daily.due(Some(1_000_000), 1_000_000 + day));
+    // A clock that went backwards
+    assert!(CheckInterval::Monthly.due(Some(1_000_000), 10));
+    for interval in [CheckInterval::Never, CheckInterval::Daily, CheckInterval::Weekly, CheckInterval::Monthly] {
+        assert_eq!(CheckInterval::parse(interval.name()), Some(interval));
+    }
+    for action in [UpdateAction::Notify, UpdateAction::DownloadAndAsk, UpdateAction::InstallAtNextStart, UpdateAction::InstallNow] {
+        assert_eq!(UpdateAction::parse(action.name()), Some(action));
+    }
+}
+
+#[test]
+fn versions() {
+    assert_eq!(Version::parse("v2.1.0"), Some(Version(2, 1, 0)));
+    assert_eq!(Version::parse("2.1"), Some(Version(2, 1, 0)));
+    assert_eq!(Version::parse("v10"), Some(Version(10, 0, 0)));
+    assert!(Version(2, 10, 0) > Version(2, 9, 9));
+    // Development builds and pre-releases have no version for updating
+    for text in ["", "dev-33e45d4", "v2.1.0-beta.1", "2.1.0.4", "v2.x"] {
+        assert_eq!(Version::parse(text), None, "{text}");
+    }
+    assert_eq!(Version(2, 1, 3).to_string(), "2.1.3");
+}
+
+const RELEASE: &str = r#"{
+  "tag_name": "v2.1.0", "html_url": "https://github.com/sporqist/ReNeo/releases/tag/v2.1.0",
+  "draft": false, "prerelease": false,
+  "assets": [
+    {"name": "ReNeo-Rust_Neo.zip", "browser_download_url": "https://example.org/neo.zip"},
+    {"name": "ReNeo-Setup-v2.1.0.exe", "browser_download_url": "https://example.org/setup.exe"},
+    {"name": "SHA256SUMS", "browser_download_url": "https://example.org/SHA256SUMS"}
+  ]
+}"#;
+
+#[test]
+fn releases() {
+    let release = parse_release(RELEASE).unwrap();
+    assert_eq!(release.version, Version(2, 1, 0));
+    assert_eq!(release.setup_url, "https://example.org/setup.exe");
+    assert_eq!(release.checksums_url, "https://example.org/SHA256SUMS");
+    assert_eq!(release.setup_name, "ReNeo-Setup-v2.1.0.exe");
+
+    assert!(newer(Some(Version(2, 0, 0)), release.clone()).is_some());
+    assert!(newer(Some(Version(2, 1, 0)), release.clone()).is_none());
+    assert!(newer(Some(Version(3, 0, 0)), release.clone()).is_none());
+    // Development builds never update
+    assert!(newer(None, release).is_none());
+
+    assert!(parse_release(&RELEASE.replace(r#""prerelease": false"#, r#""prerelease": true"#)).is_none());
+    assert!(parse_release(&RELEASE.replace("SHA256SUMS", "checksums.txt")).is_none());
+    assert!(parse_release(&RELEASE.replace("ReNeo-Setup-v2.1.0.exe", "setup.exe")).is_none());
+    assert!(parse_release("{\"message\": \"Not Found\"}").is_none());
+}
+
+#[test]
+fn checksums() {
+    let hash = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+    let sums = format!("{hash}  ReNeo-Setup-v2.1.0.exe\n{}  ReNeo-Rust_Neo.zip\n", "0".repeat(64));
+    assert_eq!(checksum_for(&sums, "ReNeo-Setup-v2.1.0.exe").as_deref(), Some(hash));
+    assert_eq!(checksum_for(&format!("{} *ReNeo-Setup-v2.1.0.exe", hash.to_uppercase()), "ReNeo-Setup-v2.1.0.exe").as_deref(), Some(hash));
+    assert_eq!(checksum_for(&sums, "missing.exe"), None);
+    assert_eq!(checksum_for("abc  ReNeo-Setup-v2.1.0.exe", "ReNeo-Setup-v2.1.0.exe"), None);
+}

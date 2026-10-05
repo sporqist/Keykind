@@ -14,6 +14,7 @@ use serde_json::Value;
 use crate::keys::{vk, Scancode};
 use crate::localization::{text, Language, Text};
 use crate::osk::{HomeMark, OskOptions};
+use crate::update::{CheckInterval, UpdateAction};
 
 // ─── Hotkeys ───────────────────────────────────────────────────────────────────
 
@@ -104,6 +105,9 @@ pub struct Config {
     pub warn_unprotected_installation: bool,
     /// Tray menus follow Windows' dark mode (undocumented Windows functions, so it can be switched off)
     pub dark_menus: bool,
+    /// Automatic updates: how often to look and what to do with a new version
+    pub update_check: CheckInterval,
+    pub update_action: UpdateAction,
     pub debug_log_retention_days: u32,
     pub osk: OskConfig,
     pub hotkeys: Hotkeys,
@@ -164,6 +168,15 @@ impl Config {
             dark_menus: match json.get("darkMenus") {
                 None => true,
                 Some(value) => value.as_bool().ok_or_else(|| invalid(language, "darkMenus"))?,
+            },
+            // Optional too, like everything the D version doesn't know
+            update_check: match json.pointer("/updates/check") {
+                None => CheckInterval::default(),
+                Some(value) => value.as_str().and_then(CheckInterval::parse).ok_or_else(|| invalid(language, "updates/check"))?,
+            },
+            update_action: match json.pointer("/updates/action") {
+                None => UpdateAction::default(),
+                Some(value) => value.as_str().and_then(UpdateAction::parse).ok_or_else(|| invalid(language, "updates/action"))?,
             },
             debug_log_retention_days: retention.ok_or_else(|| invalid(language, "debugLogRetentionDays"))?,
             osk: osk_config(get("osk")?, language)?,

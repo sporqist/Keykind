@@ -7,6 +7,10 @@
     "enableMod4Lock": true,
     "warnUnprotectedInstallation": true,
     "darkMenus": true,
+    "updates": {
+        "check": "weekly",
+        "action": "download"
+    },
     "debugLogRetentionDays": 7,
     "osk": {
         "numpad": false,
