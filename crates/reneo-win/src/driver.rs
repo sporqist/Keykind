@@ -195,13 +195,13 @@ mod windows_system {
     use windows::core::{s, w, BOOL, HSTRING, PCWSTR};
     use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32};
     use windows::Win32::System::Registry::{
-        RegCloseKey, RegCreateKeyExW, RegDeleteTreeW, RegDeleteValueW, RegGetValueW, RegSetValueExW, HKEY, HKEY_LOCAL_MACHINE, KEY_WRITE,
+        RegCloseKey, RegCreateKeyExW, RegDeleteTreeW, RegDeleteValueW, RegGetValueW, RegSetValueExW, HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_WRITE,
         REG_OPTION_NON_VOLATILE, REG_SZ, RRF_RT_REG_SZ,
     };
     use windows::Win32::System::SystemInformation::{
         GetNativeSystemInfo, GetSystemDirectoryW, GetSystemWow64DirectoryW, PROCESSOR_ARCHITECTURE_ARM64, SYSTEM_INFO,
     };
-    use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyboardLayout, GetKeyboardLayoutList, HKL};
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyboardLayoutList, HKL};
 
     use super::{Registry, Session, System};
 
@@ -275,14 +275,31 @@ mod windows_system {
     }
 
     /// Is the layout in the user's language list, and is it the current input language?
+    /// Is the layout in the user's language list, and is it the input language of the window in front? The list is
+    /// read from the user's saved settings (HKCU\Keyboard Layout\Preload, with Substitutes for custom layouts): a
+    /// layout added a moment ago is only loaded into the session at the next sign-in.
     pub fn session(spec: &DriverSpec) -> Session {
         let wanted = spec.hkl() as usize;
         let mut layouts = [HKL::default(); 64];
         // SAFETY: valid buffer
         let count = unsafe { GetKeyboardLayoutList(Some(&mut layouts)) } as usize;
-        // SAFETY: plain FFI call
-        let current = unsafe { GetKeyboardLayout(0) };
-        Session { in_list: layouts[..count.min(64)].iter().any(|hkl| hkl.0 as usize == wanted), active: current.0 as usize == wanted }
+        let loaded = layouts[..count.min(64)].iter().any(|hkl| hkl.0 as usize == wanted);
+        let saved = (1..=64).map_while(|i| user_value(r"Keyboard Layout\Preload", &i.to_string())).any(|id| {
+            id.eq_ignore_ascii_case(spec.klid) || user_value(r"Keyboard Layout\Substitutes", &id).is_some_and(|klid| klid.eq_ignore_ascii_case(spec.klid))
+        });
+        let active = crate::detect::foreground_input_locale().is_some_and(|hkl| hkl.0 as usize == wanted);
+        Session { in_list: loaded || saved, active }
+    }
+
+    /// A string value below HKCU
+    fn user_value(key: &str, name: &str) -> Option<String> {
+        let mut buffer = [0u16; 64];
+        let mut size = (buffer.len() * 2) as u32;
+        // SAFETY: the buffer and size match
+        let result = unsafe {
+            RegGetValueW(HKEY_CURRENT_USER, &HSTRING::from(key), &HSTRING::from(name), RRF_RT_REG_SZ, None, Some(buffer.as_mut_ptr().cast()), Some(&mut size))
+        };
+        result.is_ok().then(|| String::from_utf16_lossy(&buffer[..(size as usize / 2).saturating_sub(1)]))
     }
 
     type InstallLayoutOrTip = unsafe extern "system" fn(PCWSTR, u32) -> BOOL;
