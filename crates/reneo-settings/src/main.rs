@@ -452,6 +452,7 @@ mod window {
                 ("numpad".into(), self.toggle(context, settings, "/osk/numpad", Text::SettingsNumpad, Text::SettingsNumpad)),
                 ("numberrow".into(), self.toggle(context, settings, "/osk/numberRow", Text::SettingsNumberRow, Text::SettingsNumberRow)),
                 ("shape".into(), setting_row(&self.t(Text::SettingsKeyboardShape), "", shape)),
+                ("ortho".into(), self.toggle(context, settings, "/osk/ortholinear", Text::SettingsOrtholinear, Text::SettingsOrtholinearNote)),
                 ("names".into(), setting_row(&self.t(Text::SettingsModifierNames), "", names)),
             ]
         }

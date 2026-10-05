@@ -129,16 +129,17 @@ mod startup {
 
         crate::app::init_com();
         let setup = setup::load(&data_dir()?)?;
+        // "press" shows u, i and a held down, "mirror" one-handed mode with the mirror key held, "ortho" the
+        // ortholinear grid
+        let option = |name: &str| std::env::args().any(|arg| arg == name);
         let osk_setup = crate::osk::OskSetup {
             layouts: setup.engine.shared_layouts(),
-            options: setup.config.osk.options.clone(),
+            options: reneo_core::osk::OskOptions { ortholinear: setup.config.osk.options.ortholinear || option("ortho"), ..setup.config.osk.options.clone() },
             appearance: setup.config.osk.appearance,
             language: setup.config.language,
             mirror_key: setup.config.mirror_key,
             mirror_map: std::sync::Arc::new(setup.config.mirror_map.clone()),
         };
-        // "press" shows u, i and a held down, "mirror" one-handed mode with the mirror key held
-        let option = |name: &str| std::env::args().any(|arg| arg == name);
         let mut pressed = reneo_core::osk::PressedKeys::default();
         if option("press") {
             for code in [0x1E, 0x1F, 0x20] {

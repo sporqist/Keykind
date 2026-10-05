@@ -195,8 +195,8 @@ pub struct OskConfig {
 }
 
 /// The "osk" object. The D version reads the same keys and fails on values it doesn't know, so "theme" keeps its four
-/// D values: the coloured themes mean finger zones, the plain ones not. "appearance" and "homeMark" are new and
-/// optional, D ignores them.
+/// D values: the coloured themes mean finger zones, the plain ones not. "appearance", "homeMark" and "ortholinear" are
+/// new and optional, D ignores them.
 fn osk_config(json: &Value, language: Language) -> Result<OskConfig, String> {
     let get = |key: &str| json.get(key).ok_or_else(|| invalid(language, &format!("osk/{key}")));
     let boolean = |key: &str| get(key)?.as_bool().ok_or_else(|| invalid(language, &format!("osk/{key}")));
@@ -222,6 +222,10 @@ fn osk_config(json: &Value, language: Language) -> Result<OskConfig, String> {
         Some("dark") => AppearanceSetting::Dark,
         Some(_) => return Err(invalid(language, "osk/appearance")),
     };
+    let ortholinear = match json.get("ortholinear") {
+        None => false,
+        Some(value) => value.as_bool().ok_or_else(|| invalid(language, "osk/ortholinear"))?,
+    };
     let home_mark = match json.get("homeMark").and_then(Value::as_str) {
         None => HomeMark::default(),
         Some(name) => HomeMark::parse(name).ok_or_else(|| invalid(language, "osk/homeMark"))?,
@@ -230,6 +234,7 @@ fn osk_config(json: &Value, language: Language) -> Result<OskConfig, String> {
         numpad: boolean("numpad")?,
         number_row: boolean("numberRow")?,
         iso,
+        ortholinear,
         three_modifier_names,
         finger_zones,
         home_mark,

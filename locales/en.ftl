@@ -197,3 +197,5 @@ flyout-extension = { $layout } · Extension
 flyout-on = on
 flyout-off = off
 flyout-selected = selected
+settings-ortholinear = Ortholinear
+settings-ortholinear-note = Keys in straight columns instead of staggered, like on ortholinear keyboards

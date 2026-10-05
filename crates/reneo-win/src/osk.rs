@@ -176,7 +176,7 @@ const GRAB_96DPI: i32 = 8;
 
 /// Size of the whole window content in key units
 fn content_units(options: &OskOptions) -> (f32, f32) {
-    let width = if options.numpad { 20.0 } else { 15.0 };
+    let width = osk::keys_width(options);
     let headers = if options.finger_zones && options.number_row { HEADERS } else { 0.0 };
     (width + 2.0 * MARGIN, 5.0 + 2.0 * MARGIN + STATUS + headers)
 }

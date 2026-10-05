@@ -13,6 +13,7 @@
         "theme": "Grey",
         "layout": "ansi",
         "numberRow": false,
+        "ortholinear": false,
         "modifierNames": "three"
     },
     "hotkeys": {

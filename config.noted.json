@@ -13,6 +13,7 @@
         "theme": "ColorClassic",
         "layout": "iso",
         "numberRow": true,
+        "ortholinear": false,
         "modifierNames": "standard"
     },
     "hotkeys": {

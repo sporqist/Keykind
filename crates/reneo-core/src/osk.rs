@@ -50,6 +50,8 @@ pub struct OskOptions {
     pub number_row: bool,
     /// ISO (big return key, extra key left of Y) or ANSI
     pub iso: bool,
+    /// Keys in straight columns, like on ortholinear keyboards, instead of the usual row stagger
+    pub ortholinear: bool,
     /// "Sym"/"Cur" instead of "M3"/"M4" (for the 3l layout)
     pub three_modifier_names: bool,
     pub finger_zones: bool,
@@ -66,6 +68,7 @@ impl Default for OskOptions {
             numpad: false,
             number_row: true,
             iso: true,
+            ortholinear: false,
             three_modifier_names: false,
             finger_zones: true,
             home_mark: HomeMark::Nub,
@@ -300,7 +303,7 @@ pub fn scene(input: &SceneInput, options: &OskOptions) -> Scene {
         if let Some(mirrored) = input.mirror.and_then(|mirror| mirror.map.get(&scan)) {
             label = self::label(input, options, *mirrored).unwrap_or_default();
         }
-        let finger = finger(scan);
+        let finger = finger_on(options, scan);
         let home = matches!(code, 0x21 | 0x24) && !extended;
         let is_modifier = input.layout.is_some_and(|layout| layout.modifiers.contains_key(&scan));
         let held = mirror_key || input.layout.and_then(|layout| layout.modifiers.get(&scan)).is_some_and(|m| held_kinds.contains(&m.kind));
@@ -364,7 +367,20 @@ pub fn scene(input: &SceneInput, options: &OskOptions) -> Scene {
 
     let mut headers = Vec::new();
     if options.finger_zones && options.number_row {
-        let columns = [
+        // Staggered: the number row sits a little left of the letters. Ortholinear: one column per finger.
+        let columns = if options.ortholinear {
+            [
+                (Finger::Pinky, 0.0, 2.0),
+                (Finger::Ring, 2.0, 3.0),
+                (Finger::Middle, 3.0, 4.0),
+                (Finger::Index, 4.0, 6.0),
+                (Finger::Index, 6.0, 8.0),
+                (Finger::Middle, 8.0, 9.0),
+                (Finger::Ring, 9.0, 10.0),
+                (Finger::Pinky, 10.0, 13.0),
+            ]
+        } else {
+            [
             (Finger::Pinky, 0.0, 3.0),
             (Finger::Ring, 3.0, 4.0),
             (Finger::Middle, 4.0, 5.0),
@@ -373,7 +389,8 @@ pub fn scene(input: &SceneInput, options: &OskOptions) -> Scene {
             (Finger::Middle, 9.0, 10.0),
             (Finger::Ring, 10.0, 11.0),
             (Finger::Pinky, 11.0, 13.0),
-        ];
+            ]
+        };
         for (finger, from, to) in columns {
             let hue = zone_hue(options, finger);
             headers.push(Header {
@@ -386,12 +403,24 @@ pub fn scene(input: &SceneInput, options: &OskOptions) -> Scene {
         }
     }
 
-    Scene { width: if options.numpad { 20.0 } else { 15.0 }, height: 5.0, keys, headers, split: split(options), text, accent, accent_text }
+    Scene { width: keys_width(options), height: 5.0, keys, headers, split: split(options), text, accent, accent_text }
+}
+
+/// Width of the keys area in key units: 15 staggered, 14 ortholinear, plus 5 for the numpad
+pub fn keys_width(options: &OskOptions) -> f32 {
+    let main = if options.ortholinear { 14.0 } else { 15.0 };
+    if options.numpad { main + 5.0 } else { main }
 }
 
 /// Where the left hand's keys end in each row: after 6, T, G and B (the right index finger starts at 7, Z, H, N)
 fn split(options: &OskOptions) -> Vec<(f32, f32)> {
-    let rows: &[(f32, f32)] = if options.number_row { &[(0.0, 7.0), (1.0, 6.5), (2.0, 6.75), (3.0, 7.25)] } else { &[(1.0, 6.5), (2.0, 6.75), (3.0, 7.25)] };
+    let rows: &[(f32, f32)] = match (options.ortholinear, options.number_row) {
+        // Ortholinear: a straight line between the sixth and seventh column
+        (true, true) => &[(0.0, 6.0), (1.0, 6.0), (2.0, 6.0), (3.0, 6.0)],
+        (true, false) => &[(1.0, 6.0), (2.0, 6.0), (3.0, 6.0)],
+        (false, true) => &[(0.0, 7.0), (1.0, 6.5), (2.0, 6.75), (3.0, 7.25)],
+        (false, false) => &[(1.0, 6.5), (2.0, 6.75), (3.0, 7.25)],
+    };
     let mut points = Vec::with_capacity(rows.len() * 2);
     for &(y, x) in rows {
         points.push((x, y));
@@ -437,6 +466,20 @@ fn zone(options: &OskOptions, finger: Finger, dark: bool, darker: f32) -> Rgba {
 /// Is the key typed with the left hand? (For finger zone keys, as used for screen readers)
 pub fn left_hand(scan: Scancode) -> bool {
     !scan.extended && matches!(scan.code, 0x29 | 0x02..=0x07 | 0x10..=0x14 | 0x1E..=0x22 | 0x56 | 0x2C..=0x30)
+}
+
+/// The finger for a key on this keyboard shape. Ortholinear keyboards put the number row straight above the letters,
+/// so there its keys belong to the finger of their column.
+fn finger_on(options: &OskOptions, scan: Scancode) -> Option<Finger> {
+    if options.ortholinear && !scan.extended && (0x02..=0x0D).contains(&scan.code) {
+        return Some(match scan.code - 0x01 {
+            1 | 10..=12 => Finger::Pinky,
+            2 | 9 => Finger::Ring,
+            3 | 8 => Finger::Middle,
+            _ => Finger::Index,
+        });
+    }
+    finger(scan)
 }
 
 fn finger(scan: Scancode) -> Option<Finger> {
@@ -496,8 +539,82 @@ fn label(input: &SceneInput, options: &OskOptions, scan: Scancode) -> Option<Str
 
 type KeySpec = (f32, f32, f32, f32, u16, bool, Shape);
 
-/// Key positions as in the D version's `drawOsk`
+/// Key positions as in the D version's `drawOsk`, or a 14 column grid for ortholinear keyboards
 fn geometry(options: &OskOptions) -> Vec<KeySpec> {
+    let r = Shape::Rect;
+    let mut keys: Vec<KeySpec> = if options.ortholinear { ortholinear_geometry(options) } else { staggered_geometry(options) };
+    if options.numpad {
+        // Right of the main block with one unit of space
+        let x = keys_width(options) - 4.0;
+        let numpad: [KeySpec; 17] = [
+            (0.0, 0.0, 1.0, 1.0, 0x45, true, r),
+            (1.0, 0.0, 1.0, 1.0, 0x35, true, r),
+            (2.0, 0.0, 1.0, 1.0, 0x37, false, r),
+            (3.0, 0.0, 1.0, 1.0, 0x4A, false, r),
+            (0.0, 1.0, 1.0, 1.0, 0x47, false, r),
+            (1.0, 1.0, 1.0, 1.0, 0x48, false, r),
+            (2.0, 1.0, 1.0, 1.0, 0x49, false, r),
+            (0.0, 2.0, 1.0, 1.0, 0x4B, false, r),
+            (1.0, 2.0, 1.0, 1.0, 0x4C, false, r),
+            (2.0, 2.0, 1.0, 1.0, 0x4D, false, r),
+            (0.0, 3.0, 1.0, 1.0, 0x4F, false, r),
+            (1.0, 3.0, 1.0, 1.0, 0x50, false, r),
+            (2.0, 3.0, 1.0, 1.0, 0x51, false, r),
+            (0.0, 4.0, 2.0, 1.0, 0x52, false, r),
+            (2.0, 4.0, 1.0, 1.0, 0x53, false, r),
+            (3.0, 1.0, 1.0, 2.0, 0x4E, false, r),
+            (3.0, 3.0, 1.0, 2.0, 0x1C, true, r),
+        ];
+        keys.extend(numpad.into_iter().map(|(dx, y, w, h, code, extended, shape)| (x + dx, y, w, h, code, extended, shape)));
+    }
+    keys
+}
+
+/// 14 columns: an outer column on each side, the letters in between, every finger in a straight column
+fn ortholinear_geometry(options: &OskOptions) -> Vec<KeySpec> {
+    let r = Shape::Rect;
+    let mut keys: Vec<KeySpec> = Vec::with_capacity(70);
+    let row = |keys: &mut Vec<KeySpec>, y: f32, first: f32, codes: std::ops::RangeInclusive<u16>| {
+        for (i, code) in codes.enumerate() {
+            keys.push((first + i as f32, y, 1.0, 1.0, code, false, r));
+        }
+    };
+    if options.number_row {
+        keys.push((0.0, 0.0, 1.0, 1.0, 0x29, false, r));
+        row(&mut keys, 0.0, 1.0, 0x02..=0x0D);
+        keys.push((13.0, 0.0, 1.0, 1.0, 0x0E, false, r));
+    }
+    keys.push((0.0, 1.0, 1.0, 1.0, 0x0F, false, r));
+    row(&mut keys, 1.0, 1.0, 0x10..=0x1B);
+    keys.push((0.0, 2.0, 1.0, 1.0, 0x3A, false, r));
+    row(&mut keys, 2.0, 1.0, 0x1E..=0x28);
+    if options.iso {
+        keys.push((12.0, 2.0, 1.0, 1.0, 0x2B, false, r));
+        keys.push((13.0, 1.0, 1.0, 2.0, 0x1C, false, r));
+    } else {
+        keys.push((13.0, 1.0, 1.0, 1.0, 0x2B, false, r));
+        keys.push((12.0, 2.0, 2.0, 1.0, 0x1C, false, r));
+    }
+    keys.push((0.0, 3.0, 1.0, 1.0, 0x2A, false, r));
+    row(&mut keys, 3.0, 1.0, 0x2C..=0x35);
+    keys.push((11.0, 3.0, 3.0, 1.0, 0x36, true, r));
+    // Bottom row: the ISO key left of Y (Neo's left Mod4) moves to the bottom left corner
+    if options.iso {
+        keys.extend([(0.0, 4.0, 1.0, 1.0, 0x56, false, r), (1.0, 4.0, 1.0, 1.0, 0x1D, false, r), (2.0, 4.0, 1.0, 1.0, 0x5B, true, r)]);
+    } else {
+        keys.extend([(0.0, 4.0, 1.0, 1.0, 0x1D, false, r), (1.0, 4.0, 2.0, 1.0, 0x5B, true, r)]);
+    }
+    keys.extend([
+        (3.0, 4.0, 1.0, 1.0, 0x38, false, r),
+        (4.0, 4.0, 6.0, 1.0, 0x39, false, r),
+        (10.0, 4.0, 1.0, 1.0, 0x38, true, r),
+        (11.0, 4.0, 1.0, 1.0, 0x5C, true, r),
+        (12.0, 4.0, 2.0, 1.0, 0x1D, true, r),
+    ]);
+    keys
+}
+
+fn staggered_geometry(options: &OskOptions) -> Vec<KeySpec> {
     let r = Shape::Rect;
     let mut keys: Vec<KeySpec> = Vec::with_capacity(90);
     if options.number_row {
@@ -541,26 +658,5 @@ fn geometry(options: &OskOptions) -> Vec<KeySpec> {
         (11.25, 4.0, 1.25, 1.0, 0x5C, true, r),
         (13.75, 4.0, 1.25, 1.0, 0x1D, true, r),
     ]);
-    if options.numpad {
-        keys.extend([
-            (16.0, 0.0, 1.0, 1.0, 0x45, true, r),
-            (17.0, 0.0, 1.0, 1.0, 0x35, true, r),
-            (18.0, 0.0, 1.0, 1.0, 0x37, false, r),
-            (19.0, 0.0, 1.0, 1.0, 0x4A, false, r),
-            (16.0, 1.0, 1.0, 1.0, 0x47, false, r),
-            (17.0, 1.0, 1.0, 1.0, 0x48, false, r),
-            (18.0, 1.0, 1.0, 1.0, 0x49, false, r),
-            (16.0, 2.0, 1.0, 1.0, 0x4B, false, r),
-            (17.0, 2.0, 1.0, 1.0, 0x4C, false, r),
-            (18.0, 2.0, 1.0, 1.0, 0x4D, false, r),
-            (16.0, 3.0, 1.0, 1.0, 0x4F, false, r),
-            (17.0, 3.0, 1.0, 1.0, 0x50, false, r),
-            (18.0, 3.0, 1.0, 1.0, 0x51, false, r),
-            (16.0, 4.0, 2.0, 1.0, 0x52, false, r),
-            (18.0, 4.0, 1.0, 1.0, 0x53, false, r),
-            (19.0, 1.0, 1.0, 2.0, 0x4E, false, r),
-            (19.0, 3.0, 1.0, 2.0, 0x1C, true, r),
-        ]);
-    }
     keys
 }

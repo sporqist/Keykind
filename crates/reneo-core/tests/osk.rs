@@ -168,3 +168,32 @@ fn split_line_runs_between_the_index_columns() {
         assert!((l.x + l.w - x).abs() < 0.01 && (r.x - x).abs() < 0.01, "row {row}: {x}");
     }
 }
+
+#[test]
+fn ortholinear_grid() {
+    let neo = layout("Neo");
+    for iso in [true, false] {
+        let options = OskOptions { ortholinear: true, iso, ..OskOptions::default() };
+        let scene = render(&neo, 1, false, Appearance::Light, &options);
+        assert_eq!(scene.width, 14.0);
+        // Rows 0 to 3 fill exactly 14 columns without overlaps (the 2-high return key counts in both rows). The bottom
+        // row has gaps where the layout doesn't define a key (Windows keys), which aren't drawn.
+        for row in 0..4 {
+            let y = row as f32;
+            let mut spans: Vec<(f32, f32)> = scene.keys.iter().filter(|k| k.y <= y && y < k.y + k.h).map(|k| (k.x, k.x + k.w)).collect();
+            spans.sort_by(|a, b| a.0.total_cmp(&b.0));
+            assert_eq!(spans.first().unwrap().0, 0.0, "row {row} iso {iso}");
+            assert_eq!(spans.last().unwrap().1, 14.0, "row {row} iso {iso}");
+            assert!(spans.windows(2).all(|w| (w[0].1 - w[1].0).abs() < 0.001), "row {row} iso {iso}: {spans:?}");
+        }
+        // Columns line up: the home keys e and n sit under 4 and 7, and number keys take their column's finger
+        assert_eq!(key(&scene, 0x21).x, key(&scene, 0x05).x);
+        assert_eq!(key(&scene, 0x24).x, key(&scene, 0x08).x);
+        assert_eq!(key(&scene, 0x03).finger, Some(Finger::Ring));
+        assert_eq!(key(&scene, 0x05).finger, Some(Finger::Index));
+        assert!(scene.split.iter().all(|(x, _)| *x == 6.0));
+    }
+    let with_numpad = render(&neo, 1, false, Appearance::Light, &OskOptions { ortholinear: true, numpad: true, ..OskOptions::default() });
+    assert_eq!(with_numpad.width, 19.0);
+    assert!(with_numpad.keys.iter().all(|k| k.x + k.w <= 19.0));
+}
