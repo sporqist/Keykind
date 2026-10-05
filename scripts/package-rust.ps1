@@ -22,7 +22,9 @@ param(
     [string]$Version = "",
     [string]$OutDir = "dist",
     # Also build the setup program (installer\reneo.iss)
-    [switch]$Installer
+    [switch]$Installer,
+    # Checkout of the Neo project's repository: builds its native layout drivers into the package's drivers folder
+    [string]$NeoLayout = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -57,6 +59,9 @@ $files += @("README.html", "README_EN.html") | Where-Object { Test-Path $_ }
 Copy-Item -Recurse -Path $files -Destination $package
 # Plans are for developers
 Remove-Item -Recurse -Force (Join-Path $package "docs\plans")
+if ($NeoLayout) {
+    & (Join-Path $PSScriptRoot "build-drivers.ps1") -NeoLayout $NeoLayout -OutDir (Join-Path $package "drivers")
+}
 
 foreach ($family in $families.Keys) {
     Copy-Item -Force $families[$family] (Join-Path $package "config.default.json")

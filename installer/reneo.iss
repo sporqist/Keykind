@@ -87,6 +87,8 @@ Source: "{#Source}\COPYING"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Source}\README*"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Source}\compose\*"; DestDir: "{app}\compose"; Flags: ignoreversion recursesubdirs
 Source: "{#Source}\docs\*"; DestDir: "{app}\docs"; Flags: ignoreversion recursesubdirs
+; The Neo project's layout drivers with drivers.json (installed into Windows only on request, from the settings)
+Source: "{#Source}\drivers\*"; DestDir: "{app}\drivers"; Flags: ignoreversion recursesubdirs skipifsourcedoesntexist
 ; The chosen family's defaults; the user's own settings live in %APPDATA%\ReNeo
 Source: "{#Families}\Neo.json"; DestDir: "{app}"; DestName: "config.default.json"; Flags: ignoreversion; Check: IsFamily('Neo')
 Source: "{#Families}\NeoQwertz.json"; DestDir: "{app}"; DestName: "config.default.json"; Flags: ignoreversion; Check: IsFamily('NeoQwertz')

@@ -64,6 +64,8 @@ foreach ($arch in $variants.Keys) {
         )
         cmd /c ($commands -join " && ")
         if ($LASTEXITCODE -ne 0) { throw "Building kbd$layout for $arch failed" }
+        # The linker's import library and export file are of no use for a layout driver
+        Remove-Item (Join-Path $out "kbd$layout.lib"), (Join-Path $out "kbd$layout.exp") -ErrorAction SilentlyContinue
         $dll = Join-Path $out "kbd$layout.dll"
         $files += [ordered]@{ arch = $arch; file = "kbd$layout.dll"; sha256 = (Get-FileHash $dll -Algorithm SHA256).Hash.ToLower() }
         Write-Host "Built $arch\kbd$layout.dll"
