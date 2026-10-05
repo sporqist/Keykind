@@ -331,6 +331,8 @@ impl App {
             dark: !osk::system_is_light(),
             enabled: status.enabled,
             activation_hotkey: self.config.hotkeys.toggle_activation.map(|h| h.label(language)).unwrap_or_default(),
+            osk_hotkey: self.config.hotkeys.toggle_osk.map_or_else(|| BUILTIN_OSK_HOTKEY.to_string(), |h| h.label(language)),
+            one_handed_hotkey: self.config.hotkeys.toggle_one_handed_mode.map_or_else(|| BUILTIN_ONE_HANDED_HOTKEY.to_string(), |h| h.label(language)),
             subtitle,
             selected_layout: self.layouts.iter().position(|(name, _)| *name == self.config.standalone_layout),
             layouts,

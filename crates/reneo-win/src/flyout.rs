@@ -99,6 +99,9 @@ pub struct FlyoutData {
     pub enabled: bool,
     /// Label of the on/off hotkey, e.g. "Shift+Pause"; empty if there is none
     pub activation_hotkey: String,
+    /// Shortcuts shown on the tiles, e.g. "M3+F1"
+    pub osk_hotkey: String,
+    pub one_handed_hotkey: String,
     /// Layout and mode, or why ReNeo is bypassed
     pub subtitle: String,
     /// Standalone layouts to choose from; empty when the layout is chosen in Windows
@@ -234,6 +237,8 @@ const WM_MOUSELEAVE: u32 = 0x02A3;
 const WIDTH: f32 = 340.0;
 const PADDING: f32 = 16.0;
 const GAP: f32 = 14.0;
+/// Icon, caption and shortcut
+const TILE_HEIGHT: f32 = 74.0;
 /// Height of the header (title, subtitle, switch), coloured while paused
 const HEADER: f32 = PADDING + 40.0 + 12.0;
 
@@ -303,6 +308,7 @@ struct Formats {
     small: IDWriteTextFormat,
     small_right: IDWriteTextFormat,
     centered: IDWriteTextFormat,
+    small_centered: IDWriteTextFormat,
     icon: IDWriteTextFormat,
     glyph: IDWriteTextFormat,
 }
@@ -480,24 +486,24 @@ impl Flyout {
 
         let tile_width = (width - 2.0 * pad - 8.0 * s) / 2.0;
         let tiles = [
-            (FlyoutAction::ToggleOsk, Text::FlyoutOsk, ICON_KEYBOARD, data.osk_visible),
-            (FlyoutAction::ToggleOneHanded, Text::FlyoutOneHanded, ICON_HAND, data.one_handed),
+            (FlyoutAction::ToggleOsk, Text::FlyoutOsk, ICON_KEYBOARD, data.osk_visible, &data.osk_hotkey),
+            (FlyoutAction::ToggleOneHanded, Text::FlyoutOneHanded, ICON_HAND, data.one_handed, &data.one_handed_hotkey),
         ];
-        for (i, (action, caption, icon, on)) in tiles.into_iter().enumerate() {
+        for (i, (action, caption, icon, on, hotkey)) in tiles.into_iter().enumerate() {
             let left = pad + i as f32 * (tile_width + 8.0 * s);
             controls.push(Control {
                 kind: Kind::Tile,
                 command: Command::Action(action),
-                rect: D2D_RECT_F { left, top: y, right: left + tile_width, bottom: y + 64.0 * s },
+                rect: D2D_RECT_F { left, top: y, right: left + tile_width, bottom: y + TILE_HEIGHT * s },
                 caption: self.t(caption),
-                detail: String::new(),
+                detail: hotkey.clone(),
                 icon,
                 on,
                 status: self.on_off(on),
             });
         }
         // Chips and separator below the tiles, then the footer buttons with their icons
-        y += 64.0 * s + gap + 22.0 * s + gap + 12.0 * s;
+        y += TILE_HEIGHT * s + gap + 22.0 * s + gap + 12.0 * s;
         let formats = self.formats.as_ref();
         // SAFETY: valid factory and format
         let measured = |caption: &str| formats.and_then(|f| unsafe { measure(&self.dwrite, &f.body, caption) }.ok()).unwrap_or(100.0 * s);
@@ -580,6 +586,7 @@ impl Flyout {
             small: make(text, 12.0, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_LEADING)?,
             small_right: make(text, 11.0, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_TRAILING)?,
             centered: make(text, 12.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER)?,
+            small_centered: make(text, 11.0, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER)?,
             icon: make(icons, 20.0, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER)?,
             glyph: make(icons, 14.0, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER)?,
         });
@@ -846,10 +853,13 @@ unsafe fn draw_control(rt: &ID2D1RenderTarget, dwrite: &IDWriteFactory, formats:
                     (plain(hovered), colors.text)
                 };
                 rounded(rt, r, 8.0 * s, fill, None)?;
-                let icon = D2D_RECT_F { top: r.top + 8.0 * s, bottom: r.top + 36.0 * s, ..r };
+                let icon = D2D_RECT_F { top: r.top + 8.0 * s, bottom: r.top + 34.0 * s, ..r };
                 draw_icon(rt, dwrite, &formats.icon, control.icon, icon, 0.0, fg)?;
-                let caption = D2D_RECT_F { top: r.top + 36.0 * s, bottom: r.bottom - 6.0 * s, ..r };
+                let caption = D2D_RECT_F { top: r.top + 34.0 * s, bottom: r.top + 52.0 * s, ..r };
                 label(rt, &formats.centered, &control.caption, caption, fg)?;
+                // The shortcut, a little quieter
+                let shortcut = D2D_RECT_F { top: r.top + 52.0 * s, bottom: r.bottom - 6.0 * s, ..r };
+                label(rt, &formats.small_centered, &control.detail, shortcut, fg.with_alpha(0.78))?;
             }
             Kind::Button => {
                 // Settings is filled; quitting is red like Windows' destructive actions

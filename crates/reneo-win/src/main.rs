@@ -203,6 +203,8 @@ mod startup {
             dark: !crate::osk::system_is_light(),
             enabled: !option("paused"),
             activation_hotkey: setup.config.hotkeys.toggle_activation.map(|h| h.label(language)).unwrap_or_else(|| "Shift+Pause".to_string()),
+            osk_hotkey: "M3+F1".to_string(),
+            one_handed_hotkey: "M3+F10".to_string(),
             subtitle: text(language, Text::FlyoutStandalone, &[&"Neo"]),
             selected_layout: setup.hook.standalone_layout,
             layouts,
