@@ -320,10 +320,12 @@ struct App {
     reload_settings: u32,
     quitting: bool,
     /// A finished update check, from its background thread
-    updates: (std::sync::mpsc::Sender<Result<update::Outcome, String>>, std::sync::mpsc::Receiver<Result<update::Outcome, String>>),
+    updates: (std::sync::mpsc::Sender<UpdateResult>, std::sync::mpsc::Receiver<UpdateResult>),
     /// What a click on the last notification does
     notification: Option<NotificationClick>,
 }
+
+type UpdateResult = Result<update::Outcome, String>;
 
 #[derive(Clone, Debug)]
 enum NotificationClick {
