@@ -52,10 +52,27 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Run Clippy with file logging
         run: cargo clippy -p reneo-win --all-targets --features file-log --locked -- -D warnings
+      # The Neo project's layout drivers, built from a fixed commit (x64, WOW64 and ARM64; the image has all three
+      # compilers). Update the commit after reading the changes.
+      - name: Check out the Neo layout drivers
+        env:
+          NEO_LAYOUT_COMMIT: cf36e07ce5ff22c51149c3ad933c71fcd770f613
+        run: |
+          git clone --quiet https://git.neo-layout.org/neo/neo-layout.git ..\neo-layout
+          git -C ..\neo-layout checkout --quiet $Env:NEO_LAYOUT_COMMIT
+      - name: Find Inno Setup
+        run: |
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) {
+            $iscc = Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup *\ISCC.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+            if (-not $iscc) { throw "Inno Setup not found on the runner" }
+            Add-Content $Env:GITHUB_PATH $iscc.DirectoryName
+          }
       - name: Package
-        run: .\scripts\package-rust.ps1
+        run: .\scripts\package-rust.ps1 -Installer -NeoLayout ..\neo-layout
       - name: Upload packages
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: reneo-rust
-          path: dist/ReNeo-Rust_*.zip
+          path: |
+            dist/ReNeo-Rust_*.zip
+            dist/ReNeo-Setup-*.exe
