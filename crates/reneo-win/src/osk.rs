@@ -55,7 +55,7 @@ use windows::Win32::UI::Input::Pointer::GetPointerType;
 use windows::Win32::UI::WindowsAndMessaging::{POINTER_INPUT_TYPE, PT_MOUSE};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, GetClientRect, GetCursorPos, GetWindowRect, KillTimer, RegisterClassW, SetTimer, SetWindowPos,
-    ShowWindow, SystemParametersInfoW, SPI_GETCLIENTAREAANIMATION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WM_TIMER,
+    ShowWindow, SystemParametersInfoW, SPI_GETCLIENTAREAANIMATION, SPI_GETKEYBOARDDELAY, SPI_GETKEYBOARDSPEED, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WM_TIMER,
     HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTCAPTION, HTCLIENT, HTLEFT, HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT,
     HWND_TOPMOST, MA_NOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE, SW_SHOWNOACTIVATE,
     WMSZ_BOTTOM, WMSZ_TOP, WMSZ_TOPLEFT, WMSZ_TOPRIGHT, WM_CLOSE, WM_DPICHANGED,
@@ -300,6 +300,8 @@ struct Osk {
     latched: Vec<Scancode>,
     /// A modifier went down and no other key since: releasing it latches it
     latch_candidate: Option<Scancode>,
+    /// The key that repeats while held (the last non-modifier pressed)
+    repeating: Option<Scancode>,
     /// The button under the mouse
     hover: Option<usize>,
     /// Layer change in progress: the state faded from, and when the fade started
@@ -387,6 +389,8 @@ const EVADE_INTERVAL_MS: u32 = 40;
 /// How close the mouse may come before the keyboard moves, in pixels at 96 DPI
 const EVADE_MARGIN_96DPI: f32 = 16.0;
 const EVADE_MOVE: Duration = Duration::from_millis(160);
+/// Repeats a key held on the interactive keyboard, like a physical keyboard does
+const REPEAT_TIMER: usize = 3;
 
 /// Is "Animation effects" on in Windows' accessibility settings?
 fn animations_enabled() -> bool {
@@ -449,6 +453,7 @@ impl Osk {
             held_by_pointer: HashMap::new(),
             latched: Vec::new(),
             latch_candidate: None,
+            repeating: None,
             fade: None,
             accessible: Vec::new(),
             uia_root: None,
@@ -936,11 +941,49 @@ impl Osk {
         self.latch_candidate = modifier.then_some(scan);
         self.held_by_pointer.insert(pointer, scan);
         send_key(scan, true);
+        if !modifier {
+            self.start_repeat(scan);
+        }
+    }
+
+    /// After the keyboard delay from the Windows settings, the key repeats at the keyboard speed from there
+    fn start_repeat(&mut self, scan: Scancode) {
+        self.repeating = Some(scan);
+        let mut delay = 1u32;
+        // SAFETY: valid out pointer of the documented size; 0 to 3 means 250 to 1000 ms
+        let _ = unsafe { SystemParametersInfoW(SPI_GETKEYBOARDDELAY, 0, Some((&raw mut delay).cast()), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)) };
+        // SAFETY: our own window and timer
+        unsafe { SetTimer(Some(self.hwnd), REPEAT_TIMER, 250 * (delay.min(3) + 1), None) };
+    }
+
+    /// Called by the timer: sends the held key again and continues at the repeat rate
+    fn repeat(&mut self) {
+        let Some(scan) = self.repeating.filter(|scan| self.held_by_pointer.values().any(|held| held == scan)) else {
+            self.stop_repeat();
+            return;
+        };
+        send_key(scan, true);
+        let mut speed = 31u32;
+        // SAFETY: valid out pointer; 0 to 31 means about 2.5 to 30 repetitions per second
+        let _ = unsafe { SystemParametersInfoW(SPI_GETKEYBOARDSPEED, 0, Some((&raw mut speed).cast()), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)) };
+        let per_second = 2.5 + speed.min(31) as f32 * (27.5 / 31.0);
+        // SAFETY: our own window and timer (replaces the delay with the rate)
+        unsafe { SetTimer(Some(self.hwnd), REPEAT_TIMER, (1000.0 / per_second) as u32, None) };
+    }
+
+    fn stop_repeat(&mut self) {
+        if self.repeating.take().is_some() {
+            // SAFETY: our own window and timer
+            let _ = unsafe { KillTimer(Some(self.hwnd), REPEAT_TIMER) };
+        }
     }
 
     /// The pointer that pressed a key went up (or was lost)
     fn release(&mut self, pointer: u32) {
         let Some(scan) = self.held_by_pointer.remove(&pointer) else { return };
+        if self.repeating == Some(scan) {
+            self.stop_repeat();
+        }
         let modifier = self.key_hits.iter().any(|(_, s, m)| *s == scan && *m);
         if modifier && self.latch_candidate == Some(scan) {
             // Tapped on its own: stays down for the next key
@@ -957,6 +1000,7 @@ impl Osk {
     }
 
     fn release_all(&mut self) {
+        self.stop_repeat();
         for (_, scan) in std::mem::take(&mut self.held_by_pointer) {
             send_key(scan, false);
         }
@@ -1262,6 +1306,10 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
         }
         WM_TIMER if wparam.0 == FADE_TIMER => {
             with_osk(|osk| osk.redraw());
+            return LRESULT(0);
+        }
+        WM_TIMER if wparam.0 == REPEAT_TIMER => {
+            with_osk(Osk::repeat);
             return LRESULT(0);
         }
         WM_TIMER if wparam.0 == EVADE_TIMER => {
