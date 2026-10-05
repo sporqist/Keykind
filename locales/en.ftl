@@ -278,3 +278,29 @@ update-see-news = Click here to see what's new.
 update-at-next-start = The update is installed the next time ReNeo starts.
 menu-install-update = &Install ReNeo { $version } …
 update-failed = The update couldn't be installed: { $error }
+nav-updates = Updates
+settings-update-check = Look for updates
+settings-update-check-note = ReNeo only asks GitHub for the newest version. Nothing about you is sent.
+settings-check-never = Never
+settings-check-daily = Daily
+settings-check-weekly = Weekly
+settings-check-monthly = Monthly
+settings-update-action = New versions
+settings-update-action-note = Only updates from the ReNeo project are accepted, checked against their checksum
+settings-action-notify = Just let me know
+settings-action-download = Download and ask first
+settings-action-next-start = Install at the next start
+settings-action-now = Install right away
+settings-check-now = Check now
+settings-checking = Checking …
+update-latest = You have the newest version ({ $version })
+update-no-release = No version has been published yet
+update-development = Development version: it doesn't update itself
+update-last-check =
+    last checked { $hours ->
+        [0] just now
+        [one] an hour ago
+       *[other] { $hours } hours ago
+    }
+update-never-checked = not checked yet
+update-install-now = Install now

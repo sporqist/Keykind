@@ -11,6 +11,8 @@ mod model;
 mod drivers;
 #[cfg(windows)]
 mod onboarding;
+#[cfg(windows)]
+mod updates;
 
 #[cfg(not(windows))]
 fn main() {
@@ -36,6 +38,7 @@ mod window {
     use windows_reactor::*;
 
     use crate::drivers::{self, Action};
+    use crate::updates;
     use crate::model::{LayoutInfo, Settings};
     use reneo_core::driver::{DriverStatus, FileState};
 
@@ -116,12 +119,13 @@ mod window {
         Blacklist,
         OneHanded,
         Security,
+        Updates,
         About,
     }
 
     impl Page {
-        const ALL: [Page; 8] =
-            [Page::General, Page::Layouts, Page::Osk, Page::Hotkeys, Page::Blacklist, Page::OneHanded, Page::Security, Page::About];
+        const ALL: [Page; 9] =
+            [Page::General, Page::Layouts, Page::Osk, Page::Hotkeys, Page::Blacklist, Page::OneHanded, Page::Security, Page::Updates, Page::About];
 
         fn tag(self) -> &'static str {
             match self {
@@ -132,6 +136,7 @@ mod window {
                 Page::Blacklist => "blacklist",
                 Page::OneHanded => "onehanded",
                 Page::Security => "security",
+                Page::Updates => "updates",
                 Page::About => "about",
             }
         }
@@ -145,6 +150,7 @@ mod window {
                 Page::Blacklist => Text::NavBlacklist,
                 Page::OneHanded => Text::NavOneHanded,
                 Page::Security => Text::NavSecurity,
+                Page::Updates => Text::NavUpdates,
                 Page::About => Text::NavAbout,
             }
         }
@@ -158,6 +164,7 @@ mod window {
                 Page::Blacklist => Symbol::BlockContact,
                 Page::OneHanded => Symbol::TouchPointer,
                 Page::Security => Symbol::Permissions,
+                Page::Updates => Symbol::Download,
                 Page::About => Symbol::Help,
             }
         }
@@ -189,6 +196,10 @@ mod window {
         DriversLoaded(Result<Vec<DriverStatus>, String>),
         /// The action's result and the status afterwards
         DriverDone(Action, Result<(), String>, Result<Vec<DriverStatus>, String>),
+        CheckForUpdates,
+        UpdateChecked(Result<updates::Status, String>),
+        InstallUpdate,
+        UpdateInstalled(Result<(), String>),
     }
 
     struct SettingsWindow {
@@ -208,6 +219,10 @@ mod window {
         driver_busy: bool,
         /// After an action: an error, or what to do next
         driver_notice: Option<(InfoBarSeverity, String)>,
+        /// What update.json says, refreshed after "Jetzt nachsehen"
+        update_status: updates::Status,
+        update_busy: bool,
+        update_error: Option<String>,
     }
 
     impl SettingsWindow {
@@ -246,6 +261,7 @@ mod window {
             context.spawn_background(|_| Message::DriversLoaded(drivers::status()));
             let appdata = std::env::var_os("APPDATA").map(PathBuf::from);
             let settings = Settings::load(data_dir, appdata.as_deref());
+            let update_status = settings.as_ref().map(|s| updates::load(&update_state(s))).unwrap_or_default();
             let hotkeys = HOTKEYS.map(|(pointer, _)| settings.as_ref().map(|s| s.string(pointer).to_string()).unwrap_or_default());
             SettingsWindow {
                 settings,
@@ -263,6 +279,9 @@ mod window {
                 drivers: None,
                 driver_busy: false,
                 driver_notice: None,
+                update_status,
+                update_busy: false,
+                update_error: None,
             }
         }
 
@@ -278,6 +297,32 @@ mod window {
                     });
                 }
                 Message::DriversLoaded(status) => self.drivers = Some(status),
+                Message::CheckForUpdates => {
+                    if let Ok(settings) = &self.settings {
+                        let (action, state) = (settings.config().update_action.name(), update_state(settings));
+                        self.update_busy = true;
+                        self.update_error = None;
+                        context.spawn_background(move |_| Message::UpdateChecked(updates::check(action, &state)));
+                    }
+                }
+                Message::UpdateChecked(result) => {
+                    self.update_busy = false;
+                    match result {
+                        Ok(status) => self.update_status = status,
+                        Err(e) => self.update_error = Some(e),
+                    }
+                }
+                Message::InstallUpdate => {
+                    if let Ok(settings) = &self.settings {
+                        let state = update_state(settings);
+                        self.update_busy = true;
+                        context.spawn_background(move |_| Message::UpdateInstalled(updates::install(&state)));
+                    }
+                }
+                Message::UpdateInstalled(result) => {
+                    self.update_busy = false;
+                    self.update_error = result.err();
+                }
                 Message::DriverDone(action, result, status) => {
                     self.driver_busy = false;
                     self.drivers = Some(status);
@@ -400,6 +445,7 @@ mod window {
                         Page::Blacklist => self.blacklist(settings, context),
                         Page::OneHanded => self.one_handed(context),
                         Page::Security => self.security(settings, context),
+                        Page::Updates => self.updates(settings, context),
                         Page::About => self.about(context),
                     });
                     if let Some(applied) = self.applied {
@@ -457,6 +503,66 @@ mod window {
                 let status = layout.dll_name.as_deref().and_then(|dll| self.driver_status(dll));
                 rows.push((format!("layout-{}", layout.name), self.layout_card(layout, current == Some(i), status, context)));
             }
+            rows
+        }
+
+        /// Variant B of the approved design: how often to look, what to do with a new version, and the status
+        fn updates(&self, settings: &Settings, context: &mut ViewContext<Self>) -> Rows {
+            let config = settings.config();
+            let check = choice(
+                context,
+                "/updates/check",
+                &[
+                    ("never", self.t(Text::SettingsCheckNever)),
+                    ("daily", self.t(Text::SettingsCheckDaily)),
+                    ("weekly", self.t(Text::SettingsCheckWeekly)),
+                    ("monthly", self.t(Text::SettingsCheckMonthly)),
+                ],
+                config.update_check.name(),
+            );
+            let action = choice(
+                context,
+                "/updates/action",
+                &[
+                    ("notify", self.t(Text::SettingsActionNotify)),
+                    ("download", self.t(Text::SettingsActionDownload)),
+                    ("installAtNextStart", self.t(Text::SettingsActionNextStart)),
+                    ("installNow", self.t(Text::SettingsActionNow)),
+                ],
+                config.update_action.name(),
+            );
+            let mut rows: Rows = vec![
+                ("check".into(), setting_row(&self.t(Text::SettingsUpdateCheck), &self.t(Text::SettingsUpdateCheckNote), check)),
+                ("action".into(), setting_row(&self.t(Text::SettingsUpdateAction), &self.t(Text::SettingsUpdateActionNote), action)),
+            ];
+            if let Some(e) = &self.update_error {
+                rows.push(("updateerror".into(), info_bar(&self.t(Text::DriverFailed), e, InfoBarSeverity::Error)));
+            }
+            // "Du hast die neueste Version (2.0.0) · zuletzt nachgesehen vor 2 Stunden", or what's new
+            let version = option_env!("RENEO_VERSION").and_then(reneo_core::update::Version::parse);
+            let status = &self.update_status;
+            let headline = match (&status.available, version) {
+                (_, None) => self.t(Text::UpdateDevelopment),
+                (Some((newer, _)), _) => text(self.language(), Text::UpdateAvailable, &[newer]),
+                (None, _) if status.no_release => self.t(Text::UpdateNoRelease),
+                (None, Some(version)) => text(self.language(), Text::UpdateLatest, &[&version]),
+            };
+            let checked = match status.last_check {
+                Some(when) => {
+                    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+                    text(self.language(), Text::UpdateLastCheck, &[&(now.saturating_sub(when) / 3600)])
+                }
+                None => self.t(Text::UpdateNeverChecked),
+            };
+            let line = note(&format!("{headline} · {checked}")).grid_column(0).vertical_alignment(VerticalAlignment::Center);
+            let button = if status.available.as_ref().is_some_and(|(_, downloaded)| *downloaded) {
+                Button::new().style(ButtonStyle::Accent).is_enabled(!self.update_busy).on_click(context.message(Message::InstallUpdate)).content(self.t(Text::UpdateInstallNow))
+            } else {
+                let label = if self.update_busy { Text::SettingsChecking } else { Text::SettingsCheckNow };
+                Button::new().is_enabled(!self.update_busy && version.is_some()).on_click(context.message(Message::CheckForUpdates)).content(self.t(label))
+            };
+            let button = Border::new().grid_column(1).content(button);
+            rows.push(("status".into(), Grid::new().columns([GridLength::STAR, GridLength::Auto]).column_spacing(16.0).margin(Thickness::from(4.0)).children((line, button))));
             rows
         }
 
@@ -679,6 +785,11 @@ mod window {
             let detail = if detail == title { String::new() } else { self.t(detail) };
             setting_row(&self.t(title), &detail, toggle)
         }
+    }
+
+    /// update.json, next to config.json
+    fn update_state(settings: &Settings) -> PathBuf {
+        settings.path().with_file_name("update.json")
     }
 
     /// A combo box whose choices are JSON strings for one setting
