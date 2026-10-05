@@ -39,13 +39,15 @@ pub struct AccessibleKey {
     pub top: f32,
     pub width: f32,
     pub height: f32,
+    /// Can be pressed through the invoke pattern (flyout controls, the keyboard's buttons), not just read (keys)
+    pub invokable: bool,
 }
 
 /// The elements of the last drawn frame and the window's name, read by the providers
 pub struct AccessibleState {
     pub name: String,
     pub keys: Vec<AccessibleKey>,
-    /// Elements can be pressed (flyout buttons); called with the element's index. `None` for display only (OSK keys).
+    /// Presses an invokable element; called with the element's index
     pub invoke: Option<fn(usize)>,
 }
 
@@ -181,7 +183,8 @@ impl IRawElementProviderSimple_Impl for Key_Impl {
     }
 
     fn GetPatternProvider(&self, pattern: UIA_PATTERN_ID) -> Result<windows::core::IUnknown> {
-        match (pattern, (self.state)().and_then(|state| state.invoke)) {
+        let invoke = (self.state)().and_then(|state| state.invoke.filter(|_| state.keys.get(self.index).is_some_and(|key| key.invokable)));
+        match (pattern, invoke) {
             (UIA_InvokePatternId, Some(invoke)) => Ok(Invoker { index: self.index, invoke }.into()),
             _ => none(),
         }

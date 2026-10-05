@@ -262,7 +262,20 @@ struct Osk {
 
 /// The keyboard's state for screen readers
 fn accessible_state() -> Option<AccessibleState> {
-    with_osk(|osk| AccessibleState { name: window_title(osk.setup.language), keys: osk.accessible.clone(), invoke: None })
+    with_osk(|osk| AccessibleState { name: window_title(osk.setup.language), keys: osk.accessible.clone(), invoke: Some(invoke_from_screen_reader) })
+}
+
+/// The status bar buttons follow the keys in the accessible list
+fn invoke_from_screen_reader(index: usize) {
+    with_osk(|osk| {
+        let first_button = osk.accessible.len().saturating_sub(3);
+        match index.checked_sub(first_button) {
+            Some(BUTTON_SMALLER) => osk.scale(1.0 / SCALE_STEP),
+            Some(BUTTON_LARGER) => osk.scale(SCALE_STEP),
+            Some(BUTTON_CLOSE) => osk.set_visible(false),
+            _ => {}
+        }
+    });
 }
 
 fn window_title(language: Language) -> String {
@@ -609,6 +622,7 @@ impl Osk {
                     top: r.top,
                     width: r.right - r.left,
                     height: r.bottom - r.top,
+                    invokable: false,
                 }
             })
             .collect();
@@ -629,6 +643,20 @@ impl Osk {
             draw_split(rt, &frame, &scene)?;
             target.EndDraw(None, None)
         };
+        let buttons = [Text::OskSmaller, Text::OskLarger, Text::OskClose];
+        for (i, (rect, name)) in self.buttons.iter().zip(buttons).enumerate() {
+            self.accessible.push(AccessibleKey {
+                id: format!("button-{i}"),
+                name: text(language, name, &[]),
+                description: String::new(),
+                status: String::new(),
+                left: rect.left,
+                top: rect.top,
+                width: rect.right - rect.left,
+                height: rect.bottom - rect.top,
+                invokable: true,
+            });
+        }
         if result.is_err() {
             // The device was lost (e.g. driver update): recreate everything on the next paint
             self.target = None;

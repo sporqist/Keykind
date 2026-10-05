@@ -199,3 +199,5 @@ flyout-off = aus
 flyout-selected = ausgewählt
 settings-ortholinear = Ortholinear
 settings-ortholinear-note = Tasten in geraden Spalten statt versetzt, wie auf ortholinearen Tastaturen
+osk-smaller = Bildschirmtastatur verkleinern
+osk-larger = Bildschirmtastatur vergrößern

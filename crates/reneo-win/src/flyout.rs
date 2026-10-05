@@ -771,6 +771,7 @@ impl Flyout {
                 top: c.rect.top,
                 width: c.rect.right - c.rect.left,
                 height: c.rect.bottom - c.rect.top,
+                invokable: true,
             })
             .collect();
         let name = match self.page {
