@@ -97,6 +97,9 @@ pub fn run(data_dir: PathBuf, setup: Setup, log_dir: PathBuf) -> Result<(), Box<
     // The hook only reports key presses while the on-screen keyboard shows them
     let status = Arc::clone(&hook.status);
     osk::on_visibility_change(move |visible| status.osk_visible.store(visible, Ordering::Relaxed));
+    // Keys tapped on the interactive on-screen keyboard go to the hook like physical ones
+    let keys = hook.key_sender();
+    osk::set_key_sink(move |scan, down| keys.send(scan, down));
 
     let icons = TrayIcons::load();
     let mut tray = TrayIcon::new(hwnd, TRAY_ICON_ID, icons.as_ref().map(|i| i.get(TrayState::Active)).unwrap_or_default());

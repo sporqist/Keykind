@@ -201,3 +201,4 @@ settings-ortholinear = Ortholinear
 settings-ortholinear-note = Keys in straight columns instead of staggered, like on ortholinear keyboards
 osk-smaller = Make the on-screen keyboard smaller
 osk-larger = Make the on-screen keyboard larger
+osk-interactive = Tap to type

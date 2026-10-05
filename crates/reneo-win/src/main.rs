@@ -158,6 +158,11 @@ mod startup {
             mirroring: option("mirror"),
         };
         crate::osk::toggle(&osk_setup, state);
+        // "interactive": typing by tapping, the keys it would send are printed instead
+        if option("interactive") {
+            crate::osk::set_key_sink(|scan, down| eprintln!("key {scan} {}", if down { "down" } else { "up" }));
+            crate::osk::debug_set_interactive(true);
+        }
         let mut msg = MSG::default();
         // SAFETY: a thread timer and a standard message loop
         unsafe {

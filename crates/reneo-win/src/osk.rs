@@ -42,7 +42,7 @@ use windows::Win32::Graphics::Dwm::{
 };
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Graphics::Gdi::{
-    BeginPaint, EndPaint, GetMonitorInfoW, InvalidateRect, MonitorFromRect, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    BeginPaint, EndPaint, GetMonitorInfoW, ScreenToClient, InvalidateRect, MonitorFromRect, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
     MONITOR_DEFAULTTONULL,
     PAINTSTRUCT,
 };
@@ -50,14 +50,17 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
 use windows::Win32::UI::Controls::MARGINS;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
-use windows::Win32::UI::Input::KeyboardAndMouse::{TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT};
+use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT};
+use windows::Win32::UI::Input::Pointer::GetPointerType;
+use windows::Win32::UI::WindowsAndMessaging::{POINTER_INPUT_TYPE, PT_MOUSE};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, GetClientRect, GetWindowRect, KillTimer, RegisterClassW, SetTimer, SetWindowPos,
     ShowWindow, SystemParametersInfoW, SPI_GETCLIENTAREAANIMATION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WM_TIMER,
     HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTCAPTION, HTCLIENT, HTLEFT, HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT,
     HWND_TOPMOST, MA_NOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE, SW_SHOWNOACTIVATE,
     WMSZ_BOTTOM, WMSZ_TOP, WMSZ_TOPLEFT, WMSZ_TOPRIGHT, WM_CLOSE, WM_DPICHANGED,
-    WM_EXITSIZEMOVE, WM_GETOBJECT, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_NCCALCSIZE, WM_NCHITTEST, WM_PAINT, WM_SETTINGCHANGE, WM_SIZE, WM_SIZING,
+    WM_CAPTURECHANGED, WM_EXITSIZEMOVE, WM_GETOBJECT, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE,
+    WM_POINTERCAPTURECHANGED, WM_POINTERDOWN, WM_POINTERUP, WM_NCCALCSIZE, WM_NCHITTEST, WM_PAINT, WM_SETTINGCHANGE, WM_SIZE, WM_SIZING,
     WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WS_THICKFRAME,
 };
 
@@ -68,6 +71,10 @@ const WM_MOUSELEAVE: u32 = 0x02A3;
 const BUTTON_SMALLER: usize = 0;
 const BUTTON_LARGER: usize = 1;
 const BUTTON_CLOSE: usize = 2;
+/// Toggles typing by clicking and touching the keys
+const BUTTON_INTERACTIVE: usize = 3;
+/// Pointer id used for the mouse (touch and pen pointers have their own ids)
+const MOUSE_POINTER: u32 = u32::MAX;
 /// Each click on + or − scales the keyboard by this factor
 const SCALE_STEP: f32 = 1.12;
 /// The smallest key size, in pixels at 96 DPI
@@ -103,9 +110,24 @@ pub struct OskState {
 }
 
 type VisibilityListener = Box<dyn Fn(bool)>;
+type KeySink = Box<dyn Fn(Scancode, bool)>;
 
 thread_local! {
     static VISIBILITY_LISTENER: RefCell<Option<VisibilityListener>> = const { RefCell::new(None) };
+    static KEY_SINK: RefCell<Option<KeySink>> = const { RefCell::new(None) };
+}
+
+/// Where the interactive keyboard sends its key presses (the hook thread)
+pub fn set_key_sink(sink: impl Fn(Scancode, bool) + 'static) {
+    KEY_SINK.with(|cell| *cell.borrow_mut() = Some(Box::new(sink)));
+}
+
+fn send_key(scan: Scancode, down: bool) {
+    KEY_SINK.with(|cell| {
+        if let Some(sink) = cell.borrow().as_ref() {
+            sink(scan, down);
+        }
+    });
 }
 
 /// Called whenever the keyboard is shown or hidden (also by its own close button)
@@ -155,6 +177,12 @@ pub fn update(state: OskState) {
             }
         }
     });
+}
+
+/// For the debug preview: switches interactive mode on
+#[cfg(debug_assertions)]
+pub fn debug_set_interactive(interactive: bool) {
+    with_osk(|osk| osk.set_interactive(interactive));
 }
 
 /// New layouts and settings after a reload
@@ -248,8 +276,19 @@ struct Osk {
     target: Option<ID2D1HwndRenderTarget>,
     /// Text formats for the current unit size: labels, small labels, status bar and headers
     formats: Option<(f32, [IDWriteTextFormat; 4])>,
-    /// Smaller, larger and close buttons in client pixels, for hit testing
-    buttons: [D2D_RECT_F; 3],
+    /// Smaller, larger, close and interactive buttons in client pixels, for hit testing
+    buttons: [D2D_RECT_F; 4],
+    /// Typing by clicking and touching the keys is on
+    interactive: bool,
+    /// Drawn keys of the last frame, for hit testing in interactive mode (same order as the accessible keys)
+    key_hits: Vec<(D2D_RECT_F, Scancode, bool)>,
+    /// Keys held by a pointer (mouse, finger, pen), by pointer id
+    held_by_pointer: HashMap<u32, Scancode>,
+    /// Modifiers tapped on their own: they stay down until the next other key is released, so one pointer can type
+    /// shifted or layer 3 characters
+    latched: Vec<Scancode>,
+    /// A modifier went down and no other key since: releasing it latches it
+    latch_candidate: Option<Scancode>,
     /// The button under the mouse
     hover: Option<usize>,
     /// Layer change in progress: the state faded from, and when the fade started
@@ -268,12 +307,20 @@ fn accessible_state() -> Option<AccessibleState> {
 /// The status bar buttons follow the keys in the accessible list
 fn invoke_from_screen_reader(index: usize) {
     with_osk(|osk| {
-        let first_button = osk.accessible.len().saturating_sub(3);
+        let first_button = osk.accessible.len().saturating_sub(4);
         match index.checked_sub(first_button) {
             Some(BUTTON_SMALLER) => osk.scale(1.0 / SCALE_STEP, BUTTON_SMALLER),
             Some(BUTTON_LARGER) => osk.scale(SCALE_STEP, BUTTON_LARGER),
             Some(BUTTON_CLOSE) => osk.set_visible(false),
-            _ => {}
+            Some(BUTTON_INTERACTIVE) => osk.set_interactive(!osk.interactive),
+            Some(_) => {}
+            // A key, in interactive mode: a tap
+            None => {
+                if let (true, Some(&(_, scan, modifier))) = (osk.interactive, osk.key_hits.get(index)) {
+                    osk.press(MOUSE_POINTER, scan, modifier);
+                    osk.release(MOUSE_POINTER);
+                }
+            }
         }
     });
 }
@@ -375,8 +422,13 @@ impl Osk {
             dwrite,
             target: None,
             formats: None,
-            buttons: [D2D_RECT_F::default(); 3],
+            buttons: [D2D_RECT_F::default(); 4],
             hover: None,
+            interactive: false,
+            key_hits: Vec::new(),
+            held_by_pointer: HashMap::new(),
+            latched: Vec::new(),
+            latch_candidate: None,
             fade: None,
             accessible: Vec::new(),
             uia_root: None,
@@ -391,6 +443,9 @@ impl Osk {
     fn set_visible(&mut self, visible: bool) {
         self.visible = visible;
         self.hover = None;
+        if !visible {
+            self.release_all();
+        }
         VISIBILITY_LISTENER.with(|cell| {
             if let Some(listener) = cell.borrow().as_ref() {
                 listener(visible);
@@ -443,12 +498,13 @@ impl Osk {
     /// Centred at the bottom of the monitor's work area, like the D version
     /// Puts the window where it was last time, if that's still on a screen. Only the width is stored; the height
     /// follows from the aspect ratio, which can have changed (numpad, ortholinear).
-    fn restore_placement(&self) -> bool {
+    fn restore_placement(&mut self) -> bool {
         let Some(path) = &self.setup.window_file else { return false };
         let Ok(text) = std::fs::read_to_string(path) else { return false };
         let Ok(json) = serde_json::from_str::<serde_json::Value>(&text) else { return false };
         let number = |key: &str| json.get(key).and_then(serde_json::Value::as_i64).and_then(|v| i32::try_from(v).ok());
         let (Some(left), Some(top), Some(width)) = (number("left"), number("top"), number("width")) else { return false };
+        self.interactive = json.get("interactive").and_then(serde_json::Value::as_bool).unwrap_or(false);
         let height = self.height_for_width(width);
         let rect = RECT { left, top, right: left + width, bottom: top + height };
         // SAFETY: plain FFI calls with valid pointers and our own window
@@ -469,7 +525,7 @@ impl Osk {
         if unsafe { GetWindowRect(self.hwnd, &mut rect) }.is_err() {
             return;
         }
-        let json = serde_json::json!({ "left": rect.left, "top": rect.top, "width": rect.right - rect.left });
+        let json = serde_json::json!({ "left": rect.left, "top": rect.top, "width": rect.right - rect.left, "interactive": self.interactive });
         if let Err(e) = std::fs::write(path, format!("{json:#}\n")) {
             debug_log!("Could not save the on-screen keyboard's position: {e}");
         }
@@ -614,6 +670,17 @@ impl Osk {
         let status = frame.status_rect(units_w);
         let layout_name = layout.map(|layout| layout.name.clone());
         let language = self.setup.language;
+        let modifiers = layout.map(|layout| &layout.modifiers);
+        self.key_hits = scene
+            .keys
+            .iter()
+            .filter(|key| !key.label.trim().is_empty())
+            .map(|key| {
+                let r = frame.key_rect(key.x, key.y, key.w, key.h);
+                (r, key.scan, modifiers.is_some_and(|m| m.contains_key(&key.scan)))
+            })
+            .collect();
+        let interactive = self.interactive;
         self.accessible = scene
             .keys
             .iter()
@@ -629,7 +696,7 @@ impl Osk {
                     top: r.top,
                     width: r.right - r.left,
                     height: r.bottom - r.top,
-                    invokable: false,
+                    invokable: interactive,
                 }
             })
             .collect();
@@ -639,7 +706,7 @@ impl Osk {
             target.BeginDraw();
             target.Clear(Some(&color(Rgba { r: 0.0, g: 0.0, b: 0.0, a: 0.0 })));
             let rt: &ID2D1RenderTarget = &target;
-            self.buttons = draw_status(rt, &self.dwrite, &formats[2], &scene, status, layout_name.as_deref(), &self.state, self.setup.language, self.dark, self.hover)?;
+            self.buttons = draw_status(rt, &self.dwrite, &formats[2], &scene, status, layout_name.as_deref(), &self.state, self.setup.language, self.dark, self.hover, self.interactive)?;
             for header in &scene.headers {
                 draw_header(rt, &formats[3], &frame, header, self.setup.language)?;
             }
@@ -650,7 +717,7 @@ impl Osk {
             draw_split(rt, &frame, &scene)?;
             target.EndDraw(None, None)
         };
-        let buttons = [Text::OskSmaller, Text::OskLarger, Text::OskClose];
+        let buttons = [Text::OskSmaller, Text::OskLarger, Text::OskClose, Text::OskInteractive];
         for (i, (rect, name)) in self.buttons.iter().zip(buttons).enumerate() {
             self.accessible.push(AccessibleKey {
                 id: format!("button-{i}"),
@@ -720,6 +787,7 @@ impl Osk {
             (_, _, true, _) => HTTOP,
             (.., true) => HTBOTTOM,
             _ if self.button_at(x as f32, y as f32).is_some() => HTCLIENT,
+            _ if self.interactive && self.key_at(x as f32, y as f32).is_some() => HTCLIENT,
             // Everything else drags the window
             _ => HTCAPTION,
         };
@@ -728,6 +796,63 @@ impl Osk {
 
     fn button_at(&self, x: f32, y: f32) -> Option<usize> {
         self.buttons.iter().position(|rect| contains(*rect, x, y))
+    }
+
+    fn key_at(&self, x: f32, y: f32) -> Option<(Scancode, bool)> {
+        self.key_hits.iter().find(|(rect, _, _)| contains(*rect, x, y)).map(|(_, scan, modifier)| (*scan, *modifier))
+    }
+
+    fn set_interactive(&mut self, interactive: bool) {
+        self.interactive = interactive;
+        if !interactive {
+            self.release_all();
+        }
+        self.save_placement();
+        self.redraw();
+    }
+
+    /// A pointer went down on a key
+    fn press(&mut self, pointer: u32, scan: Scancode, modifier: bool) {
+        if let Some(previous) = self.held_by_pointer.remove(&pointer) {
+            send_key(previous, false);
+        }
+        // Tapping a latched modifier again releases it
+        if let Some(i) = self.latched.iter().position(|latched| *latched == scan) {
+            self.latched.remove(i);
+            send_key(scan, false);
+            return;
+        }
+        self.latch_candidate = modifier.then_some(scan);
+        self.held_by_pointer.insert(pointer, scan);
+        send_key(scan, true);
+    }
+
+    /// The pointer that pressed a key went up (or was lost)
+    fn release(&mut self, pointer: u32) {
+        let Some(scan) = self.held_by_pointer.remove(&pointer) else { return };
+        let modifier = self.key_hits.iter().any(|(_, s, m)| *s == scan && *m);
+        if modifier && self.latch_candidate == Some(scan) {
+            // Tapped on its own: stays down for the next key
+            self.latch_candidate = None;
+            self.latched.push(scan);
+            return;
+        }
+        send_key(scan, false);
+        if !modifier {
+            for latched in std::mem::take(&mut self.latched) {
+                send_key(latched, false);
+            }
+        }
+    }
+
+    fn release_all(&mut self) {
+        for (_, scan) in std::mem::take(&mut self.held_by_pointer) {
+            send_key(scan, false);
+        }
+        for scan in std::mem::take(&mut self.latched) {
+            send_key(scan, false);
+        }
+        self.latch_candidate = None;
     }
 
     /// Keeps the aspect ratio while the user resizes
@@ -885,7 +1010,8 @@ unsafe fn draw_status(
     language: Language,
     dark: bool,
     hover: Option<usize>,
-) -> windows::core::Result<[D2D_RECT_F; 3]> {
+    interactive: bool,
+) -> windows::core::Result<[D2D_RECT_F; 4]> {
     let height = rect.bottom - rect.top;
     let neutral = if dark { Rgba::oklch(1.0, 0.0, 0.0).with_alpha(0.10) } else { Rgba::oklch(0.0, 0.0, 0.0).with_alpha(0.06) };
     let mut chips: Vec<(String, Rgba, Rgba)> = Vec::new();
@@ -919,11 +1045,17 @@ unsafe fn draw_status(
         let larger = D2D_RECT_F { left: close.left - gap - width, right: close.left - gap, ..rect };
         let smaller = D2D_RECT_F { left: larger.left - width, right: larger.left, ..rect };
         let pill = D2D_RECT_F { left: smaller.left, right: larger.right, ..rect };
+        // "Antippen": typing by clicking and touching the keys, accent while on
+        let toggle_text = text(language, Text::OskInteractive, &[]);
+        let toggle_width = measure(dwrite, format, &toggle_text)? + height * 0.9;
+        let toggle = D2D_RECT_F { left: smaller.left - gap - toggle_width, right: smaller.left - gap, ..rect };
+        let (toggle_fill, toggle_fg) = if interactive { (scene.accent, scene.accent_text) } else { (neutral, scene.text) };
+        rounded(rt, toggle, height / 2.0, if hover == Some(BUTTON_INTERACTIVE) && !interactive { neutral.with_alpha(neutral.a * 2.0) } else { toggle_fill }, None)?;
+        label(rt, format, &toggle_text, toggle, toggle_fg)?;
         rounded(rt, pill, height / 2.0, neutral, None)?;
         let divider = rt.CreateSolidColorBrush(&color(scene.text.with_alpha(0.25)), None)?;
         rt.DrawLine(Vector2 { X: larger.left, Y: rect.top + height * 0.25 }, Vector2 { X: larger.left, Y: rect.bottom - height * 0.25 }, &divider, 1.0, None);
-        let buttons = [smaller, larger, close];
-        for (i, (glyph, rect)) in ["−", "+", "✕"].into_iter().zip(buttons).enumerate() {
+        for (i, (glyph, rect)) in ["−", "+", "✕"].into_iter().zip([smaller, larger, close]).enumerate() {
             let hovered = hover == Some(i);
             let fg = match (hovered, i) {
                 (true, BUTTON_CLOSE) => {
@@ -939,7 +1071,7 @@ unsafe fn draw_status(
             };
             label(rt, format, glyph, rect, fg)?;
         }
-        Ok(buttons)
+        Ok([smaller, larger, close, toggle])
     }
 }
 
@@ -1013,15 +1145,68 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
             with_osk(|osk| osk.redraw());
             return LRESULT(0);
         }
-        WM_LBUTTONUP => {
+        WM_LBUTTONDOWN => {
             let (x, y) = (f32::from(lparam.0 as u16 as i16), f32::from((lparam.0 >> 16) as u16 as i16));
-            with_osk(|osk| match osk.button_at(x, y) {
-                Some(BUTTON_SMALLER) => osk.scale(1.0 / SCALE_STEP, BUTTON_SMALLER),
-                Some(BUTTON_LARGER) => osk.scale(SCALE_STEP, BUTTON_LARGER),
-                Some(BUTTON_CLOSE) => osk.set_visible(false),
-                _ => {}
+            with_osk(|osk| {
+                if let (true, None, Some((scan, modifier))) = (osk.interactive, osk.button_at(x, y), osk.key_at(x, y)) {
+                    osk.press(MOUSE_POINTER, scan, modifier);
+                    // SAFETY: our own window; keeps the release even if the mouse leaves the key
+                    unsafe { SetCapture(hwnd) };
+                }
             });
             return LRESULT(0);
+        }
+        WM_LBUTTONUP => {
+            let (x, y) = (f32::from(lparam.0 as u16 as i16), f32::from((lparam.0 >> 16) as u16 as i16));
+            with_osk(|osk| {
+                if osk.held_by_pointer.contains_key(&MOUSE_POINTER) {
+                    osk.release(MOUSE_POINTER);
+                    // SAFETY: plain FFI call
+                    let _ = unsafe { ReleaseCapture() };
+                    return;
+                }
+                match osk.button_at(x, y) {
+                    Some(BUTTON_SMALLER) => osk.scale(1.0 / SCALE_STEP, BUTTON_SMALLER),
+                    Some(BUTTON_LARGER) => osk.scale(SCALE_STEP, BUTTON_LARGER),
+                    Some(BUTTON_CLOSE) => osk.set_visible(false),
+                    Some(BUTTON_INTERACTIVE) => osk.set_interactive(!osk.interactive),
+                    _ => {}
+                }
+            });
+            return LRESULT(0);
+        }
+        WM_CAPTURECHANGED => {
+            with_osk(|osk| osk.release(MOUSE_POINTER));
+        }
+        // Touch and pen: every finger is its own pointer, so one finger can hold M3 while another taps. The mouse is
+        // left to the messages above.
+        WM_POINTERDOWN | WM_POINTERUP | WM_POINTERCAPTURECHANGED => {
+            let pointer = u32::from(wparam.0 as u16);
+            let mut kind = POINTER_INPUT_TYPE::default();
+            // SAFETY: plain FFI call with a valid out pointer
+            let is_mouse = unsafe { GetPointerType(pointer, &mut kind) }.is_ok() && kind == PT_MOUSE;
+            if !is_mouse {
+                let mut point = POINT { x: i32::from(lparam.0 as u16 as i16), y: i32::from((lparam.0 >> 16) as u16 as i16) };
+                // SAFETY: our own window
+                let _ = unsafe { ScreenToClient(hwnd, &mut point) };
+                let handled = with_osk(|osk| match msg {
+                    WM_POINTERDOWN => match (osk.interactive, osk.key_at(point.x as f32, point.y as f32)) {
+                        (true, Some((scan, modifier))) => {
+                            osk.press(pointer, scan, modifier);
+                            true
+                        }
+                        _ => false,
+                    },
+                    _ => {
+                        let held = osk.held_by_pointer.contains_key(&pointer);
+                        osk.release(pointer);
+                        held
+                    }
+                });
+                if handled == Some(true) {
+                    return LRESULT(0);
+                }
+            }
         }
         // Only the buttons are client area, so mouse moves arrive only over them
         WM_MOUSEMOVE => {

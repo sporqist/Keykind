@@ -23,6 +23,7 @@ use windows::core::{s, w, BOOL};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32};
 use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
+use windows::Win32::UI::Input::KeyboardAndMouse::{MapVirtualKeyExW, MAPVK_VSC_TO_VK_EX};
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetForegroundWindow, GetMessageW,
     InternalGetWindowText, KillTimer,
@@ -83,6 +84,8 @@ pub enum Command {
     SelectStandaloneLayout(usize),
     /// New layouts and settings; keeps the enabled state and one-handed mode
     Reload(Box<Engine>, HookConfig),
+    /// A key pressed or released on the interactive on-screen keyboard, handled like a physical key
+    VirtualKey(Scancode, bool),
     Quit,
 }
 
@@ -171,10 +174,12 @@ impl HookThread {
     }
 
     pub fn send(&self, command: Command) {
-        if self.commands.send(command).is_ok() {
-            // SAFETY: plain FFI call; if the window is gone, the thread has ended and the command is moot
-            let _ = unsafe { PostMessageW(Some(HWND(self.hwnd as _)), WM_HOOK_COMMAND, WPARAM(0), LPARAM(0)) };
-        }
+        send_command(&self.commands, self.hwnd, command);
+    }
+
+    /// For the on-screen keyboard: sends its key presses to the hook thread
+    pub fn key_sender(&self) -> KeySender {
+        KeySender { commands: self.commands.clone(), hwnd: self.hwnd }
     }
 
     /// Removes the hook, restores Numlock and waits for the thread to end
@@ -183,6 +188,26 @@ impl HookThread {
         if let Some(join) = self.join.take() {
             let _ = join.join();
         }
+    }
+}
+
+/// Sends key presses of the interactive on-screen keyboard to the hook thread
+#[derive(Clone)]
+pub struct KeySender {
+    commands: Sender<Command>,
+    hwnd: isize,
+}
+
+impl KeySender {
+    pub fn send(&self, scan: Scancode, down: bool) {
+        send_command(&self.commands, self.hwnd, Command::VirtualKey(scan, down));
+    }
+}
+
+fn send_command(commands: &Sender<Command>, hwnd: isize, command: Command) {
+    if commands.send(command).is_ok() {
+        // SAFETY: plain FFI call; if the window is gone, the thread has ended and the command is moot
+        let _ = unsafe { PostMessageW(Some(HWND(hwnd as _)), WM_HOOK_COMMAND, WPARAM(0), LPARAM(0)) };
     }
 }
 
@@ -436,6 +461,31 @@ impl HookState {
         eat
     }
 
+    /// A key from the interactive on-screen keyboard: goes through the engine like a physical key, so layers,
+    /// Compose and locks work. What the engine lets through is sent as the native key.
+    fn virtual_key(&mut self, scan: Scancode, down: bool) {
+        let hkl = self.locale.map(|i| self.native.get(i).hkl).or_else(detect::foreground_input_locale);
+        let extended = if scan.extended { 0xE000 } else { 0 };
+        // SAFETY: plain FFI call
+        let vk = unsafe { MapVirtualKeyExW(u32::from(scan.code) | extended, MAPVK_VSC_TO_VK_EX, hkl) } as u16;
+        let pressed_changed = self.pressed.set(scan, down);
+        let mut eat = false;
+        if self.should_remap() {
+            let event = KeyEvent { vk, scan, down, injected: false };
+            log_key_event(&self.engine, &event);
+            self.out.clear();
+            let mut platform = NativePlatform { table: self.locale.map(|i| &self.native.get(i).table) };
+            eat = self.engine.handle(&event, &mut platform, &mut self.out);
+            self.flush();
+        }
+        if !eat {
+            self.injector.send_batch(&[Input::Key { vk, scan, down }]);
+        }
+        if pressed_changed {
+            self.report_pressed();
+        }
+    }
+
     /// Redraws the on-screen keyboard with the pressed keys, if it's shown
     fn report_pressed(&self) {
         if self.status.osk_visible.load(Ordering::Relaxed) {
@@ -665,6 +715,7 @@ impl HookState {
                     }
                 }
                 Command::Reload(engine, config) => self.reload(*engine, config),
+                Command::VirtualKey(scan, down) => self.virtual_key(scan, down),
                 Command::Quit => {
                     self.set_enabled(false);
                     // SAFETY: our own window; WM_DESTROY ends the message loop
