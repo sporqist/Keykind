@@ -6,7 +6,7 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::SystemInformation::GetTickCount;
 use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
 use windows::Win32::UI::Shell::{
-    Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NIM_SETVERSION,
+    Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIIF_LARGE_ICON, NIIF_USER, NIF_SHOWTIP, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NIM_SETVERSION,
     NOTIFYICONDATAW, NOTIFYICONDATAW_0, NOTIFYICON_VERSION_4,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -22,6 +22,8 @@ pub const WM_TRAYICON: u32 = WM_USER + 10;
 pub const NIN_KEYSELECT: u32 = WM_USER + 1;
 /// The icon was clicked with the left mouse button
 pub const NIN_SELECT: u32 = WM_USER;
+/// The user clicked a notification of the icon
+pub const NIN_BALLOONUSERCLICK: u32 = WM_USER + 5;
 
 // ─── Icons ─────────────────────────────────────────────────────────────────────
 
@@ -137,6 +139,22 @@ impl TrayIcon {
         self.data.szTip = [0; 128];
         self.data.szTip[..units.len()].copy_from_slice(&units);
         self.modify();
+    }
+
+    /// Shows a Windows notification from the icon (a click on it arrives as [`NIN_BALLOONUSERCLICK`])
+    pub fn notify(&mut self, title: &str, message: &str) {
+        let copy = |target: &mut [u16], text: &str| {
+            let units: Vec<u16> = text.encode_utf16().take(target.len() - 1).collect();
+            target.fill(0);
+            target[..units.len()].copy_from_slice(&units);
+        };
+        copy(&mut self.data.szInfoTitle, title);
+        copy(&mut self.data.szInfo, message);
+        self.data.dwInfoFlags = NIIF_USER | NIIF_LARGE_ICON;
+        self.data.uFlags |= NIF_INFO;
+        self.modify();
+        // Only this once; later changes (icon, tooltip) mustn't repeat the notification
+        self.data.uFlags &= !NIF_INFO;
     }
 
     pub fn set_icon(&mut self, icon: HICON) {

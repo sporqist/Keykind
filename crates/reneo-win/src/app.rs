@@ -20,10 +20,10 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, UnregisterHotK
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, ChangeWindowMessageFilterEx, CheckMenuRadioItem, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow,
-    DispatchMessageW, GetMessageW, MessageBoxW, PostQuitMessage, RegisterClassW, RegisterWindowMessageW,
-    SetMenuDefaultItem, TranslateMessage, HMENU, MB_ICONERROR, MB_OK, MENU_ITEM_FLAGS, MESSAGEBOX_STYLE, MF_BYPOSITION,
+    DispatchMessageW, GetMessageW, KillTimer, MessageBoxW, PostMessageW, PostQuitMessage, RegisterClassW, RegisterWindowMessageW,
+    SetMenuDefaultItem, SetTimer, TranslateMessage, HMENU, MB_ICONERROR, MB_ICONWARNING, MB_OK, MENU_ITEM_FLAGS, MESSAGEBOX_STYLE, MF_BYPOSITION,
     MF_CHECKED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, MSG, MSGFLT_ALLOW, SW_SHOWNORMAL, WM_CLOSE,
-    WM_CONTEXTMENU, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_HOTKEY, WM_SETTINGCHANGE,
+    WM_APP, WM_CONTEXTMENU, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_HOTKEY, WM_SETTINGCHANGE, WM_TIMER,
     WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 
@@ -32,7 +32,8 @@ use crate::flyout::{self, FlyoutAction, FlyoutData, WM_FLYOUT_ACTION};
 use crate::osk::{self, OskSetup, OskState};
 use crate::setup::{self, Setup};
 use crate::theme;
-use crate::tray::{TrayIcon, TrayIcons, TrayState, NIN_KEYSELECT, NIN_SELECT, WM_TRAYICON};
+use crate::tray::{TrayIcon, TrayIcons, TrayState, NIN_BALLOONUSERCLICK, NIN_KEYSELECT, NIN_SELECT, WM_TRAYICON};
+use crate::update;
 
 const TRAY_ICON_ID: u32 = 0x1000;
 
@@ -43,6 +44,7 @@ const ID_OSK: u32 = 0x1102;
 const ID_ONE_HANDED_MODE: u32 = 0x1103;
 const ID_OPEN_SETTINGS: u32 = 0x1104;
 const ID_OPEN_LOG_FOLDER: u32 = 0x1105;
+const ID_INSTALL_UPDATE: u32 = 0x1106;
 const ID_VERSION: u32 = 0x110E;
 const ID_QUIT: u32 = 0x110F;
 /// Plus the layout index
@@ -106,13 +108,30 @@ pub fn run(data_dir: PathBuf, setup: Setup, log_dir: PathBuf) -> Result<(), Box<
     let mut tray = TrayIcon::new(hwnd, TRAY_ICON_ID, icons.as_ref().map(|i| i.get(TrayState::Active)).unwrap_or_default());
     tray.show();
 
-    let mut app = App { hwnd, data_dir, config_dir, log_dir, config, layouts, osk, hook: Some(hook), tray, icons, taskbar_created, reload_settings, quitting: false };
+    let mut app = App {
+        hwnd,
+        data_dir,
+        config_dir,
+        log_dir,
+        config,
+        layouts,
+        osk,
+        hook: Some(hook),
+        tray,
+        icons,
+        taskbar_created,
+        reload_settings,
+        quitting: false,
+        updates: std::sync::mpsc::channel(),
+        notification: None,
+    };
     app.register_hotkeys();
     theme::apply_menu_theme(hwnd, app.config.dark_menus);
     app.refresh();
     if first_start {
         app.open_onboarding();
     }
+    app.start_updates();
     APP.with(|cell| *cell.borrow_mut() = Some(app));
 
     let mut msg = MSG::default();
@@ -168,6 +187,9 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
                 WM_CONTEXTMENU => {
                     with_app(|app| app.show_menu(anchor));
                 }
+                NIN_BALLOONUSERCLICK => {
+                    with_app(App::notification_clicked);
+                }
                 NIN_KEYSELECT => {
                     with_app(|app| {
                         if !app.tray.menu_just_closed() {
@@ -177,6 +199,18 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
                 }
                 _ => {}
             }
+            return LRESULT(0);
+        }
+        WM_UPDATE_DONE => {
+            with_app(App::update_finished);
+            return LRESULT(0);
+        }
+        WM_TIMER if wparam.0 == UPDATE_TIMER || wparam.0 == UPDATE_FIRST_TIMER => {
+            if wparam.0 == UPDATE_FIRST_TIMER {
+                // SAFETY: our own window and timer
+                let _ = unsafe { KillTimer(Some(hwnd), UPDATE_FIRST_TIMER) };
+            }
+            with_app(App::check_for_updates_if_due);
             return LRESULT(0);
         }
         WM_FLYOUT_ACTION => {
@@ -285,7 +319,25 @@ struct App {
     taskbar_created: u32,
     reload_settings: u32,
     quitting: bool,
+    /// A finished update check, from its background thread
+    updates: (std::sync::mpsc::Sender<Result<update::Outcome, String>>, std::sync::mpsc::Receiver<Result<update::Outcome, String>>),
+    /// What a click on the last notification does
+    notification: Option<NotificationClick>,
 }
+
+#[derive(Clone, Debug)]
+enum NotificationClick {
+    OpenPage(String),
+    Install,
+}
+
+/// Posted when an update check finished
+const WM_UPDATE_DONE: u32 = WM_APP + 18;
+/// Looks every hour whether a check is due (the interval itself comes from the settings)
+const UPDATE_TIMER: usize = 7;
+const UPDATE_TIMER_MS: u32 = 60 * 60 * 1000;
+/// The first look a minute after starting, when the network is likely up
+const UPDATE_FIRST_TIMER: usize = 8;
 
 impl App {
     fn status(&self) -> Snapshot {
@@ -407,6 +459,10 @@ impl App {
         // SAFETY: menus are created and filled by us; strings live until the call returns
         unsafe {
             let menu = CreatePopupMenu()?;
+            if let Some(version) = self.waiting_update() {
+                AppendMenuW(menu, MF_STRING, ID_INSTALL_UPDATE as usize, &item(Text::MenuInstallUpdate, &[&version]))?;
+                AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null())?;
+            }
             // In extension mode the layout is selected in Windows, so the submenu is disabled and says why
             if self.config.standalone_mode {
                 let layouts = CreatePopupMenu()?;
@@ -451,6 +507,7 @@ impl App {
             ID_OSK => osk::toggle(&self.osk, self.osk_state()),
             ID_ONE_HANDED_MODE => self.send(Command::ToggleOneHandedMode),
             ID_OPEN_SETTINGS => self.open_settings(),
+            ID_INSTALL_UPDATE => self.install_update(),
             ID_OPEN_LOG_FOLDER => {
                 let _ = std::fs::create_dir_all(&self.log_dir);
                 open_in_shell(self.hwnd, &self.log_dir, false);
@@ -470,6 +527,94 @@ impl App {
         match window {
             Some(window) if window.is_file() => open_in_shell(self.hwnd, &window, false),
             _ => open_in_shell(self.hwnd, &self.config_dir.join("config.json"), true),
+        }
+    }
+
+    fn update_state_path(&self) -> PathBuf {
+        self.config_dir.join("update.json")
+    }
+
+    /// Installs an update the user wanted at this start, then looks for new ones on a timer
+    fn start_updates(&mut self) {
+        let state = update::State::load(&self.update_state_path());
+        let pending = state.available.as_ref().is_some_and(|a| a.setup.is_some() && Some(a.version) > update::current_version());
+        if pending && self.config.update_action == reneo_core::update::UpdateAction::InstallAtNextStart {
+            self.install_update();
+        }
+        // SAFETY: our own window and timers
+        unsafe {
+            SetTimer(Some(self.hwnd), UPDATE_FIRST_TIMER, 60 * 1000, None);
+            SetTimer(Some(self.hwnd), UPDATE_TIMER, UPDATE_TIMER_MS, None);
+        }
+    }
+
+    /// Looks for a new release in the background if the settings say it's time (never for development builds)
+    fn check_for_updates_if_due(&mut self) {
+        let state = update::State::load(&self.update_state_path());
+        if update::current_version().is_none() || !self.config.update_check.due(state.last_check, update::now()) {
+            return;
+        }
+        let (sender, path, action, hwnd) = (self.updates.0.clone(), self.update_state_path(), self.config.update_action, self.hwnd.0 as isize);
+        std::thread::spawn(move || {
+            let mut state = update::State::load(&path);
+            let result = update::check(&update::https_get, update::current_version(), action, &update::download_dir(), &mut state);
+            state.save(&path);
+            let _ = sender.send(result);
+            // SAFETY: plain FFI call; if the window is gone, nobody waits for the result
+            let _ = unsafe { PostMessageW(Some(HWND(hwnd as _)), WM_UPDATE_DONE, WPARAM(0), LPARAM(0)) };
+        });
+    }
+
+    /// Tells about a new version or installs it, as the settings say
+    fn update_finished(&mut self) {
+        use reneo_core::update::UpdateAction;
+        let Ok(result) = self.updates.1.try_recv() else { return };
+        let available = match result {
+            Ok(update::Outcome::Available(available)) => available,
+            Ok(_) => return,
+            Err(e) => {
+                debug_log!("Update check failed: {e}");
+                return;
+            }
+        };
+        let language = self.language();
+        let title = text(language, Text::UpdateAvailable, &[&available.version]);
+        match (self.config.update_action, available.setup.is_some()) {
+            (UpdateAction::InstallNow, true) => self.install_update(),
+            (UpdateAction::InstallAtNextStart, true) => self.tray.notify(&title, &text(language, Text::UpdateAtNextStart, &[])),
+            (UpdateAction::DownloadAndAsk, true) => {
+                self.notification = Some(NotificationClick::Install);
+                self.tray.notify(&title, &text(language, Text::UpdateReady, &[]));
+            }
+            _ => {
+                self.notification = Some(NotificationClick::OpenPage(available.page.clone()));
+                self.tray.notify(&title, &text(language, Text::UpdateSeeNews, &[]));
+            }
+        }
+    }
+
+    fn notification_clicked(&mut self) {
+        match self.notification.take() {
+            Some(NotificationClick::Install) => self.install_update(),
+            Some(NotificationClick::OpenPage(page)) if page.starts_with("https://") => open_in_shell(self.hwnd, Path::new(&page), false),
+            _ => {}
+        }
+    }
+
+    /// The version of a downloaded update that waits to be installed
+    fn waiting_update(&self) -> Option<reneo_core::update::Version> {
+        let state = update::State::load(&self.update_state_path());
+        let available = state.available?;
+        (available.setup.is_some() && Some(available.version) > update::current_version()).then_some(available.version)
+    }
+
+    /// Runs the downloaded setup; it stops ReNeo and starts it again
+    fn install_update(&mut self) {
+        let state = update::State::load(&self.update_state_path());
+        let Some((setup, hash)) = state.available.and_then(|a| a.setup) else { return };
+        if let Err(e) = update::install(&setup, &hash) {
+            let language = self.language();
+            message_box(&text(language, Text::UpdateFailed, &[&e]), "ReNeo", MB_ICONWARNING);
         }
     }
 

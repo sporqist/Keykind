@@ -38,6 +38,8 @@ mod theme;
 mod tray;
 #[cfg(windows)]
 mod uia;
+#[cfg(windows)]
+mod update;
 
 use std::process::ExitCode;
 
@@ -54,6 +56,9 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("--driver") {
         return driver::cli(&args[1..]);
+    }
+    if args.first().map(String::as_str) == Some("--update") {
+        return update::cli(&args[1..]);
     }
     // Development builds can show the on-screen keyboard alone, without the keyboard hook, to look at the design
     #[cfg(debug_assertions)]
