@@ -1,4 +1,4 @@
-IDI_APPLICATION ICON "neo_enabled.ico"
+IDI_APPLICATION ICON "tray_active.ico"
 trayactive   ICON "tray_active.ico"
 traypaused   ICON "tray_paused.ico"
 traybypassed ICON "tray_bypassed.ico"

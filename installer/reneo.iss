@@ -32,7 +32,9 @@ ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.17763
 LicenseFile={#Source}\COPYING
 OutputBaseFilename=ReNeo-Setup-{#AppVersion}
-SetupIconFile=..\res\neo_enabled.ico
+SetupIconFile=..\res\tray_active.ico
+; The tile from the tray icon at the top right of every page, in two sizes for high DPI
+WizardSmallImageFile=..\res\setup_small_64.png,..\res\setup_small_128.png
 UninstallDisplayIcon={app}\reneo.exe
 UninstallDisplayName=ReNeo
 WizardStyle=modern
