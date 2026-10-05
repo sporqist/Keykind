@@ -47,7 +47,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 
-use crate::paint::{color, label, measure, rounded};
+use crate::paint::{color, draw_icon, ink_offset, label, measure, rounded};
 use crate::uia::{self, AccessibleKey, AccessibleState};
 
 // ─── Interface ─────────────────────────────────────────────────────────────────
@@ -646,7 +646,7 @@ impl Flyout {
 
             for (i, control) in self.controls.iter().enumerate() {
                 let hovered = self.hover == Some(i);
-                draw_control(rt, formats, &colors, control, hovered, s)?;
+                draw_control(rt, &self.dwrite, formats, &colors, control, hovered, s)?;
                 if self.focus == Some(i) {
                     let r = control.rect;
                     let ring = D2D1_ROUNDED_RECT {
@@ -802,9 +802,12 @@ fn font_installed(dwrite: &IDWriteFactory, family: &str) -> bool {
     }
 }
 
-unsafe fn draw_control(rt: &ID2D1RenderTarget, formats: &Formats, colors: &Palette, control: &Control, hovered: bool, s: f32) -> windows::core::Result<()> {
+unsafe fn draw_control(rt: &ID2D1RenderTarget, dwrite: &IDWriteFactory, formats: &Formats, colors: &Palette, control: &Control, hovered: bool, s: f32) -> windows::core::Result<()> {
     let r = control.rect;
     let plain = |hovered: bool| if hovered { colors.hover } else { colors.fill };
+    // Icons next to text line up with the middle of its capitals
+    // SAFETY: valid factory and format
+    let caps = unsafe { ink_offset(dwrite, &formats.body, "H", r.bottom - r.top)? };
     // SAFETY: valid render target inside BeginDraw
     unsafe {
         match control.kind {
@@ -833,7 +836,7 @@ unsafe fn draw_control(rt: &ID2D1RenderTarget, formats: &Formats, colors: &Palet
                 label(rt, &formats.body, &control.caption, caption, colors.text)?;
                 label(rt, &formats.body_right, &control.detail, caption, colors.dim)?;
                 let chevron = D2D_RECT_F { left: r.right - 32.0 * s, right: r.right - 6.0 * s, ..r };
-                label(rt, &formats.glyph, control.icon, chevron, colors.dim)?;
+                draw_icon(rt, dwrite, &formats.glyph, control.icon, chevron, caps, colors.dim)?;
             }
             Kind::Tile => {
                 let (fill, fg) = if control.on {
@@ -843,7 +846,7 @@ unsafe fn draw_control(rt: &ID2D1RenderTarget, formats: &Formats, colors: &Palet
                 };
                 rounded(rt, r, 8.0 * s, fill, None)?;
                 let icon = D2D_RECT_F { top: r.top + 8.0 * s, bottom: r.top + 36.0 * s, ..r };
-                label(rt, &formats.icon, control.icon, icon, fg)?;
+                draw_icon(rt, dwrite, &formats.icon, control.icon, icon, 0.0, fg)?;
                 let caption = D2D_RECT_F { top: r.top + 36.0 * s, bottom: r.bottom - 6.0 * s, ..r };
                 label(rt, &formats.centered, &control.caption, caption, fg)?;
             }
@@ -862,14 +865,14 @@ unsafe fn draw_control(rt: &ID2D1RenderTarget, formats: &Formats, colors: &Palet
                 } else {
                     (D2D_RECT_F { left: r.left + 10.0 * s, right: r.left + 30.0 * s, ..r }, D2D_RECT_F { left: r.left + 36.0 * s, right: r.right - 6.0 * s, ..r })
                 };
-                label(rt, &formats.glyph, control.icon, icon, fg)?;
+                draw_icon(rt, dwrite, &formats.glyph, control.icon, icon, caps, fg)?;
                 label(rt, &formats.body, &control.caption, caption, fg)?;
             }
             Kind::Back => {
                 if hovered {
                     rounded(rt, r, 6.0 * s, colors.hover, None)?;
                 }
-                label(rt, &formats.glyph, control.icon, r, colors.text)?;
+                draw_icon(rt, dwrite, &formats.glyph, control.icon, r, caps, colors.text)?;
             }
             Kind::Item => {
                 if hovered {
@@ -879,7 +882,7 @@ unsafe fn draw_control(rt: &ID2D1RenderTarget, formats: &Formats, colors: &Palet
                 }
                 if control.on {
                     let check = D2D_RECT_F { left: r.left + 6.0 * s, right: r.left + 30.0 * s, ..r };
-                    label(rt, &formats.glyph, control.icon, check, colors.accent)?;
+                    draw_icon(rt, dwrite, &formats.glyph, control.icon, check, caps, colors.accent)?;
                 }
                 let caption = D2D_RECT_F { left: r.left + 36.0 * s, right: r.right - 8.0 * s, ..r };
                 label(rt, &formats.body, &control.caption, caption, colors.text)?;
