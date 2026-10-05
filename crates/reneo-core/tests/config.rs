@@ -87,7 +87,7 @@ fn invalid_settings_give_helpful_errors() {
     assert!(error(json!({ "language": "english", "hotkeys": { "toggleOSK": "Hyper+F1" } })).contains("Hyper"));
     assert!(error(json!({ "language": "english", "blacklist": [{ "title": "x" }] })).contains("windowTitle"));
     assert!(error(json!({ "language": "english", "blacklist": [{ "windowTitle": "(" }] })).contains("'('"));
-    assert!(error(json!({ "language": "german", "oneHandedMode": { "mirrorKey": "space" } })).contains("Ungültige Einstellung"));
+    assert!(error(json!({ "language": "german", "oneHandedMode": { "mirrorKey": "space" } })).contains("ungültigen Wert"));
     assert!(error(json!({ "language": "english", "osk": { "theme": "Rainbow" } })).contains("osk/theme"));
     assert!(error(json!({ "language": "english", "osk": { "homeMark": "star" } })).contains("osk/homeMark"));
 }

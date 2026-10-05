@@ -14,7 +14,7 @@ menu-choose-layout = &Layout
 menu-quit = &Quit
 menu-osk = &On-Screen Keyboard
 menu-one-handed-mode = One-&Handed Mode
-menu-open-settings = Open &settings (config.json)
+menu-open-settings = &Settings
 menu-open-log-folder = Open log &folder
 menu-layout-from-windows = Layout (selected in Windows)
 menu-development-version = ReNeo (development build)
@@ -23,9 +23,9 @@ menu-development-version = ReNeo (development build)
 
 tray-paused = paused
 tray-resume-hint = { $hotkey } to resume
-tray-bypassed = bypassed
-tray-blacklisted = Window is on the blacklist
-tray-no-neo-layout = No Neo layout selected in Windows
+tray-bypassed = not active right now
+tray-blacklisted = Off in this window (exclusion list)
+tray-no-neo-layout = No Neo layout is set in Windows
 tray-standalone = Standalone
 tray-extension = Extension for { $driver }
 tray-mod4-lock = Mod4 lock on
@@ -90,20 +90,20 @@ warning-unprotected-installation =
 
 ## Error messages
 
-error-invalid-hotkey-modifier = Non-existent hotkey modifier '{ $modifier }'. Possible values are Shift, Ctrl, Alt, Win.
-error-invalid-hotkey-key = Unknown hotkey key '{ $key }', e.g. Pause, F12 or A.
-error-blacklist-must-contain-window-title = Blacklist entries must contain "windowTitle".
+error-invalid-hotkey-modifier = Unknown modifier '{ $modifier }' in a shortcut. Possible are Shift, Ctrl, Alt and Win.
+error-invalid-hotkey-key = Unknown key '{ $key }' in a shortcut. Examples: Pause, F12 or A.
+error-blacklist-must-contain-window-title = Every entry of the exclusion list needs a window title ("windowTitle").
 error-invalid-blacklist-pattern =
-    Invalid blacklist pattern '{ $pattern }':
+    This exclusion list pattern is invalid: '{ $pattern }'
     { $error }
-error-invalid-setting = Invalid setting "{ $setting }" in config.json.
+error-invalid-setting = The setting "{ $setting }" in config.json has an invalid value.
 error-occurred-while-starting =
-    An error occurred while starting ReNeo:
+    ReNeo couldn't start:
     { $error }
-error-while-initializing = Error during initialization
-error-path-does-not-exist = { $path } does not exist.
+error-while-initializing = ReNeo couldn't start
+error-path-does-not-exist = { $path } wasn't found.
 error-while-parsing =
-    Error while parsing { $file }.
+    { $file } couldn't be read.
     { $error }
 
 ## Settings window
@@ -117,9 +117,9 @@ nav-one-handed = One-handed mode
 nav-security = Security and logs
 nav-about = About
 settings-load-failed = The settings could not be loaded
-settings-refused = Not applied
-settings-applied = Saved to { $path } and applied by ReNeo.
-settings-saved-not-running = Saved to { $path }. ReNeo is not running, the changes apply at its next start.
+settings-refused = Not saved
+settings-applied = Saved and active right away.
+settings-saved-not-running = Saved. ReNeo isn't running right now, the change applies from its next start.
 settings-mode = Mode
 settings-mode-standalone = Standalone: ReNeo replaces the Windows layout (e.g. QWERTZ)
 settings-mode-extension = Extension: only together with a Neo driver like kbdneo
@@ -131,9 +131,9 @@ settings-mod4-lock = Mod4 lock
 settings-mod4-lock-note = Both Mod4 keys together lock layer 4
 settings-auto-numlock = Turn on NumLock automatically
 settings-auto-numlock-note = Turn off on laptops with a numpad inside the letter keys
-settings-filter-neo = Hide Neo modifiers from programs
-settings-filter-neo-note = Fixes problems in Qt and GTK programs
-settings-layouts-intro = ReNeo knows these layouts. Custom layouts go into layouts.json in the program folder.
+settings-filter-neo = Hide Mod3 and Mod4 from programs
+settings-filter-neo-note = Helps when Qt or GTK programs get the wrong characters
+settings-layouts-intro = ReNeo knows these layouts. You can add your own in layouts.json in the program folder.
 settings-layout-driver = Extension for the Windows driver { $driver }
 settings-layout-no-driver = Standalone mode only
 settings-appearance = Appearance
@@ -156,18 +156,18 @@ settings-shape-ansi = ANSI
 settings-modifier-names = Modifier names
 settings-modifier-names-standard = M3 and M4
 settings-modifier-names-three = Sym and Cur (for 3l)
-settings-hotkeys-intro = Leave empty for no hotkey. Examples: Shift+Pause, Ctrl+Alt+F12. Mod3+F1 (on-screen keyboard) and Mod3+F10 (one-handed mode) always work.
+settings-hotkeys-intro = Leave empty if you don't want a shortcut. Examples: Shift+Pause, Ctrl+Alt+F12. Mod3+F1 (on-screen keyboard) and Mod3+F10 (one-handed mode) always work.
 settings-hotkey-activation = Activate and deactivate
 settings-hotkey-osk = On-screen keyboard
 settings-hotkey-one-handed = One-handed mode
-settings-blacklist-intro = ReNeo is off in windows whose title matches one of these patterns. Patterns are regular expressions.
+settings-blacklist-intro = ReNeo switches off in windows whose title matches one of these patterns. The patterns are regular expressions.
 settings-blacklist-placeholder = e.g. ^Remote Desktop
 settings-blacklist-add = Add
 settings-blacklist-remove = Remove
 settings-blacklist-empty = No entries
 settings-one-handed-intro = Hold the space bar to mirror the keyboard, so one hand reaches all keys. Switch it on and off with Mod3+F10 or in the tray menu. The mirror key and the mapping are in config.json under "oneHandedMode".
 settings-warn-unprotected = Warn about an unprotected installation
-settings-warn-unprotected-note = When ReNeo runs with administrator rights from a folder any program can change
+settings-warn-unprotected-note = Warns when ReNeo runs with administrator rights from a folder any program can change
 settings-log-retention = Keep logs (days)
 settings-log-retention-note = Only the debug version writes logs, and only after asking
 settings-open-config = Open config.json in an editor
@@ -177,7 +177,7 @@ settings-license = ReNeo is free software under the GNU General Public License 3
 settings-source = Source code on GitHub
 settings-neo-website = Neo keyboard layouts
 settings-runtime-missing =
-    The settings window needs the Windows App Runtime 2.4. config.json is opened in an editor instead.
+    The settings window needs the Windows App Runtime 2.4, which is missing. config.json opens in an editor instead.
 
     { $error }
 settings-dark-menus = Dark tray menus

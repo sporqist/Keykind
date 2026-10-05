@@ -613,10 +613,10 @@ mod tests {
         let paused = Snapshot { enabled: false, ..extension };
         assert_eq!(tip(paused, Some("Shift+Pause"), false), "ReNeo · paused\nShift+Pause to resume");
         assert_eq!(tip(paused, None, false), "ReNeo · paused");
-        assert_eq!(tip(Snapshot { blacklisted: true, ..extension }, None, false), "ReNeo · bypassed\nWindow is on the blacklist");
+        assert_eq!(tip(Snapshot { blacklisted: true, ..extension }, None, false), "ReNeo · not active right now\nOff in this window (exclusion list)");
         assert_eq!(
             tooltip(Language::German, &Snapshot { bypassed: true, ..extension }, &layouts, None, false),
-            "ReNeo · umgangen\nKein Neo-Layout in Windows gewählt"
+            "ReNeo · gerade nicht aktiv\nIn Windows ist kein Neo-Layout eingestellt"
         );
     }
 

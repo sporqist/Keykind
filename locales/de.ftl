@@ -14,7 +14,7 @@ menu-choose-layout = &Tastaturlayout
 menu-quit = Beende&n
 menu-osk = &Bildschirmtastatur
 menu-one-handed-mode = &Einhandmodus
-menu-open-settings = Ein&stellungen öffnen (config.json)
+menu-open-settings = Ein&stellungen
 menu-open-log-folder = &Protokollordner öffnen
 menu-layout-from-windows = Tastaturlayout (in Windows gewählt)
 menu-development-version = ReNeo (Entwicklungsversion)
@@ -23,9 +23,9 @@ menu-development-version = ReNeo (Entwicklungsversion)
 
 tray-paused = pausiert
 tray-resume-hint = { $hotkey } zum Fortsetzen
-tray-bypassed = umgangen
-tray-blacklisted = Fenster steht auf der Ausschlussliste
-tray-no-neo-layout = Kein Neo-Layout in Windows gewählt
+tray-bypassed = gerade nicht aktiv
+tray-blacklisted = In diesem Fenster ausgeschaltet (Ausschlussliste)
+tray-no-neo-layout = In Windows ist kein Neo-Layout eingestellt
 tray-standalone = Standalone
 tray-extension = Erweiterung für { $driver }
 tray-mod4-lock = Mod4-Lock aktiv
@@ -90,20 +90,20 @@ warning-unprotected-installation =
 
 ## Fehlermeldungen
 
-error-invalid-hotkey-modifier = Nicht existierender Hotkey-Modifier '{ $modifier }'. Mögliche Werte sind Shift, Ctrl, Alt, Win.
-error-invalid-hotkey-key = Unbekannte Hotkey-Taste '{ $key }', z. B. Pause, F12 oder A.
-error-blacklist-must-contain-window-title = Blacklist-Einträge müssen "windowTitle" enthalten.
+error-invalid-hotkey-modifier = Unbekannte Zusatztaste '{ $modifier }' im Tastenkürzel. Möglich sind Shift, Ctrl, Alt und Win.
+error-invalid-hotkey-key = Unbekannte Taste '{ $key }' im Tastenkürzel. Beispiele: Pause, F12 oder A.
+error-blacklist-must-contain-window-title = Jeder Eintrag der Ausschlussliste braucht einen Fenstertitel ("windowTitle").
 error-invalid-blacklist-pattern =
-    Ungültiges Blacklist-Muster '{ $pattern }':
+    Dieses Muster der Ausschlussliste ist ungültig: '{ $pattern }'
     { $error }
-error-invalid-setting = Ungültige Einstellung "{ $setting }" in config.json.
+error-invalid-setting = Die Einstellung "{ $setting }" in config.json hat einen ungültigen Wert.
 error-occurred-while-starting =
-    Beim Starten von ReNeo ist ein Fehler aufgetreten:
+    ReNeo konnte nicht starten:
     { $error }
-error-while-initializing = Fehler beim Initialisieren
-error-path-does-not-exist = { $path } existiert nicht.
+error-while-initializing = ReNeo konnte nicht starten
+error-path-does-not-exist = { $path } wurde nicht gefunden.
 error-while-parsing =
-    Fehler beim Parsen von { $file }.
+    { $file } konnte nicht gelesen werden.
     { $error }
 
 ## Einstellungsfenster
@@ -117,9 +117,9 @@ nav-one-handed = Einhandmodus
 nav-security = Sicherheit und Protokolle
 nav-about = Info
 settings-load-failed = Einstellungen konnten nicht geladen werden
-settings-refused = Nicht übernommen
-settings-applied = Gespeichert in { $path } und von ReNeo übernommen.
-settings-saved-not-running = Gespeichert in { $path }. ReNeo läuft gerade nicht, die Änderungen gelten beim nächsten Start.
+settings-refused = Nicht gespeichert
+settings-applied = Gespeichert und sofort aktiv.
+settings-saved-not-running = Gespeichert. ReNeo läuft gerade nicht, die Änderung gilt ab dem nächsten Start.
 settings-mode = Modus
 settings-mode-standalone = Standalone: ReNeo ersetzt das Windows-Layout (z. B. QWERTZ)
 settings-mode-extension = Erweiterung: nur zusammen mit einem Neo-Treiber wie kbdneo
@@ -131,9 +131,9 @@ settings-mod4-lock = Mod4-Lock
 settings-mod4-lock-note = Beide Mod4-Tasten zusammen schalten Ebene 4 fest
 settings-auto-numlock = NumLock automatisch einschalten
 settings-auto-numlock-note = Bei Laptops mit Ziffernblock im Buchstabenfeld ausschalten
-settings-filter-neo = Neo-Modifier vor Programmen verbergen
-settings-filter-neo-note = Behebt Probleme in Qt- und GTK-Programmen
-settings-layouts-intro = ReNeo kennt diese Layouts. Eigene Layouts kommen in layouts.json im Programmordner.
+settings-filter-neo = Mod3 und Mod4 vor Programmen verbergen
+settings-filter-neo-note = Hilft, wenn Qt- oder GTK-Programme falsche Zeichen bekommen
+settings-layouts-intro = ReNeo kennt diese Layouts. Eigene Layouts kannst du in layouts.json im Programmordner ergänzen.
 settings-layout-driver = Erweiterung für den Windows-Treiber { $driver }
 settings-layout-no-driver = Nur im Standalone-Modus
 settings-appearance = Darstellung
@@ -156,18 +156,18 @@ settings-shape-ansi = ANSI
 settings-modifier-names = Namen der Modifier
 settings-modifier-names-standard = M3 und M4
 settings-modifier-names-three = Sym und Cur (für 3l)
-settings-hotkeys-intro = Leer lassen für kein Tastenkürzel. Beispiele: Shift+Pause, Ctrl+Alt+F12. Mod3+F1 (Bildschirmtastatur) und Mod3+F10 (Einhandmodus) funktionieren immer.
+settings-hotkeys-intro = Leer lassen, wenn du kein Tastenkürzel möchtest. Beispiele: Shift+Pause, Ctrl+Alt+F12. Mod3+F1 (Bildschirmtastatur) und Mod3+F10 (Einhandmodus) funktionieren immer.
 settings-hotkey-activation = Aktivieren und Deaktivieren
 settings-hotkey-osk = Bildschirmtastatur
 settings-hotkey-one-handed = Einhandmodus
-settings-blacklist-intro = In Fenstern, deren Titel zu einem dieser Muster passt, ist ReNeo aus. Muster sind reguläre Ausdrücke.
+settings-blacklist-intro = In Fenstern, deren Titel zu einem dieser Muster passt, schaltet sich ReNeo aus. Die Muster sind reguläre Ausdrücke.
 settings-blacklist-placeholder = z. B. ^Remotedesktop
 settings-blacklist-add = Hinzufügen
 settings-blacklist-remove = Entfernen
 settings-blacklist-empty = Keine Einträge
 settings-one-handed-intro = Halte die Leertaste, um die Tastatur zu spiegeln: so erreicht eine Hand alle Tasten. Ein- und ausschalten mit Mod3+F10 oder im Tray-Menü. Spiegeltaste und Zuordnung stehen in config.json unter "oneHandedMode".
 settings-warn-unprotected = Vor ungeschützter Installation warnen
-settings-warn-unprotected-note = Wenn ReNeo mit Administratorrechten aus einem Ordner läuft, den jedes Programm ändern kann
+settings-warn-unprotected-note = Warnt, wenn ReNeo mit Administratorrechten aus einem Ordner läuft, den jedes Programm verändern kann
 settings-log-retention = Protokolle aufbewahren (Tage)
 settings-log-retention-note = Nur die Debugversion schreibt Protokolle, und nur nach Rückfrage
 settings-open-config = config.json im Editor öffnen
@@ -177,7 +177,7 @@ settings-license = ReNeo ist freie Software unter der GNU General Public License
 settings-source = Quellcode auf GitHub
 settings-neo-website = Neo-Tastaturbelegungen
 settings-runtime-missing =
-    Das Einstellungsfenster braucht die Windows App Runtime 2.4. Stattdessen wird config.json im Editor geöffnet.
+    Für das Einstellungsfenster fehlt die Windows App Runtime 2.4. Deshalb öffnet sich stattdessen config.json im Editor.
 
     { $error }
 settings-dark-menus = Dunkle Tray-Menüs

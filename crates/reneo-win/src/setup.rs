@@ -97,7 +97,7 @@ mod tests {
 
         fs::remove_file(dir.join("layouts.json")).unwrap();
         // German is the default language
-        assert!(load(&dir).err().unwrap().contains("existiert nicht"));
+        assert!(load(&dir).err().unwrap().contains("wurde nicht gefunden"));
         fs::remove_dir_all(&dir).unwrap();
     }
 }
