@@ -312,15 +312,23 @@ mod windows_system {
 
 // ─── Command line ──────────────────────────────────────────────────────────────
 
-/// `reneo.exe --driver status | install <file> [--replace] | remove <file> | add <file>`. Prints JSON: the status,
-/// or `{"ok": true}` / `{"error": "..."}`. Installing and removing need administrator rights; the settings window
-/// starts them elevated.
+/// `reneo.exe --driver status | install <file> [--replace] | remove <file> | add <file>`, optionally with
+/// `--out <path>`. Prints JSON (or writes it to the path, since an elevated process can't hand back its output): the
+/// status, or `{"ok": true}` / `{"error": "..."}`. Installing and removing need administrator rights; the settings
+/// window starts them elevated.
 #[cfg(windows)]
 pub fn cli(args: &[String]) -> std::process::ExitCode {
     use std::process::ExitCode;
 
+    let out = args.iter().position(|a| a == "--out").and_then(|i| args.get(i + 1)).map(PathBuf::from);
+    let emit = |json: String| match &out {
+        Some(path) => {
+            let _ = fs::write(path, json);
+        }
+        None => println!("{json}"),
+    };
     let fail = |message: String| {
-        println!("{}", serde_json::json!({ "error": message }));
+        emit(serde_json::json!({ "error": message }).to_string());
         ExitCode::FAILURE
     };
     let Some(mut system) = real_system() else { return fail("system folders not found".into()) };
@@ -332,7 +340,7 @@ pub fn cli(args: &[String]) -> std::process::ExitCode {
         .unwrap_or(Manifest { source: String::new(), commit: String::new(), files: Vec::new() });
     let command = args.first().map(String::as_str).unwrap_or("status");
     if command == "status" {
-        println!("{}", status_json(&system, &manifest, session));
+        emit(status_json(&system, &manifest, session));
         return ExitCode::SUCCESS;
     }
     let Some(spec) = args.get(1).and_then(|file| DriverSpec::by_file(file)) else {
@@ -354,7 +362,7 @@ pub fn cli(args: &[String]) -> std::process::ExitCode {
     };
     match result {
         Ok(()) => {
-            println!("{}", serde_json::json!({ "ok": true }));
+            emit(serde_json::json!({ "ok": true }).to_string());
             ExitCode::SUCCESS
         }
         Err(e) => fail(e),

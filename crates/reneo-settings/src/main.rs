@@ -7,6 +7,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod model;
+#[cfg(windows)]
+mod drivers;
 
 #[cfg(not(windows))]
 fn main() {
@@ -31,7 +33,9 @@ mod window {
     };
     use windows_reactor::*;
 
-    use crate::model::Settings;
+    use crate::drivers::{self, Action};
+    use crate::model::{LayoutInfo, Settings};
+    use reneo_core::driver::{DriverStatus, FileState};
 
     const SOURCE_URL: &str = "https://github.com/sporqist/ReNeo";
     const NEO_URL: &str = "https://neo-layout.org";
@@ -172,6 +176,11 @@ mod window {
         OpenConfig,
         OpenLogFolder,
         OpenWebsite(&'static str),
+        /// A button on a layout card: install, remove or add a native driver
+        Driver(Action),
+        DriversLoaded(Result<Vec<DriverStatus>, String>),
+        /// The action's result and the status afterwards
+        DriverDone(Action, Result<(), String>, Result<Vec<DriverStatus>, String>),
     }
 
     struct SettingsWindow {
@@ -185,6 +194,12 @@ mod window {
         hotkeys: [String; 4],
         hotkey_errors: [Option<String>; 4],
         blacklist_draft: String,
+        /// Native layout drivers, from `reneo.exe --driver status`; `None` while loading
+        drivers: Option<Result<Vec<DriverStatus>, String>>,
+        /// A driver action is running (buttons are disabled meanwhile)
+        driver_busy: bool,
+        /// After an action: an error, or what to do next
+        driver_notice: Option<(InfoBarSeverity, String)>,
     }
 
     impl SettingsWindow {
@@ -219,23 +234,52 @@ mod window {
         type Input = PathBuf;
         type Message = Message;
 
-        fn create(data_dir: &PathBuf, _context: &ComponentContext<Self>) -> Self {
+        fn create(data_dir: &PathBuf, context: &ComponentContext<Self>) -> Self {
+            context.spawn_background(|_| Message::DriversLoaded(drivers::status()));
             let appdata = std::env::var_os("APPDATA").map(PathBuf::from);
             let settings = Settings::load(data_dir, appdata.as_deref());
             let hotkeys = HOTKEYS.map(|(pointer, _)| settings.as_ref().map(|s| s.string(pointer).to_string()).unwrap_or_default());
             SettingsWindow {
                 settings,
-                page: Page::General,
+                // "--page layouts" opens a page directly (the tray could use it, and it makes screenshots easy)
+                page: std::env::args()
+                    .skip_while(|arg| arg != "--page")
+                    .nth(1)
+                    .and_then(|tag| Page::ALL.into_iter().find(|page| page.tag() == tag))
+                    .unwrap_or(Page::General),
                 error: None,
                 applied: None,
                 hotkeys,
                 hotkey_errors: [None, None, None, None],
                 blacklist_draft: String::new(),
+                drivers: None,
+                driver_busy: false,
+                driver_notice: None,
             }
         }
 
-        fn update(&mut self, message: Message, _context: &ComponentContext<Self>) {
+        fn update(&mut self, message: Message, context: &ComponentContext<Self>) {
             match message {
+                Message::Driver(action) => {
+                    self.driver_busy = true;
+                    self.driver_notice = None;
+                    // In the background: Windows may ask for administrator rights meanwhile
+                    context.spawn_background(move |_| {
+                        let result = drivers::run(action);
+                        Message::DriverDone(action, result, drivers::status())
+                    });
+                }
+                Message::DriversLoaded(status) => self.drivers = Some(status),
+                Message::DriverDone(action, result, status) => {
+                    self.driver_busy = false;
+                    self.drivers = Some(status);
+                    self.driver_notice = match (result, action) {
+                        (Err(e), _) => Some((InfoBarSeverity::Error, format!("{}: {e}", self.t(Text::DriverFailed)))),
+                        (Ok(()), Action::Install(..)) => Some((InfoBarSeverity::Success, self.t(Text::DriverInstalled))),
+                        (Ok(()), Action::Remove(_)) => Some((InfoBarSeverity::Success, self.t(Text::DriverRemoved))),
+                        (Ok(()), Action::Add(_)) => None,
+                    };
+                }
                 Message::Navigate(tag) => {
                     if let Some(page) = Page::ALL.into_iter().find(|page| Some(page.tag()) == tag.as_deref()) {
                         self.page = page;
@@ -342,7 +386,7 @@ mod window {
                     }
                     rows.extend(match self.page {
                         Page::General => self.general(settings, context),
-                        Page::Layouts => self.layouts(settings),
+                        Page::Layouts => self.layouts(settings, context),
                         Page::Osk => self.osk(settings, context),
                         Page::Hotkeys => self.hotkey_page(context),
                         Page::Blacklist => self.blacklist(settings, context),
@@ -388,17 +432,110 @@ mod window {
             ]
         }
 
-        fn layouts(&self, settings: &Settings) -> Rows {
-            let mut rows: Rows = vec![("intro".into(), note(&self.t(Text::SettingsLayoutsIntro)).into())];
-            for layout in &settings.layouts {
-                let detail = match &layout.dll_name {
-                    Some(driver) => text(self.language(), Text::SettingsLayoutDriver, &[driver]),
-                    None => self.t(Text::SettingsLayoutNoDriver),
-                };
-                let labels = StackPanel::new().spacing(2.0).children((TextBlock::new().text(layout.name.clone()), note(&detail)));
-                rows.push((format!("layout-{}", layout.name), card(labels)));
+        /// The layouts, each with its native driver's checks (approved design: driver management on this page)
+        fn layouts(&self, settings: &Settings, context: &mut ViewContext<Self>) -> Rows {
+            let mut rows: Rows = vec![
+                ("intro".into(), note(&self.t(Text::SettingsLayoutsIntro)).into()),
+                ("driverintro".into(), note(&self.t(Text::DriverIntro)).into()),
+            ];
+            if let Some((severity, message)) = &self.driver_notice {
+                rows.push(("drivernotice".into(), info_bar("", message, *severity)));
+            }
+            if let Some(Err(e)) = &self.drivers {
+                rows.push(("driverstatus".into(), info_bar(&self.t(Text::DriverUnknown), e, InfoBarSeverity::Warning)));
+            }
+            let current = settings.standalone_layout();
+            for (i, layout) in settings.layouts.iter().enumerate() {
+                let status = layout.dll_name.as_deref().and_then(|dll| self.driver_status(dll));
+                rows.push((format!("layout-{}", layout.name), self.layout_card(layout, current == Some(i), status, context)));
             }
             rows
+        }
+
+        fn driver_status(&self, file: &str) -> Option<&DriverStatus> {
+            self.drivers.as_ref()?.as_ref().ok()?.iter().find(|status| status.spec.file.eq_ignore_ascii_case(file))
+        }
+
+        fn layout_card(&self, layout: &LayoutInfo, current: bool, status: Option<&DriverStatus>, context: &mut ViewContext<Self>) -> View {
+            let name = if current { format!("{} · {}", layout.name, self.t(Text::DriverCurrent)) } else { layout.name.clone() };
+            let detail = match &layout.dll_name {
+                Some(file) => text(self.language(), Text::DriverFile, &[file]),
+                None => self.t(Text::DriverNoneAvailable),
+            };
+            let labels = StackPanel::new().spacing(2.0).grid_column(0).children((TextBlock::new().text(name).font_weight(FontWeight::SEMI_BOLD), note(&detail)));
+            let Some(status) = status else {
+                // No driver for this layout, or the status isn't known (yet)
+                let state = if layout.dll_name.is_none() { chip(Mark::Off, &self.t(Text::DriverStateUnavailable)) } else { chip(Mark::Off, "…") };
+                let state = Border::new().grid_column(1).vertical_alignment(VerticalAlignment::Center).content(state);
+                return card(Grid::new().columns([GridLength::STAR, GridLength::Auto]).column_spacing(16.0).children((labels, state)));
+            };
+            let file = status.spec.file;
+            let card_state = CardState::of(status);
+            let (mark, state_text) = match card_state {
+                CardState::NotInstalled => (Mark::Off, Text::DriverStateNone),
+                CardState::Leftover => (Mark::Warn, Text::DriverStateLeftover),
+                CardState::Other => (Mark::Warn, Text::DriverStateOther),
+                CardState::Problem => (Mark::Bad, Text::DriverStateProblem),
+                CardState::Installed => (Mark::Ok, Text::DriverStateInstalled),
+                CardState::Active => (Mark::Ok, Text::DriverStateActive),
+            };
+            let button = |label: Text, action: Action, accent: bool| {
+                let button = Button::new().is_enabled(!self.driver_busy).on_click(context.message(Message::Driver(action)));
+                let button = if accent { button.style(ButtonStyle::Accent) } else { button };
+                button.content(self.t(label))
+            };
+            let action = match card_state {
+                CardState::NotInstalled | CardState::Leftover => Some(button(Text::DriverInstall, Action::Install(file, false), true)),
+                CardState::Other => Some(button(Text::DriverReplace, Action::Install(file, true), false)),
+                _ if status.installed_by_reneo => Some(button(Text::DriverRemove, Action::Remove(file), false)),
+                _ => None,
+            };
+            let right = StackPanel::new().orientation(Orientation::Horizontal).spacing(12.0).grid_column(1).vertical_alignment(VerticalAlignment::Center);
+            let right = match action {
+                Some(action) => right.children((chip(mark, &self.t(state_text)), action)),
+                None => right.children((chip(mark, &self.t(state_text)),)),
+            };
+            let header = Grid::new().columns([GridLength::STAR, GridLength::Auto]).column_spacing(16.0).children((labels, right));
+            if card_state == CardState::NotInstalled {
+                return card(header);
+            }
+
+            // The four checks; a fix button only where a check fails, saying what it does
+            let files = match (status.file64, status.file32) {
+                (FileState::Missing, _) => (Mark::Bad, self.t(Text::DriverFilesMissing), Some((Text::DriverFixFiles, Action::Install(file, false)))),
+                (_, FileState::Missing) => (Mark::Bad, self.t(Text::DriverFilesMissing32), Some((Text::DriverFixFiles, Action::Install(file, false)))),
+                (FileState::Ours, FileState::Ours) => (Mark::Ok, self.t(Text::DriverFilesOk), None),
+                _ => (Mark::Warn, self.t(Text::DriverFilesOther), None),
+            };
+            let registered = if status.registered {
+                (Mark::Ok, text(self.language(), Text::DriverRegisteredAs, &[&status.spec.text]), None)
+            } else {
+                (Mark::Bad, self.t(Text::DriverNotRegistered), Some((Text::DriverFixRegister, Action::Install(file, false))))
+            };
+            let in_list = match (status.in_list, status.registered) {
+                (true, _) => (Mark::Ok, self.t(Text::DriverInList), None),
+                (false, true) => (Mark::Warn, self.t(Text::DriverNotInList), Some((Text::DriverFixList, Action::Add(file)))),
+                (false, false) => (Mark::Off, self.t(Text::DriverNotInList), None),
+            };
+            let active = if status.active { (Mark::Ok, self.t(Text::DriverActive), None) } else { (Mark::Off, self.t(Text::DriverNotActive), None) };
+            let checks = [(Text::DriverCheckFiles, files), (Text::DriverCheckRegistered, registered), (Text::DriverCheckList, in_list), (Text::DriverCheckActive, active)];
+            let cells: Vec<View> = checks
+                .into_iter()
+                .enumerate()
+                .map(|(column, (title, (mark, detail, fix)))| {
+                    let top = StackPanel::new().orientation(Orientation::Horizontal).spacing(6.0).children((mark.symbol(), TextBlock::new().text(self.t(title)).font_size(12.0)));
+                    let cell = StackPanel::new().spacing(4.0).grid_column(column as i32);
+                    // Fixes only for drivers ReNeo installed; otherwise the card's own button is the way forward
+                    let fix = fix.filter(|_| card_state == CardState::Problem);
+                    match fix {
+                        Some((label, action)) => cell.children((top, note(&detail), button(label, action, mark == Mark::Bad))),
+                        None => cell.children((top, note(&detail))),
+                    }
+                })
+                .collect();
+            let cells: [View; 4] = cells.try_into().unwrap_or_else(|_| unreachable!("four checks"));
+            let matrix = Grid::new().columns([GridLength::STAR, GridLength::STAR, GridLength::STAR, GridLength::STAR]).column_spacing(12.0).children(cells);
+            card(StackPanel::new().spacing(12.0).children((header, matrix)))
         }
 
         fn osk(&self, settings: &Settings, context: &mut ViewContext<Self>) -> Rows {
@@ -558,6 +695,71 @@ mod window {
         let labels = if detail.is_empty() { labels.children((TextBlock::new().text(title),)) } else { labels.children((TextBlock::new().text(title), note(detail))) };
         let control = Border::new().grid_column(1).vertical_alignment(VerticalAlignment::Center).content(control.into());
         card(Grid::new().columns([GridLength::STAR, GridLength::Auto]).column_spacing(16.0).children((labels, control)))
+    }
+
+    /// How a layout card looks, from its driver's status
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum CardState {
+        NotInstalled,
+        /// Files of a removal by hand, no registered layout
+        Leftover,
+        /// Installed by someone else (by hand, the Neo installer)
+        Other,
+        Problem,
+        Installed,
+        Active,
+    }
+
+    impl CardState {
+        fn of(status: &DriverStatus) -> CardState {
+            let by_someone_else = !status.installed_by_reneo && status.file64 == FileState::Other;
+            if !status.installed() {
+                CardState::NotInstalled
+            } else if by_someone_else && !status.registered {
+                CardState::Leftover
+            } else if by_someone_else {
+                CardState::Other
+            } else if status.file64 == FileState::Missing || status.file32 == FileState::Missing || !status.registered || !status.in_list {
+                CardState::Problem
+            } else if status.active {
+                CardState::Active
+            } else {
+                CardState::Installed
+            }
+        }
+    }
+
+    /// A check's result: a coloured sign in front of its title
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum Mark {
+        Ok,
+        Warn,
+        Bad,
+        Off,
+    }
+
+    impl Mark {
+        fn symbol(self) -> TextBlock {
+            let (sign, brush): (&str, Brush) = match self {
+                Mark::Ok => ("✓", oklch(0.58, 0.14, 150.0).into()),
+                Mark::Warn => ("!", oklch(0.70, 0.15, 75.0).into()),
+                Mark::Bad => ("!", ThemeBrush::SystemCritical.into()),
+                Mark::Off => ("–", ThemeBrush::PrimaryText.into()),
+            };
+            TextBlock::new().text(sign).font_weight(FontWeight::BOLD).foreground(brush)
+        }
+    }
+
+    /// A status with its sign, e.g. "✓ Treiber aktiv"
+    fn chip(mark: Mark, label: &str) -> View {
+        StackPanel::new().orientation(Orientation::Horizontal).spacing(6.0).vertical_alignment(VerticalAlignment::Center).children((mark.symbol(), TextBlock::new().text(label).font_size(12.0)))
+    }
+
+    /// Colours are defined in OKLCH, like everywhere in ReNeo
+    fn oklch(lightness: f32, chroma: f32, hue: f32) -> Color {
+        let c = reneo_core::osk::Rgba::oklch(lightness, chroma, hue);
+        let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+        Color::rgb(byte(c.r), byte(c.g), byte(c.b))
     }
 
     fn card(content: impl Into<View>) -> View {
