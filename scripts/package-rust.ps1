@@ -12,11 +12,17 @@ Builds go to target\package, so a ReNeo running from target\release doesn't bloc
 
 .EXAMPLE
 .\scripts\package-rust.ps1 -Version v2.0.0
+
+.EXAMPLE
+.\scripts\package-rust.ps1 -Version v2.0.0 -Installer
+Also builds ReNeo-Setup-v2.0.0.exe with Inno Setup (iscc on PATH), which lets the user pick the layout family.
 #>
 param(
     # Shown in the tray menu, e.g. the release tag. Empty means development build.
     [string]$Version = "",
-    [string]$OutDir = "dist"
+    [string]$OutDir = "dist",
+    # Also build the setup program (installer\reneo.iss)
+    [switch]$Installer
 )
 
 $ErrorActionPreference = "Stop"
@@ -65,5 +71,16 @@ foreach ($family in $families.Keys) {
         Pop-Location
     }
     Write-Host "Created $zip"
+}
+if ($Installer) {
+    $familyDir = Join-Path $staging "families"
+    New-Item -ItemType Directory -Force $familyDir | Out-Null
+    foreach ($family in $families.Keys) {
+        Copy-Item $families[$family] (Join-Path $familyDir "$family.json")
+    }
+    $setupVersion = if ($Version) { $Version } else { "dev" }
+    iscc /Q "/DSource=$((Resolve-Path $package).Path)" "/DFamilies=$((Resolve-Path $familyDir).Path)" "/DAppVersion=$setupVersion" "/O$((Resolve-Path $OutDir).Path)" installer\reneo.iss
+    if ($LASTEXITCODE -ne 0) { throw "iscc failed" }
+    Write-Host "Created $(Join-Path $OutDir "ReNeo-Setup-$setupVersion.exe")"
 }
 Remove-Item -Recurse -Force $staging
