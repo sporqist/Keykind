@@ -92,7 +92,7 @@ pub fn run(data_dir: PathBuf, setup: Setup, log_dir: PathBuf) -> Result<(), Box<
 
     let Setup { config, config_dir, engine, hook } = setup;
     let layouts = layout_names(&engine);
-    let osk = osk_setup(&config, &engine);
+    let osk = osk_setup(&config, &engine, &config_dir);
     let hook = HookThread::spawn(HookSetup { engine, config: hook, notify: Some(hwnd.0 as isize) })?;
     // The hook only reports key presses while the on-screen keyboard shows them
     let status = Arc::clone(&hook.status);
@@ -125,7 +125,7 @@ fn layout_names(engine: &reneo_core::engine::Engine) -> Vec<(String, Option<Stri
     engine.layouts().iter().map(|layout| (layout.name.clone(), layout.dll_name.clone())).collect()
 }
 
-fn osk_setup(config: &Config, engine: &reneo_core::engine::Engine) -> OskSetup {
+fn osk_setup(config: &Config, engine: &reneo_core::engine::Engine, config_dir: &Path) -> OskSetup {
     OskSetup {
         layouts: engine.shared_layouts(),
         options: config.osk.options.clone(),
@@ -133,6 +133,7 @@ fn osk_setup(config: &Config, engine: &reneo_core::engine::Engine) -> OskSetup {
         language: config.language,
         mirror_key: config.mirror_key,
         mirror_map: Arc::new(config.mirror_map.clone()),
+        window_file: Some(config_dir.join("osk-window.json")),
     }
 }
 
@@ -462,7 +463,7 @@ impl App {
         match setup::load(&self.data_dir) {
             Ok(Setup { config, config_dir, engine, hook }) => {
                 self.layouts = layout_names(&engine);
-                self.osk = osk_setup(&config, &engine);
+                self.osk = osk_setup(&config, &engine, &self.config_dir);
                 osk::set_setup(&self.osk);
                 self.config = config;
                 self.config_dir = config_dir;

@@ -7,6 +7,7 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -41,7 +42,8 @@ use windows::Win32::Graphics::Dwm::{
 };
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Graphics::Gdi::{
-    BeginPaint, EndPaint, GetMonitorInfoW, InvalidateRect, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    BeginPaint, EndPaint, GetMonitorInfoW, InvalidateRect, MonitorFromRect, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    MONITOR_DEFAULTTONULL,
     PAINTSTRUCT,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -55,7 +57,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTCAPTION, HTCLIENT, HTLEFT, HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT,
     HWND_TOPMOST, MA_NOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE, SW_SHOWNOACTIVATE,
     WMSZ_BOTTOM, WMSZ_TOP, WMSZ_TOPLEFT, WMSZ_TOPRIGHT, WM_CLOSE, WM_DPICHANGED,
-    WM_GETOBJECT, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_NCCALCSIZE, WM_NCHITTEST, WM_PAINT, WM_SETTINGCHANGE, WM_SIZE, WM_SIZING,
+    WM_EXITSIZEMOVE, WM_GETOBJECT, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_NCCALCSIZE, WM_NCHITTEST, WM_PAINT, WM_SETTINGCHANGE, WM_SIZE, WM_SIZING,
     WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WS_THICKFRAME,
 };
 
@@ -83,6 +85,8 @@ pub struct OskSetup {
     /// One-handed mode: the key that mirrors the keyboard while held, and what each key mirrors to
     pub mirror_key: Scancode,
     pub mirror_map: Arc<HashMap<Scancode, Scancode>>,
+    /// Where the window's position and size are remembered (`osk-window.json` in the settings folder)
+    pub window_file: Option<PathBuf>,
 }
 
 /// What the hook reports
@@ -365,7 +369,9 @@ impl Osk {
             uia_root: None,
         };
         osk.apply_appearance();
-        osk.place_default();
+        if !osk.restore_placement() {
+            osk.place_default();
+        }
         Ok(osk)
     }
 
@@ -422,6 +428,40 @@ impl Osk {
     }
 
     /// Centred at the bottom of the monitor's work area, like the D version
+    /// Puts the window where it was last time, if that's still on a screen. Only the width is stored; the height
+    /// follows from the aspect ratio, which can have changed (numpad, ortholinear).
+    fn restore_placement(&self) -> bool {
+        let Some(path) = &self.setup.window_file else { return false };
+        let Ok(text) = std::fs::read_to_string(path) else { return false };
+        let Ok(json) = serde_json::from_str::<serde_json::Value>(&text) else { return false };
+        let number = |key: &str| json.get(key).and_then(serde_json::Value::as_i64).and_then(|v| i32::try_from(v).ok());
+        let (Some(left), Some(top), Some(width)) = (number("left"), number("top"), number("width")) else { return false };
+        let height = self.height_for_width(width);
+        let rect = RECT { left, top, right: left + width, bottom: top + height };
+        // SAFETY: plain FFI calls with valid pointers and our own window
+        unsafe {
+            // Gone after a monitor was unplugged or the resolution changed: use the default place instead
+            if MonitorFromRect(&rect, MONITOR_DEFAULTTONULL).is_invalid() || width < 100 {
+                return false;
+            }
+            SetWindowPos(self.hwnd, None, left, top, width, height, SWP_NOZORDER | SWP_NOACTIVATE).is_ok()
+        }
+    }
+
+    /// Remembers position and width for the next start
+    fn save_placement(&self) {
+        let Some(path) = &self.setup.window_file else { return };
+        let mut rect = RECT::default();
+        // SAFETY: our own window
+        if unsafe { GetWindowRect(self.hwnd, &mut rect) }.is_err() {
+            return;
+        }
+        let json = serde_json::json!({ "left": rect.left, "top": rect.top, "width": rect.right - rect.left });
+        if let Err(e) = std::fs::write(path, format!("{json:#}\n")) {
+            debug_log!("Could not save the on-screen keyboard's position: {e}");
+        }
+    }
+
     fn place_default(&self) {
         let (units_w, units_h) = content_units(&self.setup.options);
         let scale = DEFAULT_UNIT_96DPI * self.dpi() / 96.0;
@@ -474,6 +514,7 @@ impl Osk {
             let top = (rect.bottom - height).clamp(work.top, (work.bottom - height).max(work.top));
             let _ = SetWindowPos(self.hwnd, None, left, top, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
         }
+        self.save_placement();
     }
 
     fn width_per_height(&self) -> f32 {
@@ -906,6 +947,10 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
         }
         WM_SIZE => {
             with_osk(|osk| osk.redraw());
+        }
+        // The user finished dragging or resizing
+        WM_EXITSIZEMOVE => {
+            with_osk(|osk| osk.save_placement());
         }
         WM_PAINT => {
             let mut paint = PAINTSTRUCT::default();

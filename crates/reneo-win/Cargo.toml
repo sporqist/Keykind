@@ -13,8 +13,6 @@ path = "src/main.rs"
 [dependencies]
 reneo-core = { path = "../reneo-core" }
 regex      = { workspace = true }
-
-[dev-dependencies]
 serde_json = { workspace = true }
 
 [features]
