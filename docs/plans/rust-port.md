@@ -77,7 +77,7 @@ runtime, and a crash there can't affect typing. It uses the Windows App Runtime 
 | ui/02 | Settings window `crates/reneo-settings`: WinUI 3 via windows-reactor, separate process, changes applied right away | landed |
 | ui/03 | Tray flyout (left click), dark tray menus | landed |
 | ui/04+ | Auto-update, learning mode and layout info, macOS (AppKit + Core Graphics) | not started |
-| ui/icon | A proper new program icon (today the tray tile, design A, stands in: res/reneo.ico) | not started |
+| ui/icon | A proper new program icon (today the tray tile, design A, stands in: res/reneo.ico). References in the Neo repository's `grafik/logos` (CC-BY-SA 3.0, attribution required): a gradient from Neo teal #06889c (our accent's origin) to #4aa44a with the white wordmark as one flowing line, matching icons for Bone and NeoQwertz. Ours should nod to that look without passing as the official Neo icon; the family icons could appear in the layout list, credited | not started |
 
 Designs: [ReNeo UI designs](https://claude.ai/artifact/Nj2wCtn5fpKUXZLveUTv4g) (approved: icon A, menu flyout C,
 OSK Fluent light/dark with finger zones and numpad toggle, settings window).
