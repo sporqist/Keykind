@@ -197,6 +197,54 @@ fn mod4_lock() {
     assert!(!t.engine.mod4_lock());
 }
 
+/// Neo #675: the D version crashed for a user pressing Mod3 right, Mod3 left, Mod4 right, Mod4 left and then both
+/// Mod4 keys. Each Mod4 alone must reach layer 4, and both together toggle the lock, in every release order.
+#[test]
+fn both_mod4_keys_never_crash() {
+    const RMOD3: u16 = 0x2B;
+    for standalone in [false, true] {
+        let mut t = Test::new(standalone);
+        t.key(RMOD3, D);
+        t.key(RMOD3, U);
+        t.key(LMOD3, D);
+        t.key(LMOD3, U);
+        // Each Mod4 alone: layer 4 navigation
+        t.ext_key(RMOD4, D);
+        assert!(t.key(KEY_E, D), "standalone {standalone}");
+        assert_eq!(t.events(), [Vk(vk::RIGHT, D)]);
+        t.key(KEY_E, U);
+        t.ext_key(RMOD4, U);
+        t.key(LMOD4, D);
+        assert!(t.key(KEY_E, D));
+        assert_eq!(t.events(), [Vk(vk::RIGHT, D)]);
+        t.key(KEY_E, U);
+        t.key(LMOD4, U);
+        // Both together, released in either order, twice each: on, off
+        for left_first in [true, false] {
+            for expected in [true, false] {
+                t.ext_key(RMOD4, D);
+                t.key(LMOD4, D);
+                if left_first {
+                    t.key(LMOD4, U);
+                    t.ext_key(RMOD4, U);
+                } else {
+                    t.ext_key(RMOD4, U);
+                    t.key(LMOD4, U);
+                }
+                assert_eq!(t.engine.mod4_lock(), expected, "standalone {standalone}, left first {left_first}");
+            }
+        }
+        // Key repeat while both are held doesn't toggle again
+        t.key(LMOD4, D);
+        t.ext_key(RMOD4, D);
+        t.ext_key(RMOD4, D);
+        t.key(LMOD4, D);
+        t.ext_key(RMOD4, U);
+        t.key(LMOD4, U);
+        assert!(t.engine.mod4_lock());
+    }
+}
+
 #[test]
 fn switching_layers_releases_held_keys() {
     let mut t = Test::new(false);

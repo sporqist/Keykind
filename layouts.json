@@ -491,6 +491,7 @@
         },
         {
             "name": "KOY",
+            "dllName": "kbdkoy.dll",
             "modifiers": {
                 "2A":  "LShift",
                 "36+": "RShift",
