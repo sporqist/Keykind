@@ -270,8 +270,8 @@ fn invoke_from_screen_reader(index: usize) {
     with_osk(|osk| {
         let first_button = osk.accessible.len().saturating_sub(3);
         match index.checked_sub(first_button) {
-            Some(BUTTON_SMALLER) => osk.scale(1.0 / SCALE_STEP),
-            Some(BUTTON_LARGER) => osk.scale(SCALE_STEP),
+            Some(BUTTON_SMALLER) => osk.scale(1.0 / SCALE_STEP, BUTTON_SMALLER),
+            Some(BUTTON_LARGER) => osk.scale(SCALE_STEP, BUTTON_LARGER),
             Some(BUTTON_CLOSE) => osk.set_visible(false),
             _ => {}
         }
@@ -508,8 +508,9 @@ impl Osk {
         }
     }
 
-    /// Makes the keyboard larger or smaller by `factor`, keeping its bottom centre in place and staying on the screen
-    fn scale(&self, factor: f32) {
+    /// Makes the keyboard larger or smaller by `factor` around the button with this index, so the button stays under
+    /// the mouse and repeated clicks work. Stays on the screen.
+    fn scale(&self, factor: f32, button: usize) {
         let mut rect = RECT::default();
         // SAFETY: plain FFI calls with our own window and valid pointers
         unsafe {
@@ -522,11 +523,17 @@ impl Osk {
             let max_width = (work.right - work.left).min(((work.bottom - work.top) as f32 * self.width_per_height()) as i32);
             let width = (((rect.right - rect.left) as f32 * factor).round() as i32).clamp(min_width, max_width.max(min_width));
             let height = self.height_for_width(width);
-            let centre = (rect.left + rect.right) / 2;
-            let left = (centre - width / 2).clamp(work.left, (work.right - width).max(work.left));
-            let top = (rect.bottom - height).clamp(work.top, (work.bottom - height).max(work.top));
+            // Everything inside scales with the window, so the anchor keeps its relative position
+            let b = self.buttons[button];
+            let (ax, ay) = (rect.left as f32 + (b.left + b.right) / 2.0, rect.top as f32 + (b.top + b.bottom) / 2.0);
+            let actual = width as f32 / (rect.right - rect.left).max(1) as f32;
+            let left = ((ax - (ax - rect.left as f32) * actual).round() as i32).clamp(work.left, (work.right - width).max(work.left));
+            let top = ((ay - (ay - rect.top as f32) * actual).round() as i32).clamp(work.top, (work.bottom - height).max(work.top));
             let _ = SetWindowPos(self.hwnd, None, left, top, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
         }
+        // WM_SIZE can't redraw while the keyboard is borrowed here, and shrinking exposes nothing that Windows would
+        // repaint on its own
+        self.redraw();
         self.save_placement();
     }
 
@@ -905,19 +912,27 @@ unsafe fn draw_status(
             label(rt, format, caption, chip, *fg)?;
             x += width + height * 0.3;
         }
-        let width = height * 1.3;
-        let button = |i: usize| D2D_RECT_F { left: rect.right - width * (3 - i) as f32, top: rect.top, right: rect.right - width * (2 - i) as f32, bottom: rect.bottom };
-        let buttons = [button(BUTTON_SMALLER), button(BUTTON_LARGER), button(BUTTON_CLOSE)];
+        // − and + form one size control on a pill; × stands apart like a title bar's close button
+        let width = height * 1.25;
+        let gap = height * 0.45;
+        let close = D2D_RECT_F { left: rect.right - width, ..rect };
+        let larger = D2D_RECT_F { left: close.left - gap - width, right: close.left - gap, ..rect };
+        let smaller = D2D_RECT_F { left: larger.left - width, right: larger.left, ..rect };
+        let pill = D2D_RECT_F { left: smaller.left, right: larger.right, ..rect };
+        rounded(rt, pill, height / 2.0, neutral, None)?;
+        let divider = rt.CreateSolidColorBrush(&color(scene.text.with_alpha(0.25)), None)?;
+        rt.DrawLine(Vector2 { X: larger.left, Y: rect.top + height * 0.25 }, Vector2 { X: larger.left, Y: rect.bottom - height * 0.25 }, &divider, 1.0, None);
+        let buttons = [smaller, larger, close];
         for (i, (glyph, rect)) in ["−", "+", "✕"].into_iter().zip(buttons).enumerate() {
             let hovered = hover == Some(i);
-            // Close turns red like a title bar's close button, the others get the usual hover fill
             let fg = match (hovered, i) {
                 (true, BUTTON_CLOSE) => {
                     rounded(rt, rect, height * 0.25, Rgba::oklch(0.5361, 0.1912, 30.07), None)?;
                     Rgba::oklch(1.0, 0.0, 0.0)
                 }
                 (true, _) => {
-                    rounded(rt, rect, height * 0.25, neutral, None)?;
+                    // The hovered half of the pill gets darker (lighter in dark mode)
+                    rounded(rt, rect, height / 2.0, neutral, None)?;
                     scene.text
                 }
                 _ => scene.text,
@@ -1001,8 +1016,8 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
         WM_LBUTTONUP => {
             let (x, y) = (f32::from(lparam.0 as u16 as i16), f32::from((lparam.0 >> 16) as u16 as i16));
             with_osk(|osk| match osk.button_at(x, y) {
-                Some(BUTTON_SMALLER) => osk.scale(1.0 / SCALE_STEP),
-                Some(BUTTON_LARGER) => osk.scale(SCALE_STEP),
+                Some(BUTTON_SMALLER) => osk.scale(1.0 / SCALE_STEP, BUTTON_SMALLER),
+                Some(BUTTON_LARGER) => osk.scale(SCALE_STEP, BUTTON_LARGER),
                 Some(BUTTON_CLOSE) => osk.set_visible(false),
                 _ => {}
             });
