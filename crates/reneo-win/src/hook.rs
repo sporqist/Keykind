@@ -10,13 +10,14 @@
 
 use std::cell::{Cell, RefCell};
 use std::error::Error;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 
 use reneo_core::engine::{Engine, Input, KeyEvent, Notice, Output};
 use reneo_core::keys::{vk, Scancode};
+use reneo_core::osk::PressedKeys;
 use regex::Regex;
 use windows::core::{s, w, BOOL};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
@@ -102,6 +103,12 @@ pub struct Status {
     pub capslock: AtomicBool,
     /// Layer shown by the on-screen keyboard (1-based)
     pub osk_layer: AtomicUsize,
+    /// Physical keys held down, see [`PressedKeys`]
+    pressed: [AtomicU64; 8],
+    /// One-handed mode with the mirror key held
+    pub mirroring: AtomicBool,
+    /// Set by the UI: key presses are only reported while the on-screen keyboard shows them
+    pub osk_visible: AtomicBool,
 }
 
 impl Status {
@@ -120,6 +127,8 @@ impl Status {
             mod4_lock: self.mod4_lock.load(Ordering::Relaxed),
             capslock: self.capslock.load(Ordering::Relaxed),
             osk_layer: self.osk_layer.load(Ordering::Relaxed),
+            pressed: PressedKeys(std::array::from_fn(|i| self.pressed[i].load(Ordering::Relaxed))),
+            mirroring: self.mirroring.load(Ordering::Relaxed),
         }
     }
 }
@@ -136,6 +145,8 @@ pub struct Snapshot {
     pub mod4_lock: bool,
     pub capslock: bool,
     pub osk_layer: usize,
+    pub pressed: PressedKeys,
+    pub mirroring: bool,
 }
 
 pub struct HookThread {
@@ -224,6 +235,7 @@ fn run(setup: HookSetup, status: Arc<Status>, commands: Receiver<Command>, ready
         bypass_blacklist: false,
         remapping: false,
         numlock_before: false,
+        pressed: PressedKeys::default(),
         status,
         hwnd,
         notify: setup.notify.map(|h| HWND(h as _)),
@@ -376,6 +388,8 @@ struct HookState {
     remapping: bool,
     /// Numlock state before remapping started, restored afterwards
     numlock_before: bool,
+    /// Physical keys held down, for the on-screen keyboard
+    pressed: PressedKeys,
 
     status: Arc<Status>,
     hwnd: HWND,
@@ -399,22 +413,34 @@ impl HookState {
         if FOREGROUND_CHANGED.swap(false, Ordering::Relaxed) || (down && self.locale_changed()) {
             self.check_layout();
         }
+        let scan = Scancode::new(info.scanCode as u16, info.flags.contains(LLKHF_EXTENDED));
+        let injected = info.flags.contains(LLKHF_INJECTED);
+        // Only physical keys: ReNeo's own output (and other programs' injected keys) aren't "pressed"
+        let pressed_changed = !injected && self.pressed.set(scan, down);
         if !self.should_remap() {
+            if pressed_changed {
+                self.report_pressed();
+            }
             return false;
         }
 
-        let event = KeyEvent {
-            vk: info.vkCode as u16,
-            scan: Scancode::new(info.scanCode as u16, info.flags.contains(LLKHF_EXTENDED)),
-            down,
-            injected: info.flags.contains(LLKHF_INJECTED),
-        };
+        let event = KeyEvent { vk: info.vkCode as u16, scan, down, injected };
         log_key_event(&self.engine, &event);
         self.out.clear();
         let mut platform = NativePlatform { table: self.locale.map(|i| &self.native.get(i).table) };
         let eat = self.engine.handle(&event, &mut platform, &mut self.out);
         self.flush();
+        if pressed_changed {
+            self.report_pressed();
+        }
         eat
+    }
+
+    /// Redraws the on-screen keyboard with the pressed keys, if it's shown
+    fn report_pressed(&self) {
+        if self.status.osk_visible.load(Ordering::Relaxed) {
+            self.notify(UiNotice::Osk);
+        }
     }
 
     fn locale_changed(&self) -> bool {
@@ -541,6 +567,10 @@ impl HookState {
         status.mod4_lock.store(self.engine.mod4_lock(), Ordering::Relaxed);
         status.capslock.store(self.engine.capslock(), Ordering::Relaxed);
         status.osk_layer.store(self.engine.osk_layer(), Ordering::Relaxed);
+        for (word, value) in status.pressed.iter().zip(self.pressed.0) {
+            word.store(value, Ordering::Relaxed);
+        }
+        status.mirroring.store(self.engine.mirroring(), Ordering::Relaxed);
     }
 
     /// Publishes the status and tells the UI. Posting doesn't block, so this is safe in the hook.
@@ -570,6 +600,8 @@ impl HookState {
                     let _ = UnhookWindowsHookEx(hook);
                 }
             }
+            // No more key events arrive, so nothing counts as pressed
+            self.pressed = PressedKeys::default();
             debug_log!("Keyboard hook unregistered");
             self.on_state_update();
         }
@@ -610,6 +642,7 @@ impl HookState {
         } else {
             self.engine.forget_held_keys();
         }
+        self.pressed = PressedKeys::default();
         FOREGROUND_CHANGED.store(true, Ordering::Relaxed);
         self.notify(UiNotice::Osk);
     }

@@ -4,6 +4,8 @@
 //! `drawOsk` (source/osk.d); the look is the approved Fluent design with generated OKLCH finger zones. Positions are
 //! in key units: a normal key is 1×1, the keyboard is 15 (or 20 with numpad) units wide.
 
+use std::collections::HashMap;
+
 use crate::keys::{ModKind, Scancode};
 use crate::layout::Layout;
 use crate::localization::Language;
@@ -112,6 +114,13 @@ impl Rgba {
         }
     }
 
+    /// The colour as it appears over the keyboard's ground (Mica's fallback grey in light or dark)
+    pub fn opaque(self, dark: bool) -> Rgba {
+        let ground = if dark { Rgba::rgb(0x20, 0x20, 0x20) } else { Rgba::rgb(0xf3, 0xf3, 0xf3) };
+        let over = |c: f32, g: f32| c * self.a + g * (1.0 - self.a);
+        Rgba { r: over(self.r, ground.r), g: over(self.g, ground.g), b: over(self.b, ground.b), a: 1.0 }
+    }
+
     /// WCAG relative luminance, for contrast checks
     pub fn luminance(self) -> f32 {
         let linear = |c: f32| if c <= 0.040_45 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) };
@@ -129,6 +138,40 @@ pub fn contrast(a: Rgba, b: Rgba) -> f32 {
 /// which gives white labels only 4.2:1.
 const ACCENT_LIGHT: Rgba = Rgba::rgb(0x05, 0x7a, 0x8c);
 const ACCENT_DARK: Rgba = Rgba::rgb(0x3c, 0xc3, 0xd6);
+
+// ─── Pressed keys ──────────────────────────────────────────────────────────────
+
+/// The physical keys held down right now, as a bitset over all scancodes (code and extended bit)
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PressedKeys(pub [u64; 8]);
+
+impl PressedKeys {
+    fn bit(scan: Scancode) -> (usize, u64) {
+        let index = usize::from(scan.code & 0xFF) | (usize::from(scan.extended) << 8);
+        (index / 64, 1 << (index % 64))
+    }
+
+    pub fn contains(&self, scan: Scancode) -> bool {
+        let (word, mask) = Self::bit(scan);
+        self.0[word] & mask != 0
+    }
+
+    /// Marks the key as down or up; returns whether that changed anything
+    pub fn set(&mut self, scan: Scancode, down: bool) -> bool {
+        let (word, mask) = Self::bit(scan);
+        let before = self.0[word];
+        if down {
+            self.0[word] |= mask;
+        } else {
+            self.0[word] &= !mask;
+        }
+        self.0[word] != before
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.iter().all(|word| *word == 0)
+    }
+}
 
 // ─── Scene ─────────────────────────────────────────────────────────────────────
 
@@ -187,6 +230,8 @@ pub struct KeyView {
     pub mark: Option<Mark>,
     /// A modifier of the current layer is held with this key
     pub held: bool,
+    /// The key is held down right now
+    pub pressed: bool,
     /// For screen readers: the finger, if the key belongs to a finger zone
     pub finger: Option<Finger>,
 }
@@ -209,6 +254,9 @@ pub struct Scene {
     pub keys: Vec<KeyView>,
     /// Shown above the keys area when finger zones are on
     pub headers: Vec<Header>,
+    /// A thin line between the left and right hand's keys, through the gaps next to the index finger columns: points
+    /// in key units, from top to bottom
+    pub split: Vec<(f32, f32)>,
     pub text: Rgba,
     pub accent: Rgba,
     pub accent_text: Rgba,
@@ -226,6 +274,16 @@ pub struct SceneInput<'a> {
     pub capslock: bool,
     pub appearance: Appearance,
     pub language: Language,
+    pub pressed: PressedKeys,
+    /// One-handed mode while the mirror key is held: each key shows what its mirror image types, and the mirror key
+    /// is shown as held
+    pub mirror: Option<Mirror<'a>>,
+}
+
+#[derive(Clone, Copy)]
+pub struct Mirror<'a> {
+    pub key: Scancode,
+    pub map: &'a HashMap<Scancode, Scancode>,
 }
 
 pub fn scene(input: &SceneInput, options: &OskOptions) -> Scene {
@@ -237,11 +295,16 @@ pub fn scene(input: &SceneInput, options: &OskOptions) -> Scene {
     let mut keys = Vec::with_capacity(80);
     for &(x, y, w, h, code, extended, shape) in &geometry(options) {
         let scan = Scancode::new(code, extended);
-        let Some(label) = label(input, options, scan) else { continue };
+        let Some(mut label) = label(input, options, scan) else { continue };
+        let mirror_key = input.mirror.is_some_and(|mirror| mirror.key == scan);
+        if let Some(mirrored) = input.mirror.and_then(|mirror| mirror.map.get(&scan)) {
+            label = self::label(input, options, *mirrored).unwrap_or_default();
+        }
         let finger = finger(scan);
         let home = matches!(code, 0x21 | 0x24) && !extended;
         let is_modifier = input.layout.is_some_and(|layout| layout.modifiers.contains_key(&scan));
-        let held = input.layout.and_then(|layout| layout.modifiers.get(&scan)).is_some_and(|m| held_kinds.contains(&m.kind));
+        let held = mirror_key || input.layout.and_then(|layout| layout.modifiers.get(&scan)).is_some_and(|m| held_kinds.contains(&m.kind));
+        let pressed = input.pressed.contains(scan);
 
         let mut key = KeyView {
             scan,
@@ -257,6 +320,7 @@ pub fn scene(input: &SceneInput, options: &OskOptions) -> Scene {
             underline: false,
             mark: None,
             held,
+            pressed,
             finger,
         };
         if held {
@@ -289,6 +353,12 @@ pub fn scene(input: &SceneInput, options: &OskOptions) -> Scene {
                 key.border = Rgba::rgb(0xff, 0xff, 0xff).with_alpha(0.08);
             }
         }
+        if pressed && !held {
+            // Tinted towards the accent, with an accent border, so it reads as "down" on every finger zone colour
+            key.fill = mix(key.fill.opaque(dark), accent, if dark { 0.45 } else { 0.35 });
+            key.border = accent;
+            key.label_color = if contrast(key.fill, text) >= 4.5 { text } else { accent_text };
+        }
         keys.push(key);
     }
 
@@ -316,7 +386,30 @@ pub fn scene(input: &SceneInput, options: &OskOptions) -> Scene {
         }
     }
 
-    Scene { width: if options.numpad { 20.0 } else { 15.0 }, height: 5.0, keys, headers, text, accent, accent_text }
+    Scene { width: if options.numpad { 20.0 } else { 15.0 }, height: 5.0, keys, headers, split: split(options), text, accent, accent_text }
+}
+
+/// Where the left hand's keys end in each row: after 6, T, G and B (the right index finger starts at 7, Z, H, N)
+fn split(options: &OskOptions) -> Vec<(f32, f32)> {
+    let rows: &[(f32, f32)] = if options.number_row { &[(0.0, 7.0), (1.0, 6.5), (2.0, 6.75), (3.0, 7.25)] } else { &[(1.0, 6.5), (2.0, 6.75), (3.0, 7.25)] };
+    let mut points = Vec::with_capacity(rows.len() * 2);
+    for &(y, x) in rows {
+        points.push((x, y));
+        points.push((x, y + 1.0));
+    }
+    // Stop a little short of the outer edges
+    if let Some(first) = points.first_mut() {
+        first.1 += 0.15;
+    }
+    if let Some(last) = points.last_mut() {
+        last.1 -= 0.15;
+    }
+    points
+}
+
+fn mix(a: Rgba, b: Rgba, t: f32) -> Rgba {
+    let lerp = |x: f32, y: f32| x + (y - x) * t;
+    Rgba { r: lerp(a.r, b.r), g: lerp(a.g, b.g), b: lerp(a.b, b.b), a: 1.0 }
 }
 
 /// Modifier kinds held on the layer: those the layer requires

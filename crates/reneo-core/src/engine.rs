@@ -289,6 +289,15 @@ impl Engine {
         self.one_handed
     }
 
+    /// One-handed mode is on and its mirror key is held: keys type their mirror image
+    pub fn mirroring(&self) -> bool {
+        self.one_handed && self.mirror_key_held
+    }
+
+    pub fn mirror_key(&self) -> Scancode {
+        self.config.mirror_key
+    }
+
     pub fn set_one_handed(&mut self, one_handed: bool) {
         self.one_handed = one_handed;
     }

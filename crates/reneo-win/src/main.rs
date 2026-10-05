@@ -134,8 +134,26 @@ mod startup {
             options: setup.config.osk.options.clone(),
             appearance: setup.config.osk.appearance,
             language: setup.config.language,
+            mirror_key: setup.config.mirror_key,
+            mirror_map: std::sync::Arc::new(setup.config.mirror_map.clone()),
         };
-        let state = crate::osk::OskState { layout: setup.hook.standalone_layout, layer, capslock: false, mod4_lock: layer == 4 };
+        // "press" shows u, i and a held down, "mirror" one-handed mode with the mirror key held
+        let option = |name: &str| std::env::args().any(|arg| arg == name);
+        let mut pressed = reneo_core::osk::PressedKeys::default();
+        if option("press") {
+            for code in [0x1E, 0x1F, 0x20] {
+                pressed.set(reneo_core::keys::Scancode::new(code, false), true);
+            }
+        }
+        let state = crate::osk::OskState {
+            layout: setup.hook.standalone_layout,
+            layer,
+            capslock: false,
+            mod4_lock: layer == 4,
+            pressed,
+            one_handed: option("mirror"),
+            mirroring: option("mirror"),
+        };
         crate::osk::toggle(&osk_setup, state);
         let mut msg = MSG::default();
         // SAFETY: a thread timer and a standard message loop

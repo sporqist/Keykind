@@ -6,17 +6,19 @@
 //! version's Cairo OSK (source/osk.d). Lives on the UI thread.
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use reneo_core::config::AppearanceSetting;
 use reneo_core::layout::Layout;
 use reneo_core::localization::{text, Language, Text};
-use reneo_core::keys::ModKind;
-use reneo_core::osk::{self, Appearance, Finger, KeyView, Mark, OskOptions, Rgba, Scene, SceneInput, Shape};
+use reneo_core::keys::{ModKind, Scancode};
+use reneo_core::osk::{self, Appearance, Finger, KeyView, Mark, Mirror, OskOptions, PressedKeys, Rgba, Scene, SceneInput, Shape};
 use windows::Win32::UI::Accessibility::{IRawElementProviderSimple, UiaReturnRawElementProvider, UiaRootObjectId};
 
 use crate::paint::{color, label, measure, rounded};
+use windows_numerics::Vector2;
 use crate::uia::{self, AccessibleKey, AccessibleState};
 use windows::core::{w, BOOL, HSTRING, PCWSTR};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
@@ -60,6 +62,15 @@ use windows::Win32::UI::WindowsAndMessaging::{
 /// Not exported by the windows crate
 const WM_MOUSELEAVE: u32 = 0x02A3;
 
+/// Status bar buttons
+const BUTTON_SMALLER: usize = 0;
+const BUTTON_LARGER: usize = 1;
+const BUTTON_CLOSE: usize = 2;
+/// Each click on + or − scales the keyboard by this factor
+const SCALE_STEP: f32 = 1.12;
+/// The smallest key size, in pixels at 96 DPI
+const MIN_UNIT_96DPI: f32 = 28.0;
+
 // ─── Interface ─────────────────────────────────────────────────────────────────
 
 /// Settings that change only on reload
@@ -69,6 +80,9 @@ pub struct OskSetup {
     pub options: OskOptions,
     pub appearance: AppearanceSetting,
     pub language: Language,
+    /// One-handed mode: the key that mirrors the keyboard while held, and what each key mirrors to
+    pub mirror_key: Scancode,
+    pub mirror_map: Arc<HashMap<Scancode, Scancode>>,
 }
 
 /// What the hook reports
@@ -78,6 +92,21 @@ pub struct OskState {
     pub layer: usize,
     pub capslock: bool,
     pub mod4_lock: bool,
+    pub pressed: PressedKeys,
+    pub one_handed: bool,
+    /// One-handed mode with the mirror key held
+    pub mirroring: bool,
+}
+
+type VisibilityListener = Box<dyn Fn(bool)>;
+
+thread_local! {
+    static VISIBILITY_LISTENER: RefCell<Option<VisibilityListener>> = const { RefCell::new(None) };
+}
+
+/// Called whenever the keyboard is shown or hidden (also by its own close button)
+pub fn on_visibility_change(listener: impl Fn(bool) + 'static) {
+    VISIBILITY_LISTENER.with(|cell| *cell.borrow_mut() = Some(Box::new(listener)));
 }
 
 thread_local! {
@@ -111,7 +140,10 @@ pub fn update(state: OskState) {
     with_osk(|osk| {
         if osk.state != state {
             let layer_changed = osk.state.layer != state.layer;
-            osk.start_fade();
+            let labels_changed = layer_changed || osk.state.layout != state.layout || osk.state.capslock != state.capslock || osk.state.mirroring != state.mirroring;
+            if labels_changed {
+                osk.start_fade();
+            }
             osk.state = state;
             osk.redraw();
             if let (true, true, Some(root)) = (layer_changed, osk.visible, &osk.uia_root) {
@@ -212,10 +244,10 @@ struct Osk {
     target: Option<ID2D1HwndRenderTarget>,
     /// Text formats for the current unit size: labels, small labels, status bar and headers
     formats: Option<(f32, [IDWriteTextFormat; 4])>,
-    /// Close button in client pixels, for hit testing
-    close_button: D2D_RECT_F,
-    /// The mouse is over the close button (it turns red like a title bar's)
-    close_hover: bool,
+    /// Smaller, larger and close buttons in client pixels, for hit testing
+    buttons: [D2D_RECT_F; 3],
+    /// The button under the mouse
+    hover: Option<usize>,
     /// Layer change in progress: the state faded from, and when the fade started
     fade: Option<(OskState, Instant)>,
     /// The keys of the last drawn frame, for screen readers
@@ -326,8 +358,8 @@ impl Osk {
             dwrite,
             target: None,
             formats: None,
-            close_button: D2D_RECT_F::default(),
-            close_hover: false,
+            buttons: [D2D_RECT_F::default(); 3],
+            hover: None,
             fade: None,
             accessible: Vec::new(),
             uia_root: None,
@@ -339,6 +371,12 @@ impl Osk {
 
     fn set_visible(&mut self, visible: bool) {
         self.visible = visible;
+        self.hover = None;
+        VISIBILITY_LISTENER.with(|cell| {
+            if let Some(listener) = cell.borrow().as_ref() {
+                listener(visible);
+            }
+        });
         // SAFETY: plain FFI calls with our own window
         unsafe {
             if visible {
@@ -417,6 +455,32 @@ impl Osk {
         }
     }
 
+    /// Makes the keyboard larger or smaller by `factor`, keeping its bottom centre in place and staying on the screen
+    fn scale(&self, factor: f32) {
+        let mut rect = RECT::default();
+        // SAFETY: plain FFI calls with our own window and valid pointers
+        unsafe {
+            let _ = GetWindowRect(self.hwnd, &mut rect);
+            let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+            let _ = GetMonitorInfoW(MonitorFromWindow(self.hwnd, MONITOR_DEFAULTTONEAREST), &mut info);
+            let work = info.rcWork;
+            let (units_w, _) = content_units(&self.setup.options);
+            let min_width = (units_w * MIN_UNIT_96DPI * self.dpi() / 96.0) as i32;
+            let max_width = (work.right - work.left).min(((work.bottom - work.top) as f32 * self.width_per_height()) as i32);
+            let width = (((rect.right - rect.left) as f32 * factor).round() as i32).clamp(min_width, max_width.max(min_width));
+            let height = self.height_for_width(width);
+            let centre = (rect.left + rect.right) / 2;
+            let left = (centre - width / 2).clamp(work.left, (work.right - width).max(work.left));
+            let top = (rect.bottom - height).clamp(work.top, (work.bottom - height).max(work.top));
+            let _ = SetWindowPos(self.hwnd, None, left, top, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+    }
+
+    fn width_per_height(&self) -> f32 {
+        let (units_w, units_h) = content_units(&self.setup.options);
+        units_w / units_h
+    }
+
     fn height_for_width(&self, width: i32) -> i32 {
         let (units_w, units_h) = content_units(&self.setup.options);
         (width as f32 * units_h / units_w).round() as i32
@@ -457,12 +521,15 @@ impl Osk {
 
         let layouts = Arc::clone(&self.setup.layouts);
         let layout = self.state.layout.and_then(|i| layouts.get(i));
+        let mirror_map = Arc::clone(&self.setup.mirror_map);
         let input = SceneInput {
             layout,
             layer: self.state.layer.max(1),
             capslock: self.state.capslock,
             appearance: self.appearance(),
             language: self.setup.language,
+            pressed: self.state.pressed,
+            mirror: self.state.mirroring.then_some(Mirror { key: self.setup.mirror_key, map: &mirror_map }),
         };
         let scene = osk::scene(&input, &self.setup.options);
         // The scene faded from, and how far the fade is (0 to 1). Only when the keys are the same, so a layout change
@@ -470,7 +537,8 @@ impl Osk {
         let fade = self.fade.and_then(|(from, start)| {
             let progress = start.elapsed().as_secs_f32() / FADE.as_secs_f32();
             let old_layout = from.layout.and_then(|i| layouts.get(i));
-            let old_input = SceneInput { layout: old_layout, layer: from.layer.max(1), capslock: from.capslock, ..input };
+            let old_mirror = from.mirroring.then_some(Mirror { key: self.setup.mirror_key, map: &mirror_map });
+            let old_input = SceneInput { layout: old_layout, layer: from.layer.max(1), capslock: from.capslock, mirror: old_mirror, ..input };
             let old = osk::scene(&old_input, &self.setup.options);
             let same_keys = old.keys.len() == scene.keys.len() && old.keys.iter().zip(&scene.keys).all(|(a, b)| a.scan == b.scan);
             (progress < 1.0 && same_keys).then_some((old, progress))
@@ -509,7 +577,7 @@ impl Osk {
             target.BeginDraw();
             target.Clear(Some(&color(Rgba { r: 0.0, g: 0.0, b: 0.0, a: 0.0 })));
             let rt: &ID2D1RenderTarget = &target;
-            self.close_button = draw_status(rt, &self.dwrite, &formats[2], &scene, status, layout_name.as_deref(), &self.state, self.setup.language, self.dark, self.close_hover)?;
+            self.buttons = draw_status(rt, &self.dwrite, &formats[2], &scene, status, layout_name.as_deref(), &self.state, self.setup.language, self.dark, self.hover)?;
             for header in &scene.headers {
                 draw_header(rt, &formats[3], &frame, header, self.setup.language)?;
             }
@@ -517,6 +585,7 @@ impl Osk {
                 let from = fade.as_ref().map(|(old, progress)| (&old.keys[i], *progress));
                 draw_key(rt, &self.d2d, &formats, &frame, key, from)?;
             }
+            draw_split(rt, &frame, &scene)?;
             target.EndDraw(None, None)
         };
         if result.is_err() {
@@ -574,11 +643,15 @@ impl Osk {
             (_, true, ..) => HTRIGHT,
             (_, _, true, _) => HTTOP,
             (.., true) => HTBOTTOM,
-            _ if contains(self.close_button, x as f32, y as f32) => HTCLIENT,
+            _ if self.button_at(x as f32, y as f32).is_some() => HTCLIENT,
             // Everything else drags the window
             _ => HTCAPTION,
         };
         LRESULT(hit as isize)
+    }
+
+    fn button_at(&self, x: f32, y: f32) -> Option<usize> {
+        self.buttons.iter().position(|rect| contains(*rect, x, y))
     }
 
     /// Keeps the aspect ratio while the user resizes
@@ -728,7 +801,8 @@ unsafe fn draw_header(rt: &ID2D1RenderTarget, format: &IDWriteTextFormat, frame:
     Ok(())
 }
 
-/// Status bar: layout name, layer and Mod4 lock as chips, and a close button. Returns the close button's rectangle.
+/// Status bar: layout name, layer, Mod4 lock and one-handed mode as chips, and buttons to make the keyboard smaller
+/// or larger and to close it. Returns the buttons' rectangles.
 #[allow(clippy::too_many_arguments)]
 unsafe fn draw_status(
     rt: &ID2D1RenderTarget,
@@ -740,8 +814,8 @@ unsafe fn draw_status(
     state: &OskState,
     language: Language,
     dark: bool,
-    close_hover: bool,
-) -> windows::core::Result<D2D_RECT_F> {
+    hover: Option<usize>,
+) -> windows::core::Result<[D2D_RECT_F; 3]> {
     let height = rect.bottom - rect.top;
     let neutral = if dark { Rgba::rgb(0xff, 0xff, 0xff).with_alpha(0.10) } else { Rgba::rgb(0, 0, 0).with_alpha(0.06) };
     let mut chips: Vec<(String, Rgba, Rgba)> = Vec::new();
@@ -751,6 +825,11 @@ unsafe fn draw_status(
     chips.push((text(language, Text::OskLayer, &[&state.layer.max(1)]), scene.accent, scene.accent_text));
     if state.mod4_lock {
         chips.push((text(language, Text::OskMod4Lock, &[]), Rgba::rgb(0x9a, 0x47, 0x08), Rgba::rgb(0xff, 0xff, 0xff)));
+    }
+    if state.one_handed {
+        // Accent while the mirror key is held, like a held modifier
+        let (fill, fg) = if state.mirroring { (scene.accent, scene.accent_text) } else { (neutral, scene.text) };
+        chips.push((text(language, Text::FlyoutOneHanded, &[]), fill, fg));
     }
 
     let mut x = rect.left;
@@ -763,14 +842,44 @@ unsafe fn draw_status(
             label(rt, format, caption, chip, *fg)?;
             x += width + height * 0.3;
         }
-        let close = D2D_RECT_F { left: rect.right - height * 1.3, top: rect.top, right: rect.right, bottom: rect.bottom };
-        // Hovered: Windows' red title bar close button
-        if close_hover {
-            rounded(rt, close, height * 0.25, Rgba::rgb(0xc4, 0x2b, 0x1c), None)?;
+        let width = height * 1.3;
+        let button = |i: usize| D2D_RECT_F { left: rect.right - width * (3 - i) as f32, top: rect.top, right: rect.right - width * (2 - i) as f32, bottom: rect.bottom };
+        let buttons = [button(BUTTON_SMALLER), button(BUTTON_LARGER), button(BUTTON_CLOSE)];
+        for (i, (glyph, rect)) in ["−", "+", "✕"].into_iter().zip(buttons).enumerate() {
+            let hovered = hover == Some(i);
+            // Close turns red like a title bar's close button, the others get the usual hover fill
+            let fg = match (hovered, i) {
+                (true, BUTTON_CLOSE) => {
+                    rounded(rt, rect, height * 0.25, Rgba::rgb(0xc4, 0x2b, 0x1c), None)?;
+                    Rgba::rgb(0xff, 0xff, 0xff)
+                }
+                (true, _) => {
+                    rounded(rt, rect, height * 0.25, neutral, None)?;
+                    scene.text
+                }
+                _ => scene.text,
+            };
+            label(rt, format, glyph, rect, fg)?;
         }
-        label(rt, format, "✕", close, if close_hover { Rgba::rgb(0xff, 0xff, 0xff) } else { scene.text })?;
-        Ok(close)
+        Ok(buttons)
     }
+}
+
+/// The thin line between the left and right hand's keys
+unsafe fn draw_split(rt: &ID2D1RenderTarget, frame: &Frame, scene: &Scene) -> windows::core::Result<()> {
+    let point = |(x, y): (f32, f32)| {
+        let r = frame.key_rect(x, y, 0.0, 0.0);
+        Vector2 { X: r.left, Y: r.top }
+    };
+    // SAFETY: valid render target inside BeginDraw
+    unsafe {
+        let brush = rt.CreateSolidColorBrush(&color(scene.text.with_alpha(0.45)), None)?;
+        let width = (0.035 * frame.unit).max(1.0);
+        for pair in scene.split.windows(2) {
+            rt.DrawLine(point(pair[0]), point(pair[1]), &brush, width, None);
+        }
+    }
+    Ok(())
 }
 
 // ─── Window procedure ──────────────────────────────────────────────────────────
@@ -824,22 +933,23 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
         }
         WM_LBUTTONUP => {
             let (x, y) = (f32::from(lparam.0 as u16 as i16), f32::from((lparam.0 >> 16) as u16 as i16));
-            with_osk(|osk| {
-                if contains(osk.close_button, x, y) {
-                    osk.close_hover = false;
-                    osk.set_visible(false);
-                }
+            with_osk(|osk| match osk.button_at(x, y) {
+                Some(BUTTON_SMALLER) => osk.scale(1.0 / SCALE_STEP),
+                Some(BUTTON_LARGER) => osk.scale(SCALE_STEP),
+                Some(BUTTON_CLOSE) => osk.set_visible(false),
+                _ => {}
             });
             return LRESULT(0);
         }
-        // Only the close button is client area, so mouse moves arrive only over it
+        // Only the buttons are client area, so mouse moves arrive only over them
         WM_MOUSEMOVE => {
             let (x, y) = (f32::from(lparam.0 as u16 as i16), f32::from((lparam.0 >> 16) as u16 as i16));
             with_osk(|osk| {
-                let hover = contains(osk.close_button, x, y);
-                if hover != osk.close_hover {
-                    osk.close_hover = hover;
-                    if hover {
+                let hover = osk.button_at(x, y);
+                if hover != osk.hover {
+                    let tracking = osk.hover.is_some();
+                    osk.hover = hover;
+                    if hover.is_some() && !tracking {
                         let mut track = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
                         // SAFETY: valid structure for our own window
                         let _ = unsafe { TrackMouseEvent(&mut track) };
@@ -851,8 +961,8 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
         }
         WM_MOUSELEAVE => {
             with_osk(|osk| {
-                if osk.close_hover {
-                    osk.close_hover = false;
+                if osk.hover.is_some() {
+                    osk.hover = None;
                     osk.redraw();
                 }
             });

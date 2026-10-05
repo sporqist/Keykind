@@ -7,6 +7,8 @@
 use std::cell::{Cell, RefCell};
 use std::error::Error;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
 
 use reneo_core::config::{self, Config};
 use reneo_core::localization::{text, Language, Text};
@@ -92,6 +94,9 @@ pub fn run(data_dir: PathBuf, setup: Setup, log_dir: PathBuf) -> Result<(), Box<
     let layouts = layout_names(&engine);
     let osk = osk_setup(&config, &engine);
     let hook = HookThread::spawn(HookSetup { engine, config: hook, notify: Some(hwnd.0 as isize) })?;
+    // The hook only reports key presses while the on-screen keyboard shows them
+    let status = Arc::clone(&hook.status);
+    osk::on_visibility_change(move |visible| status.osk_visible.store(visible, Ordering::Relaxed));
 
     let icons = TrayIcons::load();
     let mut tray = TrayIcon::new(hwnd, TRAY_ICON_ID, icons.as_ref().map(|i| i.get(TrayState::Active)).unwrap_or_default());
@@ -121,7 +126,14 @@ fn layout_names(engine: &reneo_core::engine::Engine) -> Vec<(String, Option<Stri
 }
 
 fn osk_setup(config: &Config, engine: &reneo_core::engine::Engine) -> OskSetup {
-    OskSetup { layouts: engine.shared_layouts(), options: config.osk.options.clone(), appearance: config.osk.appearance, language: config.language }
+    OskSetup {
+        layouts: engine.shared_layouts(),
+        options: config.osk.options.clone(),
+        appearance: config.osk.appearance,
+        language: config.language,
+        mirror_key: config.mirror_key,
+        mirror_map: Arc::new(config.mirror_map.clone()),
+    }
 }
 
 fn with_app<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
@@ -279,7 +291,15 @@ impl App {
 
     fn osk_state(&self) -> OskState {
         let status = self.status();
-        OskState { layout: status.layout, layer: status.osk_layer, capslock: status.capslock, mod4_lock: status.mod4_lock }
+        OskState {
+            layout: status.layout,
+            layer: status.osk_layer,
+            capslock: status.capslock,
+            mod4_lock: status.mod4_lock,
+            pressed: status.pressed,
+            one_handed: status.one_handed,
+            mirroring: status.mirroring,
+        }
     }
 
     /// Updates icon and tooltip from the hook's status

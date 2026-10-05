@@ -4,7 +4,9 @@ use common::{keysyms, repo_file};
 use reneo_core::keys::Scancode;
 use reneo_core::layout::{parse_layouts, Layout};
 use reneo_core::localization::Language;
-use reneo_core::osk::{contrast, scene, Appearance, Finger, HomeMark, Mark, OskOptions, Rgba, Scene, SceneInput, Shape};
+use std::collections::HashMap;
+
+use reneo_core::osk::{contrast, scene, Appearance, Finger, HomeMark, Mark, Mirror, OskOptions, PressedKeys, Rgba, Scene, SceneInput, Shape};
 
 fn layout(name: &str) -> Layout {
     let layouts = parse_layouts(&std::fs::read_to_string(repo_file("layouts.json")).unwrap(), &keysyms()).unwrap();
@@ -12,7 +14,7 @@ fn layout(name: &str) -> Layout {
 }
 
 fn render(layout: &Layout, layer: usize, capslock: bool, appearance: Appearance, options: &OskOptions) -> Scene {
-    let input = SceneInput { layout: Some(layout), layer, capslock, appearance, language: Language::German };
+    let input = SceneInput { layout: Some(layout), layer, capslock, appearance, language: Language::German, pressed: PressedKeys::default(), mirror: None };
     scene(&input, options)
 }
 
@@ -107,5 +109,62 @@ fn labels_are_readable() {
                 }
             }
         }
+    }
+}
+
+#[test]
+fn pressed_keys_are_tinted_and_stay_readable() {
+    let neo = layout("Neo");
+    let mut pressed = PressedKeys::default();
+    let u = Scancode::new(0x1E, false);
+    assert!(pressed.set(u, true) && !pressed.set(u, true));
+    assert!(pressed.contains(u) && !pressed.contains(Scancode::new(0x1E, true)));
+    for appearance in [Appearance::Light, Appearance::Dark] {
+        for finger_zones in [true, false] {
+            let options = OskOptions { finger_zones, ..OskOptions::default() };
+            let input = SceneInput { layout: Some(&neo), layer: 1, capslock: false, appearance, language: Language::German, pressed, mirror: None };
+            let scene = scene(&input, &options);
+            let key = key(&scene, 0x1E);
+            assert!(key.pressed && key.border == scene.accent, "{appearance:?}");
+            assert!(contrast(key.fill, key.label_color) >= 4.5, "{appearance:?} zones {finger_zones}: {:.2}", contrast(key.fill, key.label_color));
+            assert!(!self::key(&scene, 0x1F).pressed);
+        }
+    }
+    assert!(pressed.set(u, false) && pressed.is_empty());
+}
+
+#[test]
+fn mirroring_shows_the_mirror_image() {
+    let neo = layout("Neo");
+    let plain = render(&neo, 1, false, Appearance::Light, &OskOptions::default());
+    let map = HashMap::from([(Scancode::new(0x1E, false), Scancode::new(0x25, false))]);
+    let space = Scancode::new(0x39, false);
+    let input = SceneInput {
+        layout: Some(&neo),
+        layer: 1,
+        capslock: false,
+        appearance: Appearance::Light,
+        language: Language::German,
+        pressed: PressedKeys::default(),
+        mirror: Some(Mirror { key: space, map: &map }),
+    };
+    let mirrored = scene(&input, &OskOptions::default());
+    assert_eq!(key(&mirrored, 0x1E).label, key(&plain, 0x25).label);
+    assert_eq!(key(&mirrored, 0x1F).label, key(&plain, 0x1F).label);
+    assert!(key(&mirrored, 0x39).held && !key(&plain, 0x39).held);
+}
+
+#[test]
+fn split_line_runs_between_the_index_columns() {
+    let scene = render(&layout("Neo"), 1, false, Appearance::Light, &OskOptions::default());
+    // Between 6 and 7, T and Z, G and H, B and N: always right of a left-hand key and left of a right-hand key
+    // Two points per row, from the number row down
+    assert_eq!(scene.split.len(), 8);
+    for (i, (row, left, right)) in [(0.0, 0x07, 0x08), (1.0, 0x14, 0x15), (2.0, 0x22, 0x23), (3.0, 0x30, 0x31)].into_iter().enumerate() {
+        let (x, y) = scene.split[2 * i];
+        assert_eq!(scene.split[2 * i + 1].0, x);
+        assert!(y >= row && y < row + 0.2);
+        let (l, r) = (key(&scene, left), key(&scene, right));
+        assert!((l.x + l.w - x).abs() < 0.01 && (r.x - x).abs() < 0.01, "row {row}: {x}");
     }
 }
