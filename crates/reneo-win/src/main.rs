@@ -35,6 +35,10 @@ mod setup;
 // The keyboard identification spike (reneo-docs keyboards/SPEC.md)
 #[cfg(windows)]
 mod spike;
+// Windows layout files as data, for "Lesen als" on the keyboards page (which uses it next)
+#[cfg(windows)]
+#[allow(dead_code)]
+mod kbd_file;
 #[cfg(windows)]
 mod theme;
 #[cfg(windows)]
