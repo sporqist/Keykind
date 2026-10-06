@@ -134,6 +134,16 @@ fn pressed_keys_are_tinted_and_stay_readable() {
 }
 
 #[test]
+fn altgr_fake_ctrl_is_not_a_pressed_key() {
+    // AltGr (Mod4 in Neo) arrives as a made-up LCtrl with scancode 0x21D, then right Alt
+    let mut pressed = PressedKeys::default();
+    assert!(!pressed.set(Scancode::new(0x21D, false), true));
+    assert!(pressed.set(Scancode::new(0x38, true), true));
+    assert!(!pressed.contains(Scancode::new(0x1D, false)));
+    assert!(!pressed.set(Scancode::new(0x21D, false), false));
+}
+
+#[test]
 fn mirroring_shows_the_mirror_image() {
     let neo = layout("Neo");
     let plain = render(&neo, 1, false, Appearance::Light, &OskOptions::default());

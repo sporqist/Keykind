@@ -186,8 +186,12 @@ impl PressedKeys {
         self.0[word] & mask != 0
     }
 
-    /// Marks the key as down or up; returns whether that changed anything
+    /// Marks the key as down or up; returns whether that changed anything. Scancodes above 0xFF are keys Windows makes
+    /// up, not physical ones (AltGr sends a fake LCtrl with 0x21D first), and are ignored: they'd light up left Ctrl.
     pub fn set(&mut self, scan: Scancode, down: bool) -> bool {
+        if scan.code > 0xFF {
+            return false;
+        }
         let (word, mask) = Self::bit(scan);
         let before = self.0[word];
         if down {
