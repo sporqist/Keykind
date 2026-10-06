@@ -113,6 +113,8 @@ pub struct Config {
     pub blacklist: Vec<Regex>,
     pub mirror_key: Scancode,
     pub mirror_map: HashMap<Scancode, Scancode>,
+    /// Rules per keyboard (optional section)
+    pub keyboards: crate::keyboards::KeyboardRules,
 }
 
 impl Config {
@@ -182,6 +184,7 @@ impl Config {
             blacklist,
             mirror_key: scancode("oneHandedMode/mirrorKey", get("oneHandedMode/mirrorKey")?)?,
             mirror_map,
+            keyboards: crate::keyboards::parse(json.get("keyboards"), &|path| invalid(language, path))?,
         })
     }
 }

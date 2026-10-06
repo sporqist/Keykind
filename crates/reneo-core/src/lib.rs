@@ -5,6 +5,7 @@ pub mod config;
 pub mod devices;
 pub mod driver;
 pub mod engine;
+pub mod keyboards;
 pub mod keys;
 pub mod keysym;
 pub mod layout;
