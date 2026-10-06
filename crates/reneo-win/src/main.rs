@@ -32,6 +32,9 @@ mod osk;
 mod paint;
 #[cfg(windows)]
 mod setup;
+// The keyboard identification spike (reneo-docs keyboards/SPEC.md)
+#[cfg(windows)]
+mod spike;
 #[cfg(windows)]
 mod theme;
 #[cfg(windows)]
@@ -59,6 +62,10 @@ fn main() -> ExitCode {
     }
     if args.first().map(String::as_str) == Some("--update") {
         return update::cli(&args[1..]);
+    }
+    // Measures whether keystrokes can be traced to their keyboard; watches only, records no typed text
+    if args.first().map(String::as_str) == Some("--keyboard-spike") {
+        return spike::cli(&args);
     }
     // Development builds can show the on-screen keyboard alone, without the keyboard hook, to look at the design
     #[cfg(debug_assertions)]
