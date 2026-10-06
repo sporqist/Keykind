@@ -13,3 +13,6 @@ config.json
 
 # Packages of scripts/package-rust.ps1
 dist/
+
+# Local secrets (e.g. ZOTERO_TOKEN)
+.env
