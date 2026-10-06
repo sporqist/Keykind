@@ -18,6 +18,8 @@ serde_json = { workspace = true }
 [features]
 # The debug version shipped with releases: writes a redacted log file after asking the user
 file-log = []
+# Test builds only: updates come from a local server instead of GitHub (scripts/update-test.ps1)
+update-test = []
 
 [target.'cfg(target_os = "windows")'.dependencies]
 # The #[implement] macro for COM classes (screen reader support) needs it by name; same crate the windows crate uses

@@ -14,7 +14,11 @@ use reneo_core::update::{checksum_for, newer, parse_release, Release, UpdateActi
 use serde_json::{json, Value};
 
 /// GitHub's API for the newest release of the fork
+#[cfg(not(feature = "update-test"))]
 pub const RELEASES_URL: &str = "https://api.github.com/repos/sporqist/ReNeo/releases/latest";
+/// Test builds only (`--features update-test`): a local server stands in for GitHub, see scripts/update-test.ps1
+#[cfg(feature = "update-test")]
+pub const RELEASES_URL: &str = "http://127.0.0.1:8765/releases/latest";
 
 /// Which setup this build updates itself with
 pub const ARCH: &str = if cfg!(target_arch = "aarch64") { "arm64" } else { "x64" };
@@ -111,6 +115,20 @@ pub fn check(fetch: Fetch, current: Option<Version>, action: UpdateAction, downl
     Ok(Outcome::Available(available))
 }
 
+/// After an update: forgets an available version that isn't newer than this one and deletes its setup. True if the
+/// state changed.
+pub fn forget_installed(state: &mut State, current: Option<Version>) -> bool {
+    let Some(available) = &state.available else { return false };
+    if current.is_none() || Some(available.version) > current {
+        return false;
+    }
+    if let Some((setup, _)) = &available.setup {
+        let _ = fs::remove_file(setup);
+    }
+    state.available = None;
+    true
+}
+
 fn download(fetch: Fetch, release: &Release, dir: &Path) -> Result<(PathBuf, String), String> {
     let sums = fetch(&release.checksums_url)?.ok_or("SHA256SUMS is missing")?;
     let expected = checksum_for(&String::from_utf8_lossy(&sums), &release.setup_name).ok_or("the setup is not in SHA256SUMS")?;
@@ -172,8 +190,16 @@ pub fn https_get(url: &str) -> Result<Option<Vec<u8>>, String> {
 
     /// Large enough for any setup, small enough to stop a runaway download
     const LIMIT: usize = 64 * 1024 * 1024;
-    let rest = url.strip_prefix("https://").ok_or("only https addresses")?;
-    let (host, path) = rest.split_once('/').map_or((rest, "/".to_string()), |(h, p)| (h, format!("/{p}")));
+    // Test builds also accept the local stand-in for GitHub, unencrypted; release builds only HTTPS
+    let local = if cfg!(feature = "update-test") { url.strip_prefix("http://127.0.0.1:8765") } else { None };
+    let (rest, port, flags) = match local {
+        Some(path) => (path, 8765, WINHTTP_OPEN_REQUEST_FLAGS(0)),
+        None => (url.strip_prefix("https://").ok_or("only https addresses")?, INTERNET_DEFAULT_HTTPS_PORT, WINHTTP_FLAG_SECURE),
+    };
+    let (host, path) = match local {
+        Some(path) => ("127.0.0.1", path.to_string()),
+        None => rest.split_once('/').map_or((rest, "/".to_string()), |(h, p)| (h, format!("/{p}"))),
+    };
 
     struct Handle(*mut c_void);
     impl Drop for Handle {
@@ -189,11 +215,11 @@ pub fn https_get(url: &str) -> Result<Option<Vec<u8>>, String> {
         if session.0.is_null() {
             return Err("WinHttpOpen failed".into());
         }
-        let connection = Handle(WinHttpConnect(session.0, &HSTRING::from(host), INTERNET_DEFAULT_HTTPS_PORT, 0));
+        let connection = Handle(WinHttpConnect(session.0, &HSTRING::from(host), port, 0));
         if connection.0.is_null() {
             return Err(format!("can't connect to {host}"));
         }
-        let request = Handle(WinHttpOpenRequest(connection.0, w!("GET"), &HSTRING::from(path.as_str()), PCWSTR::null(), PCWSTR::null(), std::ptr::null(), WINHTTP_FLAG_SECURE));
+        let request = Handle(WinHttpOpenRequest(connection.0, w!("GET"), &HSTRING::from(path.as_str()), PCWSTR::null(), PCWSTR::null(), std::ptr::null(), flags));
         if request.0.is_null() {
             return Err("WinHttpOpenRequest failed".into());
         }
@@ -303,6 +329,26 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("reneo-update-test-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         dir
+    }
+
+    #[test]
+    fn forgets_the_setup_of_the_installed_version() {
+        let dir = temp("forget");
+        fs::create_dir_all(&dir).unwrap();
+        let setup = dir.join("ReNeo-Setup-v2.1.0.exe");
+        fs::write(&setup, b"the setup").unwrap();
+        let available = Available { version: Version(2, 1, 0), tag: "v2.1.0".into(), page: String::new(), setup: Some((setup.clone(), "hash".into())) };
+        let mut state = State { available: Some(available), ..State::default() };
+
+        // Still newer: kept
+        assert!(!forget_installed(&mut state, Some(Version(2, 0, 0))));
+        assert!(setup.is_file());
+        // Development builds don't touch it
+        assert!(!forget_installed(&mut state, None));
+        // Installed: forgotten and deleted
+        assert!(forget_installed(&mut state, Some(Version(2, 1, 0))));
+        assert!(state.available.is_none() && !setup.exists());
+        assert!(!forget_installed(&mut state, Some(Version(2, 1, 0))));
     }
 
     #[test]

@@ -26,7 +26,9 @@ param(
     # Checkout of the Neo project's repository: builds its native layout drivers into the package's drivers folder
     [string]$NeoLayout = "",
     # x64 (also runs on ARM64 Windows) or a native ARM64 build; ARM64 file names end in "-arm64"
-    [ValidateSet("x64", "arm64")] [string]$Arch = "x64"
+    [ValidateSet("x64", "arm64")] [string]$Arch = "x64",
+    # Test builds only: updates come from a local server instead of GitHub (scripts\update-test.ps1)
+    [switch]$UpdateTest
 )
 
 $ErrorActionPreference = "Stop"
@@ -48,9 +50,10 @@ try {
     if (Test-Path $staging) { Remove-Item -Recurse -Force $staging }
     New-Item -ItemType Directory -Force $package | Out-Null
 
-    Build "reneo-win" @("--features", "file-log")
+    $test = if ($UpdateTest) { ",update-test" } else { "" }
+    Build "reneo-win" @("--features", "file-log$test")
     Copy-Item "$release\reneo.exe" (Join-Path $package "reneo_debug.exe")
-    Build "reneo-win" @()
+    Build "reneo-win" $(if ($UpdateTest) { @("--features", "update-test") } else { @() })
     Copy-Item "$release\reneo.exe" (Join-Path $package "reneo.exe")
     # The settings window. Needs the Windows App Runtime 2.4; without it, it opens config.json instead.
     Build "reneo-settings" @()
