@@ -1,7 +1,7 @@
 //! The notification area icon, ported from source/trayicon.d and the icon handling in source/app.d.
 
 use windows::core::{w, PCWSTR};
-use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
+use windows::Win32::Foundation::HWND;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::SystemInformation::GetTickCount;
 use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
@@ -10,9 +10,7 @@ use windows::Win32::UI::Shell::{
     NOTIFYICONDATAW, NOTIFYICONDATAW_0, NOTIFYICON_VERSION_4,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    DestroyIcon, FindWindowW, GetSystemMetrics, LoadImageW, PostMessageW, SetForegroundWindow, TrackPopupMenuEx, HICON,
-    HMENU, IMAGE_ICON, LR_DEFAULTCOLOR, SM_CXSMICON, SM_MENUDROPALIGNMENT, TPM_BOTTOMALIGN, TPM_LEFTALIGN,
-    TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTALIGN, TPM_RIGHTBUTTON, TPM_WORKAREA, WM_NULL, WM_USER,
+    DestroyIcon, FindWindowW, GetSystemMetrics, LoadImageW, HICON, IMAGE_ICON, LR_DEFAULTCOLOR, SM_CXSMICON, WM_USER,
 };
 
 /// Sent by the shell to the owner window. With version 4 the event is in the low word of `LPARAM` and the icon's
@@ -96,7 +94,7 @@ fn icon_size() -> i32 {
 pub struct TrayIcon {
     data: NOTIFYICONDATAW,
     visible: bool,
-    last_menu_closed: u32,
+    last_key_select: u32,
 }
 
 impl TrayIcon {
@@ -111,7 +109,7 @@ impl TrayIcon {
             Anonymous: NOTIFYICONDATAW_0 { uVersion: NOTIFYICON_VERSION_4 },
             ..Default::default()
         };
-        TrayIcon { data, visible: false, last_menu_closed: 0 }
+        TrayIcon { data, visible: false, last_key_select: 0 }
     }
 
     /// Adds the icon, also after Explorer restarted
@@ -169,29 +167,14 @@ impl TrayIcon {
         }
     }
 
-    /// Shows the menu at the anchor point and returns the selected command, 0 if the menu was dismissed. Commands are
-    /// returned instead of sent as WM_COMMAND, so other programs can't remote control ReNeo by posting WM_COMMAND.
-    pub fn show_menu(&mut self, owner: HWND, menu: HMENU, anchor: POINT) -> u32 {
-        // SAFETY: plain FFI calls with our own window and menu
-        unsafe {
-            // Required so that the menu closes when clicking elsewhere
-            let _ = SetForegroundWindow(owner);
-            let mut flags = TPM_RIGHTBUTTON | TPM_BOTTOMALIGN | TPM_RETURNCMD | TPM_NONOTIFY | TPM_WORKAREA;
-            flags |= if GetSystemMetrics(SM_MENUDROPALIGNMENT) != 0 { TPM_RIGHTALIGN } else { TPM_LEFTALIGN };
-            let command = TrackPopupMenuEx(menu, flags.0, anchor.x, anchor.y, owner, None).0 as u32;
-            // Also required for notification icon menus, otherwise the menu doesn't reliably open the next time
-            // (see the remarks of TrackPopupMenu)
-            let _ = PostMessageW(Some(owner), WM_NULL, WPARAM(0), LPARAM(0));
-            self.last_menu_closed = GetTickCount();
-            command
-        }
-    }
-
-    /// Pressing Space on a selected tray icon sends NIN_KEYSELECT twice. The second one arrives right after the menu
-    /// of the first one was closed and is ignored.
-    pub fn menu_just_closed(&self) -> bool {
+    /// Pressing Space on a selected tray icon sends NIN_KEYSELECT twice. True for the second one, which would close
+    /// the flyout the first one just opened.
+    pub fn key_select_repeated(&mut self) -> bool {
         // SAFETY: plain FFI call
-        unsafe { GetTickCount() }.wrapping_sub(self.last_menu_closed) < 300
+        let now = unsafe { GetTickCount() };
+        let repeated = now.wrapping_sub(self.last_key_select) < 300;
+        self.last_key_select = now;
+        repeated
     }
 }
 

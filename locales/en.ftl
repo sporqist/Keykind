@@ -7,16 +7,7 @@
 
 ## Tray menu
 
-menu-disable = &Deactivate
-menu-enable = &Activate
-menu-reload = &Reload
-menu-choose-layout = &Layout
-menu-quit = &Quit
 menu-osk = &On-Screen Keyboard
-menu-one-handed-mode = One-&Handed Mode
-menu-open-settings = &Settings
-menu-open-log-folder = Open log &folder
-menu-layout-from-windows = Layout (selected in Windows)
 menu-development-version = ReNeo (development build)
 
 ## Tray icon tooltip
@@ -180,8 +171,6 @@ settings-runtime-missing =
     The settings window needs the Windows App Runtime 2.4, which is missing. config.json opens in an editor instead.
 
     { $error }
-settings-dark-menus = Dark tray menus
-settings-dark-menus-note = Follow Windows' dark mode
 
 ## Flyout
 flyout-active = Active
@@ -276,7 +265,6 @@ update-available = ReNeo { $version } is here
 update-ready = The update is ready. ReNeo restarts to install it. Click here to install it now.
 update-see-news = Click here to see what's new.
 update-at-next-start = The update is installed the next time ReNeo starts.
-menu-install-update = &Install ReNeo { $version } …
 update-failed = The update couldn't be installed: { $error }
 nav-updates = Updates
 settings-update-check = Look for updates
@@ -304,3 +292,5 @@ update-last-check =
     }
 update-never-checked = not checked yet
 update-install-now = Install now
+flyout-update = ReNeo { $version } is ready
+settings-reload = Reload config.json

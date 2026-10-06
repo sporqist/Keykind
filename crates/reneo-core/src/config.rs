@@ -103,8 +103,6 @@ pub struct Config {
     pub auto_numlock: bool,
     pub enable_mod4_lock: bool,
     pub warn_unprotected_installation: bool,
-    /// Tray menus follow Windows' dark mode (undocumented Windows functions, so it can be switched off)
-    pub dark_menus: bool,
     /// Automatic updates: how often to look and what to do with a new version
     pub update_check: CheckInterval,
     pub update_action: UpdateAction,
@@ -164,12 +162,7 @@ impl Config {
             auto_numlock: boolean("autoNumlock")?,
             enable_mod4_lock: boolean("enableMod4Lock")?,
             warn_unprotected_installation: boolean("warnUnprotectedInstallation")?,
-            // Optional: config files of the D version don't have it
-            dark_menus: match json.get("darkMenus") {
-                None => true,
-                Some(value) => value.as_bool().ok_or_else(|| invalid(language, "darkMenus"))?,
-            },
-            // Optional too, like everything the D version doesn't know
+            // Optional, like everything the D version doesn't know ("darkMenus" of the old tray menu is ignored)
             update_check: match json.pointer("/updates/check") {
                 None => CheckInterval::default(),
                 Some(value) => value.as_str().and_then(CheckInterval::parse).ok_or_else(|| invalid(language, "updates/check"))?,

@@ -62,6 +62,8 @@ pub enum FlyoutAction {
     ToggleOneHanded,
     OpenSettings,
     Quit,
+    /// Run the downloaded update
+    InstallUpdate,
     /// Choose the standalone layout with this index
     Layout(usize),
 }
@@ -74,6 +76,7 @@ impl FlyoutAction {
             FlyoutAction::ToggleOneHanded => 3,
             FlyoutAction::OpenSettings => 4,
             FlyoutAction::Quit => 5,
+            FlyoutAction::InstallUpdate => 6,
             FlyoutAction::Layout(index) => 100 + index,
         }
     }
@@ -85,6 +88,7 @@ impl FlyoutAction {
             3 => FlyoutAction::ToggleOneHanded,
             4 => FlyoutAction::OpenSettings,
             5 => FlyoutAction::Quit,
+            6 => FlyoutAction::InstallUpdate,
             100.. => FlyoutAction::Layout(code - 100),
             _ => return None,
         })
@@ -111,6 +115,8 @@ pub struct FlyoutData {
     pub one_handed: bool,
     pub layer: usize,
     pub mod4_lock: bool,
+    /// A downloaded update waiting to be installed, e.g. "1.99.1"
+    pub update: Option<String>,
 }
 
 thread_local! {
@@ -200,6 +206,8 @@ enum Kind {
     Back,
     /// Entry of a list page, checked when it's the current choice
     Item,
+    /// Informative line across the top, e.g. a waiting update
+    Banner,
 }
 
 /// What a control does when pressed
@@ -468,6 +476,21 @@ impl Flyout {
             status: self.on_off(data.enabled),
         });
         let mut y = HEADER * s + gap;
+
+        if let Some(version) = &data.update {
+            let caption = text(data.language, Text::FlyoutUpdate, &[version]);
+            controls.push(Control {
+                kind: Kind::Banner,
+                command: Command::Action(FlyoutAction::InstallUpdate),
+                rect: D2D_RECT_F { left: pad, top: y, right: width - pad, bottom: y + 40.0 * s },
+                status: caption.clone(),
+                caption,
+                detail: self.t(Text::UpdateInstallNow),
+                icon: ICON_CHEVRON_RIGHT,
+                on: false,
+            });
+            y += 40.0 * s + 8.0 * s;
+        }
 
         if !data.layouts.is_empty() {
             let chosen = data.selected_layout.and_then(|i| data.layouts.get(i)).cloned().unwrap_or_default();
@@ -837,6 +860,15 @@ unsafe fn draw_control(rt: &ID2D1RenderTarget, dwrite: &IDWriteFactory, formats:
                 let knob = D2D1_ELLIPSE { point: Vector2 { X: knob_x, Y: (track.top + track.bottom) / 2.0 }, radiusX: 6.0 * s, radiusY: 6.0 * s };
                 let knob_color = if control.on { colors.accent_text } else { colors.dim };
                 rt.FillEllipse(&knob, &rt.CreateSolidColorBrush(&color(knob_color), None)?);
+            }
+            Kind::Banner => {
+                // Calm accent tint: information, not a warning
+                rounded(rt, r, 6.0 * s, colors.accent.with_alpha(if hovered { 0.30 } else { 0.20 }), Some(colors.accent.with_alpha(0.5)))?;
+                let caption = D2D_RECT_F { left: r.left + 12.0 * s, right: r.right - 34.0 * s, ..r };
+                label(rt, &formats.body, &control.caption, caption, colors.text)?;
+                label(rt, &formats.body_right, &control.detail, caption, colors.text)?;
+                let chevron = D2D_RECT_F { left: r.right - 32.0 * s, right: r.right - 6.0 * s, ..r };
+                draw_icon(rt, dwrite, &formats.glyph, control.icon, chevron, caps, colors.text)?;
             }
             Kind::Row => {
                 rounded(rt, r, 6.0 * s, plain(hovered), Some(colors.border))?;

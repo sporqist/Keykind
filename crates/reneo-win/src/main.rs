@@ -229,6 +229,7 @@ mod startup {
             one_handed: false,
             layer: 1,
             mod4_lock: false,
+            update: option("update").then(|| "2.0.1".to_string()),
         };
         // SAFETY: a hidden owner window, a thread timer and a standard message loop
         unsafe {

@@ -12,17 +12,16 @@ use std::sync::Arc;
 
 use reneo_core::config::{self, Config};
 use reneo_core::localization::{text, Language, Text};
-use windows::core::{w, HSTRING, PCWSTR};
+use windows::core::{w, HSTRING};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, UnregisterHotKey, HOT_KEY_MODIFIERS};
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, ChangeWindowMessageFilterEx, CheckMenuRadioItem, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow,
+    ChangeWindowMessageFilterEx, CreateWindowExW, DefWindowProcW, DestroyWindow,
     DispatchMessageW, GetMessageW, KillTimer, MessageBoxW, PostMessageW, PostQuitMessage, RegisterClassW, RegisterWindowMessageW,
-    SetMenuDefaultItem, SetTimer, TranslateMessage, HMENU, MB_ICONERROR, MB_ICONWARNING, MB_OK, MENU_ITEM_FLAGS, MESSAGEBOX_STYLE, MF_BYPOSITION,
-    MF_CHECKED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, MSG, MSGFLT_ALLOW, SW_SHOWNORMAL, WM_CLOSE,
+    SetTimer, TranslateMessage, MB_ICONERROR, MB_ICONWARNING, MB_OK, MESSAGEBOX_STYLE, MSG, MSGFLT_ALLOW, SW_SHOWNORMAL, WM_CLOSE,
     WM_APP, WM_CONTEXTMENU, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_HOTKEY, WM_SETTINGCHANGE, WM_TIMER,
     WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
 };
@@ -31,7 +30,6 @@ use crate::hook::{Command, HookSetup, HookThread, Snapshot, UiNotice, WM_HOOK_NO
 use crate::flyout::{self, FlyoutAction, FlyoutData, WM_FLYOUT_ACTION};
 use crate::osk::{self, OskSetup, OskState};
 use crate::setup::{self, Setup};
-use crate::theme;
 use crate::tray::{TrayIcon, TrayIcons, TrayState, NIN_BALLOONUSERCLICK, NIN_KEYSELECT, NIN_SELECT, WM_TRAYICON};
 use crate::update;
 
@@ -45,7 +43,6 @@ const ID_ONE_HANDED_MODE: u32 = 0x1103;
 const ID_OPEN_SETTINGS: u32 = 0x1104;
 const ID_OPEN_LOG_FOLDER: u32 = 0x1105;
 const ID_INSTALL_UPDATE: u32 = 0x1106;
-const ID_VERSION: u32 = 0x110E;
 const ID_QUIT: u32 = 0x110F;
 /// Plus the layout index
 const ID_LAYOUT: u32 = 0x1200;
@@ -126,7 +123,6 @@ pub fn run(data_dir: PathBuf, setup: Setup, log_dir: PathBuf) -> Result<(), Box<
         notification: None,
     };
     app.register_hotkeys();
-    theme::apply_menu_theme(hwnd, app.config.dark_menus);
     app.refresh();
     if first_start {
         app.open_onboarding();
@@ -180,22 +176,20 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
             // Version 4: the event is in the low word of lParam, the icon's anchor point in wParam
             let anchor = POINT { x: i32::from(wparam.0 as u16 as i16), y: i32::from((wparam.0 >> 16) as u16 as i16) };
             match lparam.0 as u32 & 0xFFFF {
-                // A left click opens the flyout (design C); the right-click menu stays native
-                NIN_SELECT => {
+                // Left click, right click and the keyboard (Enter or the menu key on the focused icon) all open the
+                // flyout; it replaced the old native menu
+                NIN_SELECT | WM_CONTEXTMENU => {
                     with_app(|app| flyout::toggle(hwnd, anchor, app.flyout_data()));
-                }
-                WM_CONTEXTMENU => {
-                    with_app(|app| app.show_menu(anchor));
-                }
-                NIN_BALLOONUSERCLICK => {
-                    with_app(App::notification_clicked);
                 }
                 NIN_KEYSELECT => {
                     with_app(|app| {
-                        if !app.tray.menu_just_closed() {
-                            app.show_menu(anchor);
+                        if !app.tray.key_select_repeated() {
+                            flyout::toggle(hwnd, anchor, app.flyout_data());
                         }
                     });
+                }
+                NIN_BALLOONUSERCLICK => {
+                    with_app(App::notification_clicked);
                 }
                 _ => {}
             }
@@ -220,6 +214,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
                 Some(FlyoutAction::ToggleOneHanded) => ID_ONE_HANDED_MODE,
                 Some(FlyoutAction::OpenSettings) => ID_OPEN_SETTINGS,
                 Some(FlyoutAction::Quit) => ID_QUIT,
+                Some(FlyoutAction::InstallUpdate) => ID_INSTALL_UPDATE,
                 Some(FlyoutAction::Layout(index)) => ID_LAYOUT + index as u32,
                 None => 0,
             };
@@ -259,10 +254,6 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
             return LRESULT(0);
         }
         WM_DPICHANGED | WM_DISPLAYCHANGE | WM_SETTINGCHANGE => {
-            // Light or dark mode may have changed: menus pick it up after a flush
-            if msg == WM_SETTINGCHANGE {
-                with_app(|app| theme::apply_menu_theme(hwnd, app.config.dark_menus));
-            }
             // The taskbar's DPI might have changed
             with_app(|app| app.reload_icons());
         }
@@ -406,6 +397,7 @@ impl App {
             one_handed: status.one_handed,
             layer: status.osk_layer,
             mod4_lock: status.mod4_lock,
+            update: self.waiting_update().map(|version| version.to_string()),
         }
     }
 
@@ -437,70 +429,6 @@ impl App {
     }
 
     // ─── Menu ──────────────────────────────────────────────────────────────────
-
-    fn show_menu(&mut self, anchor: POINT) {
-        let Ok(menu) = self.build_menu() else { return };
-        let command = self.tray.show_menu(self.hwnd, menu, anchor);
-        // SAFETY: our own menu, also destroys the layout submenu
-        let _ = unsafe { DestroyMenu(menu) };
-        self.handle_command(command);
-        self.refresh();
-    }
-
-    fn build_menu(&self) -> windows::core::Result<HMENU> {
-        let language = self.language();
-        let status = self.status();
-        let hotkey_label = |hotkey: Option<reneo_core::config::Hotkey>| hotkey.map(|h| h.label(language)).unwrap_or_default();
-        let item = |id: Text, args: &[&dyn std::fmt::Display]| HSTRING::from(text(language, id, args));
-        // Menu items with a hotkey show it right-aligned after a tab
-        let with_hotkey = |id: Text, hotkey: &str| {
-            let label = text(language, id, &[]);
-            HSTRING::from(if hotkey.is_empty() { label } else { format!("{label}	{hotkey}") })
-        };
-
-        // SAFETY: menus are created and filled by us; strings live until the call returns
-        unsafe {
-            let menu = CreatePopupMenu()?;
-            if let Some(version) = self.waiting_update() {
-                AppendMenuW(menu, MF_STRING, ID_INSTALL_UPDATE as usize, &item(Text::MenuInstallUpdate, &[&version]))?;
-                AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null())?;
-            }
-            // In extension mode the layout is selected in Windows, so the submenu is disabled and says why
-            if self.config.standalone_mode {
-                let layouts = CreatePopupMenu()?;
-                for (i, (name, _)) in self.layouts.iter().enumerate() {
-                    AppendMenuW(layouts, MF_STRING, ID_LAYOUT as usize + i, &HSTRING::from(name.as_str()))?;
-                }
-                if let Some(selected) = self.layouts.iter().position(|(name, _)| *name == self.config.standalone_layout) {
-                    let _ = CheckMenuRadioItem(layouts, 0, self.layouts.len() as u32 - 1, selected as u32, MF_BYPOSITION.0);
-                }
-                let (label, state) = if status.standalone { (Text::MenuChooseLayout, MF_STRING) } else { (Text::MenuLayoutFromWindows, MF_GRAYED) };
-                AppendMenuW(menu, MF_POPUP | state, layouts.0 as usize, &item(label, &[]))?;
-                AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null())?;
-            }
-
-            let osk_hotkey = hotkey_label(self.config.hotkeys.toggle_osk);
-            let osk_hotkey = if osk_hotkey.is_empty() { BUILTIN_OSK_HOTKEY.to_string() } else { osk_hotkey };
-            AppendMenuW(menu, MF_STRING | checked(osk::is_visible()), ID_OSK as usize, &with_hotkey(Text::MenuOsk, &osk_hotkey))?;
-            let one_handed = hotkey_label(self.config.hotkeys.toggle_one_handed_mode);
-            let one_handed = if one_handed.is_empty() { BUILTIN_ONE_HANDED_HOTKEY.to_string() } else { one_handed };
-            AppendMenuW(menu, MF_STRING | checked(status.one_handed), ID_ONE_HANDED_MODE as usize, &with_hotkey(Text::MenuOneHandedMode, &one_handed))?;
-            AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null())?;
-            AppendMenuW(menu, MF_STRING, ID_OPEN_SETTINGS as usize, &item(Text::MenuOpenSettings, &[]))?;
-            if cfg!(feature = "file-log") {
-                AppendMenuW(menu, MF_STRING, ID_OPEN_LOG_FOLDER as usize, &item(Text::MenuOpenLogFolder, &[]))?;
-            }
-            AppendMenuW(menu, MF_STRING, ID_RELOAD as usize, &item(Text::MenuReload, &[]))?;
-            let activation = hotkey_label(self.config.hotkeys.toggle_activation);
-            let toggle = if status.enabled { Text::MenuDisable } else { Text::MenuEnable };
-            AppendMenuW(menu, MF_STRING, ID_ACTIVATE as usize, &with_hotkey(toggle, &activation))?;
-            AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null())?;
-            AppendMenuW(menu, MF_STRING | MF_GRAYED, ID_VERSION as usize, &HSTRING::from(version_label(language)))?;
-            AppendMenuW(menu, MF_STRING, ID_QUIT as usize, &item(Text::MenuQuit, &[]))?;
-            SetMenuDefaultItem(menu, ID_ACTIVATE, 0)?;
-            Ok(menu)
-        }
-    }
 
     fn handle_command(&mut self, command: u32) {
         match command {
@@ -538,7 +466,11 @@ impl App {
 
     /// Installs an update the user wanted at this start, then looks for new ones on a timer
     fn start_updates(&mut self) {
-        let state = update::State::load(&self.update_state_path());
+        let mut state = update::State::load(&self.update_state_path());
+        // After an update: the setup that installed this version (or an older one) isn't needed anymore
+        if update::forget_installed(&mut state, update::current_version()) {
+            state.save(&self.update_state_path());
+        }
         let pending = state.available.as_ref().is_some_and(|a| a.setup.is_some() && Some(a.version) > update::current_version());
         if pending && self.config.update_action == reneo_core::update::UpdateAction::InstallAtNextStart {
             self.install_update();
@@ -638,7 +570,6 @@ impl App {
                 self.config_dir = config_dir;
                 self.send(Command::Reload(Box::new(engine), hook));
                 self.register_hotkeys();
-                theme::apply_menu_theme(self.hwnd, self.config.dark_menus);
             }
             // Keep running with the previous settings
             Err(e) => {
@@ -682,10 +613,6 @@ impl App {
         // SAFETY: our own window; WM_CLOSE destroys it now
         let _ = unsafe { windows::Win32::UI::WindowsAndMessaging::PostMessageW(Some(self.hwnd), WM_CLOSE, WPARAM(0), LPARAM(0)) };
     }
-}
-
-fn checked(on: bool) -> MENU_ITEM_FLAGS {
-    if on { MF_CHECKED } else { MENU_ITEM_FLAGS(0) }
 }
 
 fn logging_active() -> bool {
@@ -762,14 +689,6 @@ pub fn tooltip(language: Language, status: &Snapshot, layouts: &[(String, Option
         lines.push(text(language, Text::TrayLogging, &[]));
     }
     lines.join("\n")
-}
-
-/// The release workflow sets `RENEO_VERSION` to the tag, other builds are development builds
-fn version_label(language: Language) -> String {
-    match option_env!("RENEO_VERSION") {
-        Some(version) if !version.is_empty() => format!("ReNeo {version}"),
-        _ => text(language, Text::MenuDevelopmentVersion, &[]),
-    }
 }
 
 #[cfg(test)]

@@ -6,7 +6,6 @@
     "autoNumlock": true,
     "enableMod4Lock": true,
     "warnUnprotectedInstallation": true,
-    "darkMenus": true,
     "updates": {
         "check": "weekly",
         "action": "download"

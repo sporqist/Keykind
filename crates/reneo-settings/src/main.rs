@@ -189,6 +189,8 @@ mod window {
         BlacklistAdd,
         BlacklistRemove(usize),
         OpenConfig,
+        /// config.json was edited by hand: read it again here and in ReNeo
+        ReloadConfig,
         OpenLogFolder,
         OpenWebsite(&'static str),
         /// A button on a layout card: install, remove or add a native driver
@@ -375,6 +377,18 @@ mod window {
                         open(settings.path(), true);
                     }
                 }
+                Message::ReloadConfig => {
+                    let Some(dir) = self.settings.as_ref().ok().and_then(|s| s.path().parent().map(Path::to_path_buf)) else { return };
+                    self.settings = Settings::load(&dir, None);
+                    self.hotkeys = HOTKEYS.map(|(pointer, _)| self.settings.as_ref().map(|s| s.string(pointer).to_string()).unwrap_or_default());
+                    self.hotkey_errors = [None, None, None, None];
+                    if let Err(e) = &self.settings {
+                        self.error = Some(e.clone());
+                    } else {
+                        self.error = None;
+                        self.applied = Some(apply_in_reneo());
+                    }
+                }
                 Message::OpenWebsite(url) => open(Path::new(url), false),
                 Message::OpenLogFolder => {
                     if let Some(local) = std::env::var_os("LOCALAPPDATA") {
@@ -482,7 +496,6 @@ mod window {
                 ("mod4".into(), self.toggle(context, settings, "/enableMod4Lock", Text::SettingsMod4Lock, Text::SettingsMod4LockNote)),
                 ("numlock".into(), self.toggle(context, settings, "/autoNumlock", Text::SettingsAutoNumlock, Text::SettingsAutoNumlockNote)),
                 ("filter".into(), self.toggle(context, settings, "/filterNeoModifiers", Text::SettingsFilterNeo, Text::SettingsFilterNeoNote)),
-                ("darkmenus".into(), self.toggle(context, settings, "/darkMenus", Text::SettingsDarkMenus, Text::SettingsDarkMenusNote)),
             ]
         }
 
@@ -777,6 +790,7 @@ mod window {
                 ("source".into(), HyperlinkButton::new().on_click(context.message(Message::OpenWebsite(SOURCE_URL))).content(self.t(Text::SettingsSource))),
                 ("neo".into(), HyperlinkButton::new().on_click(context.message(Message::OpenWebsite(NEO_URL))).content(self.t(Text::SettingsNeoWebsite))),
                 ("config".into(), HyperlinkButton::new().on_click(context.message(Message::OpenConfig)).content(self.t(Text::SettingsOpenConfig))),
+                ("reload".into(), HyperlinkButton::new().on_click(context.message(Message::ReloadConfig)).content(self.t(Text::SettingsReload))),
             ]
         }
 

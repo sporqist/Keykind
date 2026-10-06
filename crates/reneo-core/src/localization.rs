@@ -39,16 +39,7 @@ impl Language {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Text {
-    MenuDisable,
-    MenuEnable,
-    MenuReload,
-    MenuChooseLayout,
-    MenuQuit,
     MenuOsk,
-    MenuOneHandedMode,
-    MenuOpenSettings,
-    MenuOpenLogFolder,
-    MenuLayoutFromWindows,
     MenuDevelopmentVersion,
     TrayPaused,
     TrayResumeHint,
@@ -163,8 +154,6 @@ pub enum Text {
     SettingsSource,
     SettingsNeoWebsite,
     SettingsRuntimeMissing,
-    SettingsDarkMenus,
-    SettingsDarkMenusNote,
     FlyoutActive,
     FlyoutLayout,
     FlyoutOsk,
@@ -257,7 +246,6 @@ pub enum Text {
     UpdateReady,
     UpdateSeeNews,
     UpdateAtNextStart,
-    MenuInstallUpdate,
     UpdateFailed,
     NavUpdates,
     SettingsUpdateCheck,
@@ -280,25 +268,18 @@ pub enum Text {
     UpdateLastCheck,
     UpdateNeverChecked,
     UpdateInstallNow,
+    FlyoutUpdate,
+    SettingsReload,
 }
 
 impl Text {
-    pub const ALL: [Text; 241] = [Text::MenuDisable, Text::MenuEnable, Text::MenuReload, Text::MenuChooseLayout, Text::MenuQuit, Text::MenuOsk, Text::MenuOneHandedMode, Text::MenuOpenSettings, Text::MenuOpenLogFolder, Text::MenuLayoutFromWindows, Text::MenuDevelopmentVersion, Text::TrayPaused, Text::TrayResumeHint, Text::TrayBypassed, Text::TrayBlacklisted, Text::TrayNoNeoLayout, Text::TrayStandalone, Text::TrayExtension, Text::TrayMod4Lock, Text::TrayOneHanded, Text::TrayLogging, Text::OskLayer, Text::OskMod4Lock, Text::OskClose, Text::FingerPinky, Text::FingerRing, Text::FingerMiddle, Text::FingerIndex, Text::SpokenPinky, Text::SpokenRing, Text::SpokenMiddle, Text::SpokenIndex, Text::SpokenThumb, Text::SpokenLeft, Text::SpokenRight, Text::SpokenHeld, Text::KeyShift, Text::KeyBackspace, Text::KeyEnter, Text::KeySpace, Text::KeyTab, Text::LogConsentTitle, Text::LogConsent, Text::WarningSecurity, Text::WarningUnprotectedInstallation, Text::ErrorInvalidHotkeyModifier, Text::ErrorInvalidHotkeyKey, Text::ErrorBlacklistMustContainWindowTitle, Text::ErrorInvalidBlacklistPattern, Text::ErrorInvalidSetting, Text::ErrorOccurredWhileStarting, Text::ErrorWhileInitializing, Text::ErrorPathDoesNotExist, Text::ErrorWhileParsing, Text::SettingsTitle, Text::NavGeneral, Text::NavLayouts, Text::NavOsk, Text::NavHotkeys, Text::NavBlacklist, Text::NavOneHanded, Text::NavSecurity, Text::NavAbout, Text::SettingsLoadFailed, Text::SettingsRefused, Text::SettingsApplied, Text::SettingsSavedNotRunning, Text::SettingsMode, Text::SettingsModeStandalone, Text::SettingsModeExtension, Text::SettingsLayout, Text::SettingsLayoutNote, Text::SettingsLanguage, Text::SettingsLanguageNote, Text::SettingsMod4Lock, Text::SettingsMod4LockNote, Text::SettingsAutoNumlock, Text::SettingsAutoNumlockNote, Text::SettingsFilterNeo, Text::SettingsFilterNeoNote, Text::SettingsLayoutsIntro, Text::SettingsLayoutDriver, Text::SettingsLayoutNoDriver, Text::SettingsAppearance, Text::SettingsAppearanceSystem, Text::SettingsAppearanceLight, Text::SettingsAppearanceDark, Text::SettingsFingerZones, Text::SettingsFingerZonesNote, Text::SettingsHomeMark, Text::SettingsHomeMarkNote, Text::SettingsHomeMarkNub, Text::SettingsHomeMarkBar, Text::SettingsHomeMarkRing, Text::SettingsHomeMarkUnderline, Text::SettingsNumpad, Text::SettingsNumberRow, Text::SettingsKeyboardShape, Text::SettingsShapeIso, Text::SettingsShapeAnsi, Text::SettingsModifierNames, Text::SettingsModifierNamesStandard, Text::SettingsModifierNamesThree, Text::SettingsHotkeysIntro, Text::SettingsHotkeyActivation, Text::SettingsHotkeyOsk, Text::SettingsHotkeyOneHanded, Text::SettingsBlacklistIntro, Text::SettingsBlacklistPlaceholder, Text::SettingsBlacklistAdd, Text::SettingsBlacklistRemove, Text::SettingsBlacklistEmpty, Text::SettingsOneHandedIntro, Text::SettingsWarnUnprotected, Text::SettingsWarnUnprotectedNote, Text::SettingsLogRetention, Text::SettingsLogRetentionNote, Text::SettingsOpenConfig, Text::SettingsOpenLogFolder, Text::SettingsVersion, Text::SettingsLicense, Text::SettingsSource, Text::SettingsNeoWebsite, Text::SettingsRuntimeMissing, Text::SettingsDarkMenus, Text::SettingsDarkMenusNote, Text::FlyoutActive, Text::FlyoutLayout, Text::FlyoutOsk, Text::FlyoutOneHanded, Text::FlyoutBack, Text::FlyoutSettings, Text::FlyoutQuit, Text::FlyoutMod4LockOff, Text::FlyoutStandalone, Text::FlyoutExtension, Text::FlyoutOn, Text::FlyoutOff, Text::FlyoutSelected, Text::SettingsOrtholinear, Text::SettingsOrtholinearNote, Text::OskSmaller, Text::OskLarger, Text::OskInteractive, Text::SettingsHotkeyOskEvade, Text::OskEvade, Text::DriverIntro, Text::DriverCurrent, Text::DriverFile, Text::DriverNoneAvailable, Text::DriverStateActive, Text::DriverStateInstalled, Text::DriverStateNone, Text::DriverStateUnavailable, Text::DriverStateOther, Text::DriverStateLeftover, Text::DriverStateProblem, Text::DriverInstall, Text::DriverReplace, Text::DriverRemove, Text::DriverCheckFiles, Text::DriverCheckRegistered, Text::DriverCheckList, Text::DriverCheckActive, Text::DriverFilesOk, Text::DriverFilesOther, Text::DriverFilesMissing32, Text::DriverFilesMissing, Text::DriverRegisteredAs, Text::DriverNotRegistered, Text::DriverInList, Text::DriverNotInList, Text::DriverActive, Text::DriverNotActive, Text::DriverFixFiles, Text::DriverFixRegister, Text::DriverFixList, Text::DriverInstalled, Text::DriverRemoved, Text::DriverFailed, Text::DriverUnknown, Text::OnbTitle, Text::OnbStep, Text::OnbWelcome, Text::OnbWelcomeText, Text::OnbNeo, Text::OnbBone, Text::OnbNeoQwertz, Text::OnbNoted, Text::OnbMoreLayouts, Text::OnbHow, Text::OnbWithDriver, Text::OnbWithDriverText, Text::OnbWithDriverNote, Text::OnbOnlyReneo, Text::OnbOnlyReneoText, Text::OnbOnlyReneoNote, Text::OnbSetup, Text::OnbSetupText, Text::OnbSaved, Text::OnbDriverRunning, Text::OnbDriverDone, Text::OnbApplied, Text::OnbRetry, Text::OnbWithoutDriver, Text::OnbTry, Text::OnbTryText, Text::OnbTryField, Text::OnbSignOutNote, Text::OnbSignOutLater, Text::OnbSignOutNow, Text::OnbNext, Text::OnbBack, Text::OnbDone, Text::UpdateAvailable, Text::UpdateReady, Text::UpdateSeeNews, Text::UpdateAtNextStart, Text::MenuInstallUpdate, Text::UpdateFailed, Text::NavUpdates, Text::SettingsUpdateCheck, Text::SettingsUpdateCheckNote, Text::SettingsCheckNever, Text::SettingsCheckDaily, Text::SettingsCheckWeekly, Text::SettingsCheckMonthly, Text::SettingsUpdateAction, Text::SettingsUpdateActionNote, Text::SettingsActionNotify, Text::SettingsActionDownload, Text::SettingsActionNextStart, Text::SettingsActionNow, Text::SettingsCheckNow, Text::SettingsChecking, Text::UpdateLatest, Text::UpdateNoRelease, Text::UpdateDevelopment, Text::UpdateLastCheck, Text::UpdateNeverChecked, Text::UpdateInstallNow];
+    pub const ALL: [Text; 231] = [Text::MenuOsk, Text::MenuDevelopmentVersion, Text::TrayPaused, Text::TrayResumeHint, Text::TrayBypassed, Text::TrayBlacklisted, Text::TrayNoNeoLayout, Text::TrayStandalone, Text::TrayExtension, Text::TrayMod4Lock, Text::TrayOneHanded, Text::TrayLogging, Text::OskLayer, Text::OskMod4Lock, Text::OskClose, Text::FingerPinky, Text::FingerRing, Text::FingerMiddle, Text::FingerIndex, Text::SpokenPinky, Text::SpokenRing, Text::SpokenMiddle, Text::SpokenIndex, Text::SpokenThumb, Text::SpokenLeft, Text::SpokenRight, Text::SpokenHeld, Text::KeyShift, Text::KeyBackspace, Text::KeyEnter, Text::KeySpace, Text::KeyTab, Text::LogConsentTitle, Text::LogConsent, Text::WarningSecurity, Text::WarningUnprotectedInstallation, Text::ErrorInvalidHotkeyModifier, Text::ErrorInvalidHotkeyKey, Text::ErrorBlacklistMustContainWindowTitle, Text::ErrorInvalidBlacklistPattern, Text::ErrorInvalidSetting, Text::ErrorOccurredWhileStarting, Text::ErrorWhileInitializing, Text::ErrorPathDoesNotExist, Text::ErrorWhileParsing, Text::SettingsTitle, Text::NavGeneral, Text::NavLayouts, Text::NavOsk, Text::NavHotkeys, Text::NavBlacklist, Text::NavOneHanded, Text::NavSecurity, Text::NavAbout, Text::SettingsLoadFailed, Text::SettingsRefused, Text::SettingsApplied, Text::SettingsSavedNotRunning, Text::SettingsMode, Text::SettingsModeStandalone, Text::SettingsModeExtension, Text::SettingsLayout, Text::SettingsLayoutNote, Text::SettingsLanguage, Text::SettingsLanguageNote, Text::SettingsMod4Lock, Text::SettingsMod4LockNote, Text::SettingsAutoNumlock, Text::SettingsAutoNumlockNote, Text::SettingsFilterNeo, Text::SettingsFilterNeoNote, Text::SettingsLayoutsIntro, Text::SettingsLayoutDriver, Text::SettingsLayoutNoDriver, Text::SettingsAppearance, Text::SettingsAppearanceSystem, Text::SettingsAppearanceLight, Text::SettingsAppearanceDark, Text::SettingsFingerZones, Text::SettingsFingerZonesNote, Text::SettingsHomeMark, Text::SettingsHomeMarkNote, Text::SettingsHomeMarkNub, Text::SettingsHomeMarkBar, Text::SettingsHomeMarkRing, Text::SettingsHomeMarkUnderline, Text::SettingsNumpad, Text::SettingsNumberRow, Text::SettingsKeyboardShape, Text::SettingsShapeIso, Text::SettingsShapeAnsi, Text::SettingsModifierNames, Text::SettingsModifierNamesStandard, Text::SettingsModifierNamesThree, Text::SettingsHotkeysIntro, Text::SettingsHotkeyActivation, Text::SettingsHotkeyOsk, Text::SettingsHotkeyOneHanded, Text::SettingsBlacklistIntro, Text::SettingsBlacklistPlaceholder, Text::SettingsBlacklistAdd, Text::SettingsBlacklistRemove, Text::SettingsBlacklistEmpty, Text::SettingsOneHandedIntro, Text::SettingsWarnUnprotected, Text::SettingsWarnUnprotectedNote, Text::SettingsLogRetention, Text::SettingsLogRetentionNote, Text::SettingsOpenConfig, Text::SettingsOpenLogFolder, Text::SettingsVersion, Text::SettingsLicense, Text::SettingsSource, Text::SettingsNeoWebsite, Text::SettingsRuntimeMissing, Text::FlyoutActive, Text::FlyoutLayout, Text::FlyoutOsk, Text::FlyoutOneHanded, Text::FlyoutBack, Text::FlyoutSettings, Text::FlyoutQuit, Text::FlyoutMod4LockOff, Text::FlyoutStandalone, Text::FlyoutExtension, Text::FlyoutOn, Text::FlyoutOff, Text::FlyoutSelected, Text::SettingsOrtholinear, Text::SettingsOrtholinearNote, Text::OskSmaller, Text::OskLarger, Text::OskInteractive, Text::SettingsHotkeyOskEvade, Text::OskEvade, Text::DriverIntro, Text::DriverCurrent, Text::DriverFile, Text::DriverNoneAvailable, Text::DriverStateActive, Text::DriverStateInstalled, Text::DriverStateNone, Text::DriverStateUnavailable, Text::DriverStateOther, Text::DriverStateLeftover, Text::DriverStateProblem, Text::DriverInstall, Text::DriverReplace, Text::DriverRemove, Text::DriverCheckFiles, Text::DriverCheckRegistered, Text::DriverCheckList, Text::DriverCheckActive, Text::DriverFilesOk, Text::DriverFilesOther, Text::DriverFilesMissing32, Text::DriverFilesMissing, Text::DriverRegisteredAs, Text::DriverNotRegistered, Text::DriverInList, Text::DriverNotInList, Text::DriverActive, Text::DriverNotActive, Text::DriverFixFiles, Text::DriverFixRegister, Text::DriverFixList, Text::DriverInstalled, Text::DriverRemoved, Text::DriverFailed, Text::DriverUnknown, Text::OnbTitle, Text::OnbStep, Text::OnbWelcome, Text::OnbWelcomeText, Text::OnbNeo, Text::OnbBone, Text::OnbNeoQwertz, Text::OnbNoted, Text::OnbMoreLayouts, Text::OnbHow, Text::OnbWithDriver, Text::OnbWithDriverText, Text::OnbWithDriverNote, Text::OnbOnlyReneo, Text::OnbOnlyReneoText, Text::OnbOnlyReneoNote, Text::OnbSetup, Text::OnbSetupText, Text::OnbSaved, Text::OnbDriverRunning, Text::OnbDriverDone, Text::OnbApplied, Text::OnbRetry, Text::OnbWithoutDriver, Text::OnbTry, Text::OnbTryText, Text::OnbTryField, Text::OnbSignOutNote, Text::OnbSignOutLater, Text::OnbSignOutNow, Text::OnbNext, Text::OnbBack, Text::OnbDone, Text::UpdateAvailable, Text::UpdateReady, Text::UpdateSeeNews, Text::UpdateAtNextStart, Text::UpdateFailed, Text::NavUpdates, Text::SettingsUpdateCheck, Text::SettingsUpdateCheckNote, Text::SettingsCheckNever, Text::SettingsCheckDaily, Text::SettingsCheckWeekly, Text::SettingsCheckMonthly, Text::SettingsUpdateAction, Text::SettingsUpdateActionNote, Text::SettingsActionNotify, Text::SettingsActionDownload, Text::SettingsActionNextStart, Text::SettingsActionNow, Text::SettingsCheckNow, Text::SettingsChecking, Text::UpdateLatest, Text::UpdateNoRelease, Text::UpdateDevelopment, Text::UpdateLastCheck, Text::UpdateNeverChecked, Text::UpdateInstallNow, Text::FlyoutUpdate, Text::SettingsReload];
 }
 
 /// The message ID in the Fluent files and the names of its variables, in the order `text` takes their values
 pub fn message(id: Text) -> (&'static str, &'static [&'static str]) {
     match id {
-        Text::MenuDisable => ("menu-disable", &[]),
-        Text::MenuEnable => ("menu-enable", &[]),
-        Text::MenuReload => ("menu-reload", &[]),
-        Text::MenuChooseLayout => ("menu-choose-layout", &[]),
-        Text::MenuQuit => ("menu-quit", &[]),
         Text::MenuOsk => ("menu-osk", &[]),
-        Text::MenuOneHandedMode => ("menu-one-handed-mode", &[]),
-        Text::MenuOpenSettings => ("menu-open-settings", &[]),
-        Text::MenuOpenLogFolder => ("menu-open-log-folder", &[]),
-        Text::MenuLayoutFromWindows => ("menu-layout-from-windows", &[]),
         Text::MenuDevelopmentVersion => ("menu-development-version", &[]),
         Text::TrayPaused => ("tray-paused", &[]),
         Text::TrayResumeHint => ("tray-resume-hint", &["hotkey"]),
@@ -413,8 +394,6 @@ pub fn message(id: Text) -> (&'static str, &'static [&'static str]) {
         Text::SettingsSource => ("settings-source", &[]),
         Text::SettingsNeoWebsite => ("settings-neo-website", &[]),
         Text::SettingsRuntimeMissing => ("settings-runtime-missing", &["error"]),
-        Text::SettingsDarkMenus => ("settings-dark-menus", &[]),
-        Text::SettingsDarkMenusNote => ("settings-dark-menus-note", &[]),
         Text::FlyoutActive => ("flyout-active", &[]),
         Text::FlyoutLayout => ("flyout-layout", &[]),
         Text::FlyoutOsk => ("flyout-osk", &[]),
@@ -507,7 +486,6 @@ pub fn message(id: Text) -> (&'static str, &'static [&'static str]) {
         Text::UpdateReady => ("update-ready", &[]),
         Text::UpdateSeeNews => ("update-see-news", &[]),
         Text::UpdateAtNextStart => ("update-at-next-start", &[]),
-        Text::MenuInstallUpdate => ("menu-install-update", &["version"]),
         Text::UpdateFailed => ("update-failed", &["error"]),
         Text::NavUpdates => ("nav-updates", &[]),
         Text::SettingsUpdateCheck => ("settings-update-check", &[]),
@@ -530,6 +508,8 @@ pub fn message(id: Text) -> (&'static str, &'static [&'static str]) {
         Text::UpdateLastCheck => ("update-last-check", &["hours"]),
         Text::UpdateNeverChecked => ("update-never-checked", &[]),
         Text::UpdateInstallNow => ("update-install-now", &[]),
+        Text::FlyoutUpdate => ("flyout-update", &["version"]),
+        Text::SettingsReload => ("settings-reload", &[]),
     }
 }
 
@@ -594,7 +574,7 @@ mod tests {
             let consent = text(language, Text::LogConsent, &[&r"C:\logs", &7]);
             assert!(consent.contains(r"C:\logs") && consent.contains('7') && !consent.contains('{'), "{consent}");
         }
-        assert_eq!(text(Language::English, Text::MenuReload, &[]), "&Reload");
+        assert_eq!(text(Language::English, Text::FlyoutUpdate, &[&"2.0.1"]), "ReNeo 2.0.1 is ready");
         assert_eq!(text(Language::German, Text::TrayResumeHint, &[&"Shift+Pause"]), "Shift+Pause zum Fortsetzen");
         assert_eq!(Language::parse("German"), Some(Language::German));
         assert_eq!(Language::parse("klingon"), None);
@@ -644,30 +624,5 @@ mod tests {
         assert!(text(Language::English, Text::LogConsent, &[&r"C:\logs", &7]).contains("logs\n\nThe log"));
         assert_eq!(text(Language::English, Text::OskLayer, &[&3]), "Layer 3");
         assert_eq!(text(Language::German, Text::SpokenLeft, &[&"Zeigefinger"]), "Zeigefinger links");
-    }
-
-    #[test]
-    fn menu_access_keys_are_unique() {
-        for language in LANGUAGES {
-            for toggle in [Text::MenuDisable, Text::MenuEnable] {
-                let mut keys = Vec::new();
-                for item in [
-                    Text::MenuChooseLayout,
-                    Text::MenuOsk,
-                    Text::MenuOneHandedMode,
-                    Text::MenuOpenSettings,
-                    Text::MenuOpenLogFolder,
-                    Text::MenuReload,
-                    toggle,
-                    Text::MenuQuit,
-                ] {
-                    let label = text(language, item, &[&"X"]);
-                    let key = label.split_once('&').and_then(|(_, rest)| rest.chars().next()).expect(&label);
-                    let key = key.to_lowercase().next().unwrap();
-                    assert!(!keys.contains(&key), "{label}");
-                    keys.push(key);
-                }
-            }
-        }
     }
 }

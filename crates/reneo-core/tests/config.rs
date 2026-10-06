@@ -38,7 +38,6 @@ fn shipped_defaults() {
     assert!(config.osk.options.finger_zones && !config.osk.options.numpad && config.osk.options.iso);
     assert_eq!(config.osk.appearance, AppearanceSetting::System);
     assert_eq!(config.osk.options.home_mark, HomeMark::Nub);
-    assert!(config.dark_menus);
 }
 
 #[test]
