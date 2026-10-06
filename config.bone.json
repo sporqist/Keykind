@@ -17,6 +17,7 @@
         "layout": "iso",
         "numberRow": true,
         "ortholinear": false,
+        "opacity": 1.0,
         "modifierNames": "standard"
     },
     "hotkeys": {

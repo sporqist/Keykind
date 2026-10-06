@@ -56,6 +56,7 @@ const HOTKEY_OSK_EVADE: i32 = 4;
 /// Mod3+F10 always toggles one-handed mode and Mod3+F1 the OSK, also without a configured hotkey
 const BUILTIN_ONE_HANDED_HOTKEY: &str = "M3+F10";
 const BUILTIN_OSK_HOTKEY: &str = "M3+F1";
+const BUILTIN_OSK_EVADE_HOTKEY: &str = "M3+F2";
 
 thread_local! {
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
@@ -156,6 +157,8 @@ fn osk_setup(config: &Config, engine: &reneo_core::engine::Engine, config_dir: &
         mirror_key: config.mirror_key,
         mirror_map: Arc::new(config.mirror_map.clone()),
         window_file: Some(config_dir.join("osk-window.json")),
+        opacity: config.osk.opacity,
+        evade_hotkey: config.hotkeys.toggle_osk_evade.map_or_else(|| BUILTIN_OSK_EVADE_HOTKEY.to_string(), |h| h.label(config.language)),
     }
 }
 

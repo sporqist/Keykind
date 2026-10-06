@@ -17,6 +17,7 @@
         "layout": "ansi",
         "numberRow": false,
         "ortholinear": false,
+        "opacity": 1.0,
         "modifierNames": "three"
     },
     "hotkeys": {

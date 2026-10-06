@@ -153,6 +153,9 @@ mod startup {
             mirror_map: std::sync::Arc::new(setup.config.mirror_map.clone()),
             // The preview never moves the real keyboard's remembered place; "place" uses a file in the temp folder
             window_file: option("place").then(|| std::env::temp_dir().join("reneo-osk-preview-window.json")),
+            // "faded" shows the window at 60 % opacity
+            opacity: if option("faded") { 0.6 } else { setup.config.osk.opacity },
+            evade_hotkey: "M3+F2".to_string(),
         };
         let mut pressed = reneo_core::osk::PressedKeys::default();
         if option("press") {

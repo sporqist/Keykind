@@ -200,10 +200,16 @@ pub enum AppearanceSetting {
 pub struct OskConfig {
     pub options: OskOptions,
     pub appearance: AppearanceSetting,
+    /// How opaque the window is, from `MIN_OSK_OPACITY` to 1 (fully opaque, the default)
+    pub opacity: f32,
 }
 
+/// Below this the keyboard would be hard to find again
+pub const MIN_OSK_OPACITY: f32 = 0.2;
+
 /// The "osk" object. The D version reads the same keys and fails on values it doesn't know, so "theme" keeps its four
-/// D values: the coloured themes mean finger zones, the plain ones not. "appearance", "homeMark" and "ortholinear" are
+/// D values: the coloured themes mean finger zones, the plain ones not. "appearance", "homeMark", "ortholinear" and
+/// "opacity" are
 /// new and optional, D ignores them.
 fn osk_config(json: &Value, language: Language) -> Result<OskConfig, String> {
     let get = |key: &str| json.get(key).ok_or_else(|| invalid(language, &format!("osk/{key}")));
@@ -234,6 +240,10 @@ fn osk_config(json: &Value, language: Language) -> Result<OskConfig, String> {
         None => false,
         Some(value) => value.as_bool().ok_or_else(|| invalid(language, "osk/ortholinear"))?,
     };
+    let opacity = match json.get("opacity") {
+        None => 1.0,
+        Some(value) => value.as_f64().filter(|o| (f64::from(MIN_OSK_OPACITY)..=1.0).contains(o)).ok_or_else(|| invalid(language, "osk/opacity"))? as f32,
+    };
     let home_mark = match json.get("homeMark").and_then(Value::as_str) {
         None => HomeMark::default(),
         Some(name) => HomeMark::parse(name).ok_or_else(|| invalid(language, "osk/homeMark"))?,
@@ -248,7 +258,7 @@ fn osk_config(json: &Value, language: Language) -> Result<OskConfig, String> {
         home_mark,
         ..OskOptions::default()
     };
-    Ok(OskConfig { options, appearance })
+    Ok(OskConfig { options, appearance, opacity })
 }
 
 fn invalid(language: Language, path: &str) -> String {

@@ -96,6 +96,10 @@ pub struct OskSetup {
     pub mirror_map: Arc<HashMap<Scancode, Scancode>>,
     /// Where the window's position and size are remembered (`osk-window.json` in the settings folder)
     pub window_file: Option<PathBuf>,
+    /// Window opacity, 1 = opaque. Drawn by Windows for the whole window, so it works with transparency effects off
+    pub opacity: f32,
+    /// Shortcut shown on the "Ausweichen" button, e.g. "M3+F2"
+    pub evade_hotkey: String,
 }
 
 /// What the hook reports
@@ -197,6 +201,7 @@ pub fn set_setup(setup: &OskSetup) {
     with_osk(|osk| {
         osk.setup = setup.clone();
         osk.apply_appearance();
+        osk.apply_opacity();
         osk.fit_aspect_ratio();
         osk.redraw();
     });
@@ -459,6 +464,7 @@ impl Osk {
             uia_root: None,
         };
         osk.apply_appearance();
+        osk.apply_opacity();
         if !osk.restore_placement() {
             osk.place_default();
         }
@@ -739,7 +745,7 @@ impl Osk {
             target.BeginDraw();
             target.Clear(Some(&color(Rgba { r: 0.0, g: 0.0, b: 0.0, a: 0.0 })));
             let rt: &ID2D1RenderTarget = &target;
-            self.buttons = draw_status(rt, &self.dwrite, &formats[2], &scene, status, layout_name.as_deref(), &self.state, self.setup.language, self.dark, self.hover, self.interactive, self.evade)?;
+            self.buttons = draw_status(rt, &self.dwrite, &formats[2], &scene, status, layout_name.as_deref(), &self.state, self.setup.language, self.dark, self.hover, self.interactive, self.evade, &self.setup.evade_hotkey)?;
             for header in &scene.headers {
                 draw_header(rt, &formats[3], &frame, header, self.setup.language)?;
             }
@@ -833,6 +839,26 @@ impl Osk {
 
     fn key_at(&self, x: f32, y: f32) -> Option<(Scancode, bool)> {
         self.key_hits.iter().find(|(rect, _, _)| contains(*rect, x, y)).map(|(_, scan, modifier)| (*scan, *modifier))
+    }
+
+    /// Below full opacity the window is layered and Windows blends it as a whole (like Windows Terminal's opacity),
+    /// which works with transparency effects off too; fully opaque windows stay unlayered
+    fn apply_opacity(&self) {
+        use windows::Win32::Foundation::COLORREF;
+        use windows::Win32::UI::WindowsAndMessaging::{GetWindowLongPtrW, SetLayeredWindowAttributes, SetWindowLongPtrW, GWL_EXSTYLE, LWA_ALPHA, WS_EX_LAYERED};
+        let opacity = self.setup.opacity.clamp(reneo_core::config::MIN_OSK_OPACITY, 1.0);
+        let layered = opacity < 1.0;
+        // SAFETY: our own window
+        unsafe {
+            let style = GetWindowLongPtrW(self.hwnd, GWL_EXSTYLE);
+            let wanted = if layered { style | WS_EX_LAYERED.0 as isize } else { style & !(WS_EX_LAYERED.0 as isize) };
+            if wanted != style {
+                SetWindowLongPtrW(self.hwnd, GWL_EXSTYLE, wanted);
+            }
+            if layered {
+                let _ = SetLayeredWindowAttributes(self.hwnd, COLORREF(0), (opacity * 255.0).round() as u8, LWA_ALPHA);
+            }
+        }
     }
 
     fn set_interactive(&mut self, interactive: bool) {
@@ -1167,6 +1193,7 @@ unsafe fn draw_status(
     hover: Option<usize>,
     interactive: bool,
     evade: bool,
+    evade_hotkey: &str,
 ) -> windows::core::Result<[D2D_RECT_F; 5]> {
     let height = rect.bottom - rect.top;
     let neutral = if dark { Rgba::oklch(1.0, 0.0, 0.0).with_alpha(0.10) } else { Rgba::oklch(0.0, 0.0, 0.0).with_alpha(0.06) };
@@ -1209,12 +1236,20 @@ unsafe fn draw_status(
         rounded(rt, toggle, height / 2.0, if hover == Some(BUTTON_INTERACTIVE) && !interactive { neutral.with_alpha(neutral.a * 2.0) } else { toggle_fill }, None)?;
         label(rt, format, &toggle_text, toggle, toggle_fg)?;
         // "Ausweichen": moves away from the mouse, accent while on
+        // with its shortcut after the caption, a little quieter (like the flyout's tiles)
         let evade_text = text(language, Text::OskEvade, &[]);
-        let evade_width = measure(dwrite, format, &evade_text)? + height * 0.9;
+        let caption_width = measure(dwrite, format, &evade_text)?;
+        let shortcut_width = if evade_hotkey.is_empty() { 0.0 } else { measure(dwrite, format, evade_hotkey)? + height * 0.35 };
+        let evade_width = caption_width + shortcut_width + height * 0.9;
         let evade_rect = D2D_RECT_F { left: toggle.left - height * 0.3 - evade_width, right: toggle.left - height * 0.3, ..rect };
         let (evade_fill, evade_fg) = if evade { (scene.accent, scene.accent_text) } else { (neutral, scene.text) };
         rounded(rt, evade_rect, height / 2.0, if hover == Some(BUTTON_EVADE) && !evade { neutral.with_alpha(neutral.a * 2.0) } else { evade_fill }, None)?;
-        label(rt, format, &evade_text, evade_rect, evade_fg)?;
+        let caption_rect = D2D_RECT_F { left: evade_rect.left + height * 0.45, right: evade_rect.left + height * 0.45 + caption_width, ..rect };
+        label(rt, format, &evade_text, caption_rect, evade_fg)?;
+        if !evade_hotkey.is_empty() {
+            let shortcut_rect = D2D_RECT_F { left: caption_rect.right + height * 0.35, right: evade_rect.right - height * 0.45, ..rect };
+            label(rt, format, evade_hotkey, shortcut_rect, evade_fg.with_alpha(0.7))?;
+        }
         rounded(rt, pill, height / 2.0, neutral, None)?;
         let divider = rt.CreateSolidColorBrush(&color(scene.text.with_alpha(0.25)), None)?;
         rt.DrawLine(Vector2 { X: larger.left, Y: rect.top + height * 0.25 }, Vector2 { X: larger.left, Y: rect.bottom - height * 0.25 }, &divider, 1.0, None);

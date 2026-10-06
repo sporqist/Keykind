@@ -38,6 +38,7 @@ vieles drumherum.
   - **Ausweichen** (`M3+F2`): weicht dem Mauszeiger aus, damit sie nichts verdeckt
   - **Ortholinear**: Tasten in geraden Spalten
   - größer und kleiner per Knopf, merkt sich Position und Größe
+  - Deckkraft einstellbar, auch wenn die Transparenzeffekte von Windows aus sind
   - Screenreader lesen die Tasten vor und können die Knöpfe bedienen
 - Alle Texte auf Deutsch und Englisch, in Dateien, die man ohne Programmierkenntnisse übersetzen kann.
 

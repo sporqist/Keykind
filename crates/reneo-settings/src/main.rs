@@ -710,6 +710,14 @@ mod window {
                 &[("standard", self.t(Text::SettingsModifierNamesStandard)), ("three", self.t(Text::SettingsModifierNamesThree))],
                 if options.three_modifier_names { "three" } else { "standard" },
             );
+            // Percent on the slider, a fraction in config.json
+            let opacity = Slider::new()
+                .minimum(f64::from(reneo_core::config::MIN_OSK_OPACITY) * 100.0)
+                .maximum(100.0)
+                .step_frequency(5.0)
+                .value((f64::from(settings.config().osk.opacity) * 100.0).round())
+                .width(200.0)
+                .on_value_changed(context.callback(|percent: f64| Message::Set("/osk/opacity", Value::from((percent / 5.0).round() * 5.0 / 100.0))));
             vec![
                 ("appearance".into(), setting_row(&self.t(Text::SettingsAppearance), "", appearance)),
                 ("zones".into(), setting_row(&self.t(Text::SettingsFingerZones), &self.t(Text::SettingsFingerZonesNote), zones)),
@@ -718,6 +726,7 @@ mod window {
                 ("numberrow".into(), self.toggle(context, settings, "/osk/numberRow", Text::SettingsNumberRow, Text::SettingsNumberRow)),
                 ("shape".into(), setting_row(&self.t(Text::SettingsKeyboardShape), "", shape)),
                 ("ortho".into(), self.toggle(context, settings, "/osk/ortholinear", Text::SettingsOrtholinear, Text::SettingsOrtholinearNote)),
+                ("opacity".into(), setting_row(&self.t(Text::SettingsOskOpacity), &self.t(Text::SettingsOskOpacityNote), opacity)),
                 ("names".into(), setting_row(&self.t(Text::SettingsModifierNames), "", names)),
             ]
         }

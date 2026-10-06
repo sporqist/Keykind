@@ -89,6 +89,16 @@ fn invalid_settings_give_helpful_errors() {
     assert!(error(json!({ "language": "german", "oneHandedMode": { "mirrorKey": "space" } })).contains("ungültigen Wert"));
     assert!(error(json!({ "language": "english", "osk": { "theme": "Rainbow" } })).contains("osk/theme"));
     assert!(error(json!({ "language": "english", "osk": { "homeMark": "star" } })).contains("osk/homeMark"));
+    assert!(error(json!({ "language": "english", "osk": { "opacity": 0.05 } })).contains("osk/opacity"));
+    assert!(error(json!({ "language": "english", "osk": { "opacity": "half" } })).contains("osk/opacity"));
+}
+
+#[test]
+fn osk_opacity_is_optional() {
+    assert_eq!(Config::from_json(&defaults()).unwrap().osk.opacity, 1.0);
+    let mut json = defaults();
+    merge(&json!({ "osk": { "opacity": 0.6 } }), &mut json);
+    assert_eq!(Config::from_json(&json).unwrap().osk.opacity, 0.6);
 }
 
 #[test]

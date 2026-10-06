@@ -294,3 +294,5 @@ update-never-checked = not checked yet
 update-install-now = Install now
 flyout-update = ReNeo { $version } is ready
 settings-reload = Reload config.json
+settings-osk-opacity = Opacity
+settings-osk-opacity-note = How much the on-screen keyboard covers what's behind it. Works even with Windows' transparency effects turned off.

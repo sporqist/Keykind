@@ -294,3 +294,5 @@ update-never-checked = noch nicht nachgesehen
 update-install-now = Jetzt installieren
 flyout-update = ReNeo { $version } ist bereit
 settings-reload = config.json neu laden
+settings-osk-opacity = Deckkraft
+settings-osk-opacity-note = Wie stark die Bildschirmtastatur verdeckt, was hinter ihr liegt. Funktioniert auch, wenn die Transparenzeffekte von Windows ausgeschaltet sind.
