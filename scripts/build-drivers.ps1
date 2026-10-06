@@ -23,9 +23,10 @@ param(
 $ErrorActionPreference = "Stop"
 $source = Join-Path (Resolve-Path $NeoLayout) "windows\kbdneo2\source"
 $commit = (git -C $NeoLayout rev-parse HEAD).Trim()
-$vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-if (-not $vs) { throw "Visual Studio with C++ build tools not found" }
-$vcvars = Join-Path $vs "VC\Auxiliary\Build\vcvarsall.bat"
+# Every Visual Studio with C++ tools, newest first; each target uses the first one that has its compiler (the ARM64
+# tools may be installed in an older Visual Studio only)
+$installations = @(& "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -sort -property installationPath)
+if (-not $installations) { throw "Visual Studio with C++ build tools not found" }
 # vcvarsall looks for vswhere on PATH
 $env:PATH = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer;$env:PATH"
 
@@ -39,15 +40,23 @@ $variants = [ordered]@{
 }
 # The compiler for each target, under VC\Tools\MSVC\<version>\bin\Hostx64
 $targets = @{ x64 = "x64"; arm64 = "arm64"; wow64 = "x86" }
-$hostBin = Get-ChildItem (Join-Path $vs "VC\Tools\MSVC") | Sort-Object Name | Select-Object -Last 1 | ForEach-Object { Join-Path $_.FullName "bin\Hostx64" }
+function Find-VisualStudio([string]$target) {
+    foreach ($vs in $installations) {
+        $hostBin = Get-ChildItem (Join-Path $vs "VC\Tools\MSVC") -ErrorAction SilentlyContinue | Sort-Object Name | Select-Object -Last 1 | ForEach-Object { Join-Path $_.FullName "bin\Hostx64" }
+        if ($hostBin -and (Test-Path (Join-Path $hostBin "$target\cl.exe"))) { return $vs }
+    }
+    return $null
+}
 
 $files = @()
 foreach ($arch in $variants.Keys) {
     $v = $variants[$arch]
-    if (-not (Test-Path (Join-Path $hostBin "$($targets[$arch])\cl.exe"))) {
-        Write-Warning "No C++ compiler for $arch in $vs; skipping (Visual Studio Installer: MSVC $arch build tools)"
+    $vs = Find-VisualStudio $targets[$arch]
+    if (-not $vs) {
+        Write-Warning "No C++ compiler for $arch in any Visual Studio; skipping (Visual Studio Installer: MSVC $arch build tools)"
         continue
     }
+    $vcvars = Join-Path $vs "VC\Auxiliary\Build\vcvarsall.bat"
     $out = Join-Path $OutDir $arch
     New-Item -ItemType Directory -Force $out | Out-Null
     $out = (Resolve-Path $out).Path
