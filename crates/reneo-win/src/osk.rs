@@ -75,6 +75,9 @@ const BUTTON_CLOSE: usize = 2;
 const BUTTON_INTERACTIVE: usize = 3;
 /// Toggles moving away from the mouse
 const BUTTON_EVADE: usize = 4;
+/// Toggles letting clicks through to the window behind (Ctrl held: grab and drag)
+const BUTTON_CLICK_THROUGH: usize = 5;
+const BUTTONS: usize = 6;
 /// Pointer id used for the mouse (touch and pen pointers have their own ids)
 const MOUSE_POINTER: u32 = u32::MAX;
 /// Each click on + or − scales the keyboard by this factor
@@ -201,7 +204,7 @@ pub fn set_setup(setup: &OskSetup) {
     with_osk(|osk| {
         osk.setup = setup.clone();
         osk.apply_appearance();
-        osk.apply_opacity();
+        osk.apply_window_style();
         osk.fit_aspect_ratio();
         osk.redraw();
     });
@@ -288,8 +291,12 @@ struct Osk {
     target: Option<ID2D1HwndRenderTarget>,
     /// Text formats for the current unit size: labels, small labels, status bar and headers
     formats: Option<(f32, [IDWriteTextFormat; 4])>,
-    /// Smaller, larger, close, interactive and evade buttons in client pixels, for hit testing
-    buttons: [D2D_RECT_F; 5],
+    /// Smaller, larger, close, interactive, evade and click-through buttons in client pixels, for hit testing
+    buttons: [D2D_RECT_F; BUTTONS],
+    /// Clicks go to the window behind; holding Ctrl makes the keyboard grabbable (never together with interactive)
+    click_through: bool,
+    /// Ctrl is held (or a drag started with it is still going) while click-through is on
+    grabbing: bool,
     /// Moves away when the mouse comes close (not while interactive, and not over the status bar)
     evade: bool,
     /// Evade move in progress: from and to top edge, and when it started
@@ -325,13 +332,14 @@ fn accessible_state() -> Option<AccessibleState> {
 /// The status bar buttons follow the keys in the accessible list
 fn invoke_from_screen_reader(index: usize) {
     with_osk(|osk| {
-        let first_button = osk.accessible.len().saturating_sub(5);
+        let first_button = osk.accessible.len().saturating_sub(BUTTONS);
         match index.checked_sub(first_button) {
             Some(BUTTON_SMALLER) => osk.scale(1.0 / SCALE_STEP, BUTTON_SMALLER),
             Some(BUTTON_LARGER) => osk.scale(SCALE_STEP, BUTTON_LARGER),
             Some(BUTTON_CLOSE) => osk.set_visible(false),
             Some(BUTTON_INTERACTIVE) => osk.set_interactive(!osk.interactive),
             Some(BUTTON_EVADE) => osk.set_evade(!osk.evade),
+            Some(BUTTON_CLICK_THROUGH) => osk.set_click_through(!osk.click_through),
             Some(_) => {}
             // A key, in interactive mode: a tap
             None => {
@@ -396,6 +404,9 @@ const EVADE_MARGIN_96DPI: f32 = 16.0;
 const EVADE_MOVE: Duration = Duration::from_millis(160);
 /// Repeats a key held on the interactive keyboard, like a physical keyboard does
 const REPEAT_TIMER: usize = 3;
+/// Watches Ctrl while clicks go through, so the keyboard can be grabbed
+const GRAB_TIMER: usize = 4;
+const GRAB_INTERVAL_MS: u32 = 50;
 
 /// Is "Animation effects" on in Windows' accessibility settings?
 fn animations_enabled() -> bool {
@@ -449,7 +460,9 @@ impl Osk {
             dwrite,
             target: None,
             formats: None,
-            buttons: [D2D_RECT_F::default(); 5],
+            buttons: [D2D_RECT_F::default(); BUTTONS],
+            click_through: false,
+            grabbing: false,
             evade: false,
             evade_move: None,
             hover: None,
@@ -464,7 +477,7 @@ impl Osk {
             uia_root: None,
         };
         osk.apply_appearance();
-        osk.apply_opacity();
+        osk.apply_window_style();
         if !osk.restore_placement() {
             osk.place_default();
         }
@@ -478,6 +491,7 @@ impl Osk {
             self.release_all();
         }
         self.update_evade_timer();
+        self.update_grab_timer();
         VISIBILITY_LISTENER.with(|cell| {
             if let Some(listener) = cell.borrow().as_ref() {
                 listener(visible);
@@ -538,6 +552,8 @@ impl Osk {
         let (Some(left), Some(top), Some(width)) = (number("left"), number("top"), number("width")) else { return false };
         self.interactive = json.get("interactive").and_then(serde_json::Value::as_bool).unwrap_or(false);
         self.evade = json.get("evade").and_then(serde_json::Value::as_bool).unwrap_or(false);
+        self.click_through = !self.interactive && json.get("clickThrough").and_then(serde_json::Value::as_bool).unwrap_or(false);
+        self.apply_window_style();
         let height = self.height_for_width(width);
         let rect = RECT { left, top, right: left + width, bottom: top + height };
         // SAFETY: plain FFI calls with valid pointers and our own window
@@ -564,6 +580,7 @@ impl Osk {
             "width": rect.right - rect.left,
             "interactive": self.interactive,
             "evade": self.evade,
+            "clickThrough": self.click_through,
         });
         if let Err(e) = std::fs::write(path, format!("{json:#}\n")) {
             debug_log!("Could not save the on-screen keyboard's position: {e}");
@@ -745,7 +762,7 @@ impl Osk {
             target.BeginDraw();
             target.Clear(Some(&color(Rgba { r: 0.0, g: 0.0, b: 0.0, a: 0.0 })));
             let rt: &ID2D1RenderTarget = &target;
-            self.buttons = draw_status(rt, &self.dwrite, &formats[2], &scene, status, layout_name.as_deref(), &self.state, self.setup.language, self.dark, self.hover, self.interactive, self.evade, &self.setup.evade_hotkey)?;
+            self.buttons = draw_status(rt, &self.dwrite, &formats[2], &scene, status, layout_name.as_deref(), &self.state, self.setup.language, self.dark, self.hover, self.interactive, self.evade, &self.setup.evade_hotkey, (self.click_through, self.grabbing))?;
             for header in &scene.headers {
                 draw_header(rt, &formats[3], &frame, header, self.setup.language)?;
             }
@@ -756,7 +773,7 @@ impl Osk {
             draw_split(rt, &frame, &scene)?;
             target.EndDraw(None, None)
         };
-        let buttons = [Text::OskSmaller, Text::OskLarger, Text::OskClose, Text::OskInteractive, Text::OskEvade];
+        let buttons = [Text::OskSmaller, Text::OskLarger, Text::OskClose, Text::OskInteractive, Text::OskEvade, Text::OskClickThrough];
         for (i, (rect, name)) in self.buttons.iter().zip(buttons).enumerate() {
             self.accessible.push(AccessibleKey {
                 id: format!("button-{i}"),
@@ -842,16 +859,24 @@ impl Osk {
     }
 
     /// Below full opacity the window is layered and Windows blends it as a whole (like Windows Terminal's opacity),
-    /// which works with transparency effects off too; fully opaque windows stay unlayered
-    fn apply_opacity(&self) {
+    /// which works with transparency effects off too. Click-through adds WS_EX_TRANSPARENT, which only lets clicks
+    /// through on layered windows. Fully opaque windows without click-through stay unlayered.
+    fn apply_window_style(&self) {
         use windows::Win32::Foundation::COLORREF;
-        use windows::Win32::UI::WindowsAndMessaging::{GetWindowLongPtrW, SetLayeredWindowAttributes, SetWindowLongPtrW, GWL_EXSTYLE, LWA_ALPHA, WS_EX_LAYERED};
+        use windows::Win32::UI::WindowsAndMessaging::{GetWindowLongPtrW, SetLayeredWindowAttributes, SetWindowLongPtrW, GWL_EXSTYLE, LWA_ALPHA, WS_EX_LAYERED, WS_EX_TRANSPARENT};
         let opacity = self.setup.opacity.clamp(reneo_core::config::MIN_OSK_OPACITY, 1.0);
-        let layered = opacity < 1.0;
+        let transparent = self.click_through && !self.grabbing;
+        let layered = opacity < 1.0 || transparent;
         // SAFETY: our own window
         unsafe {
             let style = GetWindowLongPtrW(self.hwnd, GWL_EXSTYLE);
-            let wanted = if layered { style | WS_EX_LAYERED.0 as isize } else { style & !(WS_EX_LAYERED.0 as isize) };
+            let mut wanted = style & !((WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0) as isize);
+            if layered {
+                wanted |= WS_EX_LAYERED.0 as isize;
+            }
+            if transparent {
+                wanted |= WS_EX_TRANSPARENT.0 as isize;
+            }
             if wanted != style {
                 SetWindowLongPtrW(self.hwnd, GWL_EXSTYLE, wanted);
             }
@@ -861,8 +886,52 @@ impl Osk {
         }
     }
 
+    fn set_click_through(&mut self, click_through: bool) {
+        self.click_through = click_through;
+        if click_through && self.interactive {
+            self.interactive = false;
+            self.release_all();
+        }
+        self.grabbing = false;
+        self.apply_window_style();
+        self.update_grab_timer();
+        self.save_placement();
+        self.redraw();
+    }
+
+    fn update_grab_timer(&self) {
+        // SAFETY: our own window and timer
+        unsafe {
+            if self.click_through && self.visible {
+                SetTimer(Some(self.hwnd), GRAB_TIMER, GRAB_INTERVAL_MS, None);
+            } else {
+                let _ = KillTimer(Some(self.hwnd), GRAB_TIMER);
+            }
+        }
+    }
+
+    /// Called by the timer while clicks go through: Ctrl makes the keyboard grabbable, and it stays so until the
+    /// mouse button of a drag started with Ctrl is released
+    fn grab_tick(&mut self) {
+        use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL, VK_LBUTTON};
+        // SAFETY: plain FFI calls
+        let (ctrl, button) = unsafe { (GetAsyncKeyState(i32::from(VK_CONTROL.0)) < 0, GetAsyncKeyState(i32::from(VK_LBUTTON.0)) < 0) };
+        let grabbing = ctrl || (self.grabbing && button);
+        if grabbing != self.grabbing {
+            self.grabbing = grabbing;
+            self.apply_window_style();
+            self.redraw();
+        }
+    }
+
     fn set_interactive(&mut self, interactive: bool) {
         self.interactive = interactive;
+        if interactive && self.click_through {
+            self.click_through = false;
+            self.grabbing = false;
+            self.apply_window_style();
+            self.update_grab_timer();
+        }
         if !interactive {
             self.release_all();
         }
@@ -1194,7 +1263,8 @@ unsafe fn draw_status(
     interactive: bool,
     evade: bool,
     evade_hotkey: &str,
-) -> windows::core::Result<[D2D_RECT_F; 5]> {
+    (click_through, grabbing): (bool, bool),
+) -> windows::core::Result<[D2D_RECT_F; BUTTONS]> {
     let height = rect.bottom - rect.top;
     let neutral = if dark { Rgba::oklch(1.0, 0.0, 0.0).with_alpha(0.10) } else { Rgba::oklch(0.0, 0.0, 0.0).with_alpha(0.06) };
     let mut chips: Vec<(String, Rgba, Rgba)> = Vec::new();
@@ -1209,6 +1279,11 @@ unsafe fn draw_status(
         // Accent while the mirror key is held, like a held modifier
         let (fill, fg) = if state.mirroring { (scene.accent, scene.accent_text) } else { (neutral, scene.text) };
         chips.push((text(language, Text::FlyoutOneHanded, &[]), fill, fg));
+    }
+    // How to grab the keyboard while clicks go through; accent while Ctrl is held
+    if click_through {
+        let (fill, fg) = if grabbing { (scene.accent, scene.accent_text) } else { (neutral, scene.text) };
+        chips.push((text(language, Text::OskClickThroughHint, &[]), fill, fg));
     }
 
     let mut x = rect.left;
@@ -1250,6 +1325,13 @@ unsafe fn draw_status(
             let shortcut_rect = D2D_RECT_F { left: caption_rect.right + height * 0.35, right: evade_rect.right - height * 0.45, ..rect };
             label(rt, format, evade_hotkey, shortcut_rect, evade_fg.with_alpha(0.7))?;
         }
+        // "Durchklicken": clicks go to the window behind, accent while on
+        let through_text = text(language, Text::OskClickThrough, &[]);
+        let through_width = measure(dwrite, format, &through_text)? + height * 0.9;
+        let through = D2D_RECT_F { left: evade_rect.left - height * 0.3 - through_width, right: evade_rect.left - height * 0.3, ..rect };
+        let (through_fill, through_fg) = if click_through { (scene.accent, scene.accent_text) } else { (neutral, scene.text) };
+        rounded(rt, through, height / 2.0, if hover == Some(BUTTON_CLICK_THROUGH) && !click_through { neutral.with_alpha(neutral.a * 2.0) } else { through_fill }, None)?;
+        label(rt, format, &through_text, through, through_fg)?;
         rounded(rt, pill, height / 2.0, neutral, None)?;
         let divider = rt.CreateSolidColorBrush(&color(scene.text.with_alpha(0.25)), None)?;
         rt.DrawLine(Vector2 { X: larger.left, Y: rect.top + height * 0.25 }, Vector2 { X: larger.left, Y: rect.bottom - height * 0.25 }, &divider, 1.0, None);
@@ -1269,7 +1351,7 @@ unsafe fn draw_status(
             };
             label(rt, format, glyph, rect, fg)?;
         }
-        Ok([smaller, larger, close, toggle, evade_rect])
+        Ok([smaller, larger, close, toggle, evade_rect, through])
     }
 }
 
@@ -1343,6 +1425,10 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
             with_osk(|osk| osk.redraw());
             return LRESULT(0);
         }
+        WM_TIMER if wparam.0 == GRAB_TIMER => {
+            with_osk(Osk::grab_tick);
+            return LRESULT(0);
+        }
         WM_TIMER if wparam.0 == REPEAT_TIMER => {
             with_osk(Osk::repeat);
             return LRESULT(0);
@@ -1384,6 +1470,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
                     Some(BUTTON_CLOSE) => osk.set_visible(false),
                     Some(BUTTON_INTERACTIVE) => osk.set_interactive(!osk.interactive),
                     Some(BUTTON_EVADE) => osk.set_evade(!osk.evade),
+                    Some(BUTTON_CLICK_THROUGH) => osk.set_click_through(!osk.click_through),
                     _ => {}
                 }
             });
