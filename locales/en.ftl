@@ -298,3 +298,5 @@ settings-osk-opacity = Opacity
 settings-osk-opacity-note = How much the on-screen keyboard covers what's behind it. Works even with Windows' transparency effects turned off.
 osk-click-through = Click-through
 osk-click-through-hint = Hold Ctrl to move
+driver-files-older = an older version from ReNeo
+driver-update-files = Update

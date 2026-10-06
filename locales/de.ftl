@@ -298,3 +298,5 @@ settings-osk-opacity = Deckkraft
 settings-osk-opacity-note = Wie stark die Bildschirmtastatur verdeckt, was hinter ihr liegt. Funktioniert auch, wenn die Transparenzeffekte von Windows ausgeschaltet sind.
 osk-click-through = Durchklicken
 osk-click-through-hint = Strg halten zum Verschieben
+driver-files-older = eine ältere Version von ReNeo
+driver-update-files = Aktualisieren

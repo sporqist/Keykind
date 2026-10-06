@@ -30,9 +30,10 @@ if (-not $installations) { throw "Visual Studio with C++ build tools not found" 
 # vcvarsall looks for vswhere on PATH
 $env:PATH = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer;$env:PATH"
 
-$common = "/nologo /W4 /WX /O2 /D WIN32_LEAN_AND_MEAN=1 /D _WIN32_WINNT=0x0A00 /D WINVER=0x0A00 /D WINNT=1 /D NTDDI_VERSION=0x0A000007 /D _WINDLL /Gm- /MD /GS /guard:cf /fp:precise /Zc:wchar_t- /Zc:forScope /Zc:inline /TC"
-# Linker flags from the Neo build: one merged read-execute section, no entry point
-$link = "/NOLOGO /INCREMENTAL:NO /NOENTRY /DLL /DYNAMICBASE /NXCOMPAT /guard:cf /IGNORE:4198,4010,4037,4039,4065,4070,4078,4087,4089,4221,4108,4088,4218,4235,4254 -merge:.edata=.data -merge:.rdata=.data -merge:.text=.data -merge:.bss=.data -section:.data,re"
+$common = "/nologo /Brepro /W4 /WX /O2 /D WIN32_LEAN_AND_MEAN=1 /D _WIN32_WINNT=0x0A00 /D WINVER=0x0A00 /D WINNT=1 /D NTDDI_VERSION=0x0A000007 /D _WINDLL /Gm- /MD /GS /guard:cf /fp:precise /Zc:wchar_t- /Zc:forScope /Zc:inline /TC"
+# Linker flags from the Neo build: one merged read-execute section, no entry point. /Brepro (compiler and linker):
+# no timestamps, so the same source and compiler give the same file and the hash in drivers.json stays stable
+$link = "/NOLOGO /Brepro /INCREMENTAL:NO /NOENTRY /DLL /DYNAMICBASE /NXCOMPAT /guard:cf /IGNORE:4198,4010,4037,4039,4065,4070,4078,4087,4089,4221,4108,4088,4218,4235,4254 -merge:.edata=.data -merge:.rdata=.data -merge:.text=.data -merge:.bss=.data -section:.data,re"
 $variants = [ordered]@{
     x64   = @{ Env = "x64";       Cl = "/D _WIN64 /D _AMD64_ /D AMD64 /Gz"; Rc = "/D _WIN64 /D _AMD64_=1 /D AMD64"; Machine = "X64" }
     arm64 = @{ Env = "x64_arm64"; Cl = "/D _WIN64 /D _ARM64_ /D ARM64";     Rc = "/D _WIN64 /D _ARM64_=1 /D ARM64"; Machine = "ARM64" }

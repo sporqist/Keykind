@@ -632,6 +632,8 @@ mod window {
                 (FileState::Missing, _) => (Mark::Bad, self.t(Text::DriverFilesMissing), Some((Text::DriverFixFiles, Action::Install(file, false)))),
                 (_, FileState::Missing) => (Mark::Bad, self.t(Text::DriverFilesMissing32), Some((Text::DriverFixFiles, Action::Install(file, false)))),
                 (FileState::Ours, FileState::Ours) => (Mark::Ok, self.t(Text::DriverFilesOk), None),
+                // ReNeo installed them, but from another build: an update brings the current ones
+                _ if status.installed_by_reneo => (Mark::Warn, self.t(Text::DriverFilesOlder), Some((Text::DriverUpdateFiles, Action::Install(file, false)))),
                 _ => (Mark::Warn, self.t(Text::DriverFilesOther), None),
             };
             let registered = if status.registered {
