@@ -195,6 +195,7 @@ settings-hotkey-osk-evade = Bildschirmtastatur ausweichen lassen
 osk-evade = Ausweichen
 driver-intro = Mit Windows-Treiber wird ein Layout zu einem echten Windows-Layout: es funktioniert dann auch auf dem Anmeldebildschirm, in Spielen und in Programmen mit Administratorrechten. ReNeo ergänzt, was der Treiber nicht kann. Treiber aus dem Neo-Projekt (GPL-3.0).
 driver-current = gerade gewählt
+layout-own = eigenes Layout
 driver-file = Treiber { $file }
 driver-none-available = Läuft nur über ReNeo, für dieses Layout gibt es keinen Windows-Treiber
 driver-state-active = Treiber aktiv

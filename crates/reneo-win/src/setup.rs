@@ -9,8 +9,8 @@ use reneo_core::compose::Compose;
 use reneo_core::config::{self, Config};
 use reneo_core::engine::{Engine, EngineConfig};
 use reneo_core::keysym::Keysyms;
-use reneo_core::layout::parse_layouts;
 use reneo_core::localization::{text, Text};
+use reneo_core::user_layouts;
 
 use crate::hook::HookConfig;
 
@@ -39,8 +39,14 @@ pub fn load(data_dir: &Path) -> Result<Setup, String> {
         fs::read_to_string(&path).map_err(|_| text(config.language, Text::ErrorPathDoesNotExist, &[&path.display()]))
     };
     let keysyms = Keysyms::parse(&read("keysymdef.h")?);
-    let compose = Compose::load(&data_dir.join("compose"), &keysyms).map_err(|e| e.to_string())?;
-    let mut layouts = parse_layouts(&read("layouts.json")?, &keysyms)?;
+    // The user's compose modules (imported layouts' dead keys) after the shipped ones
+    let compose_dirs = [data_dir.join("compose"), loaded.dir.join(user_layouts::COMPOSE_DIR)];
+    let compose = Compose::load_dirs(&[&compose_dirs[0], &compose_dirs[1]], &keysyms).map_err(|e| e.to_string())?;
+    let own = user_layouts::load(&read("layouts.json")?, &loaded.dir, &keysyms)?;
+    if let Some(error) = &own.error {
+        debug_log!("Own layouts not loaded: {error}");
+    }
+    let mut layouts = own.layouts;
     for layout in &mut layouts {
         if let Some(&shortcuts) = config.shortcuts.get(&layout.name) {
             layout.shortcuts = shortcuts;
@@ -101,6 +107,16 @@ mod tests {
         assert!(setup.hook.blacklist[0].is_match("Ubuntu - Oracle VirtualBox"));
         assert!(!setup.engine.config.filter_neo_modifiers);
         assert_eq!(setup.engine.config.mirror_map.len(), setup.config.mirror_map.len());
+
+        // The user's own layouts come after the shipped ones; a taken name gets a number
+        let own = r#"{ "layouts": [{ "name": "Bone", "letters": "Neo", "layersFrom": "Neo" }] }"#;
+        fs::write(dir.join(user_layouts::LAYOUTS_FILE), own).unwrap();
+        let setup = load(&dir).unwrap();
+        assert_eq!(setup.engine.layouts().last().unwrap().name, "Bone (2)");
+        assert_eq!(setup.hook.standalone_layout, bone);
+        // A broken file of the user's doesn't stop ReNeo
+        fs::write(dir.join(user_layouts::LAYOUTS_FILE), "{").unwrap();
+        assert!(load(&dir).is_ok());
 
         fs::remove_file(dir.join("layouts.json")).unwrap();
         // German is the default language

@@ -15,3 +15,4 @@ pub mod native_layout;
 pub mod osk;
 pub mod recorder;
 pub mod update;
+pub mod user_layouts;

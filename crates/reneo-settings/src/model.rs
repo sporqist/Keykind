@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 
 use reneo_core::config::{self, Config};
 use reneo_core::localization::Language;
+use reneo_core::user_layouts;
 use serde_json::Value;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -16,6 +17,8 @@ pub struct LayoutInfo {
     pub name: String,
     /// Driver of the native Neo layout, for extension mode
     pub dll_name: Option<String>,
+    /// From the user's user-layouts.json (an imported layout), not shipped with ReNeo
+    pub own: bool,
 }
 
 pub struct Settings {
@@ -37,18 +40,18 @@ impl Settings {
         }
         let config = Config::from_json(&json)?;
         let layouts_json = config::read_json(&data_dir.join("layouts.json"), config.language)?;
-        let layouts = layouts_json["layouts"]
-            .as_array()
-            .map(|layouts| {
-                layouts
-                    .iter()
-                    .filter_map(|layout| {
-                        let name = layout["name"].as_str()?.to_string();
-                        Some(LayoutInfo { name, dll_name: layout["dllName"].as_str().map(str::to_string) })
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        let info = |layout: &Value, own: bool| {
+            let name = layout["name"].as_str()?.to_string();
+            Some(LayoutInfo { name, dll_name: layout["dllName"].as_str().map(str::to_string), own })
+        };
+        let mut layouts: Vec<LayoutInfo> =
+            layouts_json["layouts"].as_array().map(|layouts| layouts.iter().filter_map(|layout| info(layout, false)).collect()).unwrap_or_default();
+        // The user's own layouts, named like ReNeo names them. A broken file is left to ReNeo to report.
+        if let Ok(Some(text)) = user_layouts::read(&dir) {
+            if let Ok(own) = user_layouts::own_entries(&user_layouts::names(&layouts_json), &text) {
+                layouts.extend(own.iter().filter_map(|layout| info(layout, true)));
+            }
+        }
         Ok(Settings { json, config, path, layouts })
     }
 
@@ -190,6 +193,13 @@ mod tests {
         settings.remove_from_blacklist(0).unwrap();
         assert!(settings.blacklist().is_empty());
         assert!(settings.set_standalone_layout(999).is_err());
+
+        // The user's own layouts are listed after the shipped ones and marked
+        fs::write(dir.join(user_layouts::LAYOUTS_FILE), r#"{ "layouts": [{ "name": "Neo" }, { "name": "Tiny Own" }] }"#).unwrap();
+        let settings = Settings::load(&dir, None).unwrap();
+        let own: Vec<&str> = settings.layouts.iter().filter(|layout| layout.own).map(|layout| layout.name.as_str()).collect();
+        assert_eq!(own, ["Neo (2)", "Tiny Own"]);
+        assert!(!settings.layouts[0].own);
         fs::remove_dir_all(dir).unwrap();
     }
 

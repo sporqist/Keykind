@@ -183,9 +183,18 @@ impl Compose {
     /// Loads all `*.remove` files, then all `*.module` files of the directory, in alphabetical order.
     /// A missing directory gives an empty compose table.
     pub fn load(dir: &Path, keysyms: &Keysyms) -> std::io::Result<Compose> {
+        Compose::load_dirs(&[dir], keysyms)
+    }
+
+    /// Like [`Compose::load`], with the files of several directories: each directory's files after the ones of the
+    /// directory before. A later module with the same sequence wins, so the user's modules go last.
+    pub fn load_dirs(dirs: &[&Path], keysyms: &Keysyms) -> std::io::Result<Compose> {
         let mut removes = Vec::new();
         let mut modules = Vec::new();
-        if dir.is_dir() {
+        for (i, dir) in dirs.iter().enumerate() {
+            if !dir.is_dir() || dirs[..i].contains(dir) {
+                continue;
+            }
             let mut paths: Vec<_> = fs::read_dir(dir)?.filter_map(|e| e.ok()).map(|e| e.path()).collect();
             paths.sort();
             for path in paths.iter().filter(|p| p.is_file()) {
@@ -256,6 +265,17 @@ impl Compose {
 
     pub fn is_active(&self) -> bool {
         self.state.active
+    }
+
+    /// What a complete sequence gives, if it is one. `None` for unknown sequences, for the start of longer ones and
+    /// for the special modes.
+    pub fn lookup(&self, keysyms: &[u32]) -> Option<&str> {
+        let mut node = 0;
+        for &keysym in keysyms {
+            node = self.tree.child(node, keysym)?;
+        }
+        let node = &self.tree.nodes[node];
+        (node.children.is_empty() && !node.result.is_empty()).then_some(node.result.as_str())
     }
 
     /// Exchanges the sequence in progress with another keyboard's

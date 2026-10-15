@@ -195,6 +195,7 @@ settings-hotkey-osk-evade = On-screen keyboard moves away
 osk-evade = Move away
 driver-intro = With its Windows driver, a layout becomes a real Windows layout: it then also works on the sign-in screen, in games and in programs running as administrator. ReNeo adds what the driver can't do. Drivers from the Neo project (GPL-3.0).
 driver-current = selected
+layout-own = your own layout
 driver-file = Driver { $file }
 driver-none-available = Runs through ReNeo only, there is no Windows driver for this layout
 driver-state-active = Driver active

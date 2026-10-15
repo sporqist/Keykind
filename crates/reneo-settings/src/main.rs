@@ -603,7 +603,13 @@ mod window {
         }
 
         fn layout_card(&self, layout: &LayoutInfo, current: bool, status: Option<&DriverStatus>, context: &mut ViewContext<Self>) -> View {
-            let name = if current { format!("{} · {}", layout.name, self.t(Text::DriverCurrent)) } else { layout.name.clone() };
+            let mut name = layout.name.clone();
+            if layout.own {
+                name = format!("{name} · {}", self.t(Text::LayoutOwn));
+            }
+            if current {
+                name = format!("{name} · {}", self.t(Text::DriverCurrent));
+            }
             let detail = match &layout.dll_name {
                 Some(file) => text(self.language(), Text::DriverFile, &[file]),
                 None => self.t(Text::DriverNoneAvailable),

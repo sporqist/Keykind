@@ -18,10 +18,48 @@ pub mod xkb;
 pub struct Imported {
     /// One entry of the "layouts" array in layouts.json
     pub layout: Value,
-    /// Lines for a compose module (`compose/<name>.module`) with the file's dead key combinations, if it has any
+    /// Lines for a compose module with all of the file's dead key combinations, if it has any. When some of them
+    /// clash with ReNeo's compose rules, [`crate::user_layouts::chosen_compose_module`] writes the module from the
+    /// user's choices instead.
     pub compose: Option<String>,
+    /// The file's dead key combinations, in file order
+    pub dead_combinations: Vec<DeadCombination>,
     /// What couldn't be carried over, in plain words
     pub warnings: Vec<String>,
+}
+
+/// A dead key followed by a base character, e.g. ´ then e gives é
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DeadCombination {
+    /// X keysym name of the dead key ("dead_acute")
+    pub dead: &'static str,
+    pub base: char,
+    pub result: String,
+}
+
+impl DeadCombination {
+    /// The line in a compose module: `<dead_acute> <e> : "é"`
+    pub fn compose_line(&self) -> String {
+        let escaped: String = self.result.chars().flat_map(|c| if c == '"' || c == '\\' { vec!['\\', c] } else { vec![c] }).collect();
+        format!("<{}> <{}> : \"{escaped}\"", self.dead, keysym_name(self.base))
+    }
+
+    /// The keys as the user sees them, e.g. "´ e"
+    pub fn sequence(&self) -> String {
+        let dead = dead_key_char(self.dead).unwrap_or('?');
+        let base = if self.base == ' ' { '␣' } else { self.base };
+        format!("{dead} {base}")
+    }
+}
+
+/// A compose module with the given dead key combinations
+pub fn compose_module<'a>(layout_name: &str, combinations: impl IntoIterator<Item = &'a DeadCombination>) -> String {
+    let mut text = format!("# Dead keys of the imported layout \"{layout_name}\"\n");
+    for combination in combinations {
+        text.push_str(&combination.compose_line());
+        text.push('\n');
+    }
+    text
 }
 
 /// Imports a layout file by its content: KLC files start with `KBD`, xkb files contain `xkb_symbols`. `variant` picks
@@ -81,6 +119,11 @@ pub(crate) const DEAD_KEYS: &[(&str, &[char])] = &[
     ("dead_belowdot", &['.']),
     ("dead_stroke", &['/']),
 ];
+
+/// The character shown for a dead keysym ("dead_acute" is ´)
+pub fn dead_key_char(dead: &str) -> Option<char> {
+    DEAD_KEYS.iter().find(|(name, _)| *name == dead).map(|(_, chars)| chars[0])
+}
 
 /// The dead keysym for a character a file marks as dead key
 pub(crate) fn dead_keysym(c: char) -> Option<&'static str> {
@@ -177,15 +220,10 @@ impl Builder {
         layout.insert("map".into(), map.into());
         let layout = Value::Object(layout);
 
-        let compose = (!dead_combinations.is_empty()).then(|| {
-            let mut text = format!("# Dead keys of the imported layout \"{name}\"\n");
-            for (dead, base, result) in &dead_combinations {
-                let escaped: String = result.chars().flat_map(|c| if c == '"' || c == '\\' { vec!['\\', c] } else { vec![c] }).collect();
-                text.push_str(&format!("<{dead}> <{}> : \"{escaped}\"\n", keysym_name(*base)));
-            }
-            text
-        });
-        Imported { layout, compose, warnings }
+        let dead_combinations: Vec<DeadCombination> =
+            dead_combinations.into_iter().map(|(dead, base, result)| DeadCombination { dead, base, result }).collect();
+        let compose = (!dead_combinations.is_empty()).then(|| compose_module(&name, &dead_combinations));
+        Imported { layout, compose, dead_combinations, warnings }
     }
 }
 
@@ -200,7 +238,7 @@ fn key_json(output: &Output, layer: usize, keysyms: &Keysyms, warnings: &mut Vec
         Output::Char(' ') if layer < 2 => json!({ "keysym": "space", "vk": "VK_SPACE", "label": "␣" }),
         Output::Char(c) => json!({ "keysym": keysym_name(*c), "char": c.to_string() }),
         Output::Dead(name) => {
-            let c = DEAD_KEYS.iter().find(|(n, _)| n == name).map_or(' ', |(_, chars)| chars[0]);
+            let c = dead_key_char(name).unwrap_or(' ');
             json!({ "keysym": name, "char": c.to_string() })
         }
         Output::Keysym(name) => {
