@@ -63,7 +63,7 @@ foreach ($arch in $variants.Keys) {
     $out = (Resolve-Path $out).Path
     foreach ($layout in $Layouts) {
         $dir = Join-Path $source "kbd$layout"
-        $obj = Join-Path $env:TEMP "reneo-drivers-$arch-$layout"
+        $obj = Join-Path $env:TEMP "keykind-drivers-$arch-$layout"
         New-Item -ItemType Directory -Force $obj | Out-Null
         $commands = @(
             "call `"$vcvars`" $($v.Env) >nul",

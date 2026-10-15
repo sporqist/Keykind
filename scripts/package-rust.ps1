@@ -1,27 +1,27 @@
 <#
 .SYNOPSIS
-Builds the Rust version of ReNeo and packs one ZIP file per layout family: ReNeo-Rust_<Family>.zip.
+Builds Keykind and packs one ZIP file per layout family: Keykind_<Family>.zip.
 
 .DESCRIPTION
-Run from the repository root. Each ZIP contains a ReNeo folder with reneo.exe, the settings window
-reneo-settings.exe, the debug version reneo_debug.exe
+Run from the repository root. Each ZIP contains a Keykind folder with keykind.exe, the settings window
+keykind-settings.exe, the debug version keykind_debug.exe
 (writes a redacted log after asking), the data files and the family's config as config.default.json. README HTML
 files are included if they exist (the release workflow renders them with Pandoc).
 
-Builds go to target\package, so a ReNeo running from target\release doesn't block the build.
+Builds go to target\package, so a Keykind running from target\release doesn't block the build.
 
 .EXAMPLE
 .\scripts\package-rust.ps1 -Version v2.0.0
 
 .EXAMPLE
 .\scripts\package-rust.ps1 -Version v2.0.0 -Installer
-Also builds ReNeo-Setup-v2.0.0.exe with Inno Setup (iscc on PATH), which lets the user pick the layout family.
+Also builds Keykind-Setup-v2.0.0.exe with Inno Setup (iscc on PATH), which lets the user pick the layout family.
 #>
 param(
     # Shown in the tray menu, e.g. the release tag. Empty means development build.
     [string]$Version = "",
     [string]$OutDir = "dist",
-    # Also build the setup program (installer\reneo.iss)
+    # Also build the setup program (installer\keykind.iss)
     [switch]$Installer,
     # Checkout of the Neo project's repository: builds its native layout drivers into the package's drivers folder
     [string]$NeoLayout = "",
@@ -43,23 +43,23 @@ function Build([string]$crate, [string[]]$extraArgs) {
     if ($LASTEXITCODE -ne 0) { throw "cargo build -p $crate $extraArgs failed" }
 }
 
-$env:RENEO_VERSION = $Version
+$env:KEYKIND_VERSION = $Version
 try {
     $staging = Join-Path $OutDir "staging"
-    $package = Join-Path $staging "ReNeo"
+    $package = Join-Path $staging "Keykind"
     if (Test-Path $staging) { Remove-Item -Recurse -Force $staging }
     New-Item -ItemType Directory -Force $package | Out-Null
 
     $test = if ($UpdateTest) { ",update-test" } else { "" }
-    Build "reneo-win" @("--features", "file-log$test")
-    Copy-Item "$release\reneo.exe" (Join-Path $package "reneo_debug.exe")
-    Build "reneo-win" $(if ($UpdateTest) { @("--features", "update-test") } else { @() })
-    Copy-Item "$release\reneo.exe" (Join-Path $package "reneo.exe")
+    Build "keykind-win" @("--features", "file-log$test")
+    Copy-Item "$release\keykind.exe" (Join-Path $package "keykind_debug.exe")
+    Build "keykind-win" $(if ($UpdateTest) { @("--features", "update-test") } else { @() })
+    Copy-Item "$release\keykind.exe" (Join-Path $package "keykind.exe")
     # The settings window. Needs the Windows App Runtime 2.4; without it, it opens config.json instead.
-    Build "reneo-settings" @()
-    Copy-Item "$release\reneo-settings.exe" (Join-Path $package "reneo-settings.exe")
+    Build "keykind-settings" @()
+    Copy-Item "$release\keykind-settings.exe" (Join-Path $package "keykind-settings.exe")
 } finally {
-    Remove-Item Env:\RENEO_VERSION -ErrorAction SilentlyContinue
+    Remove-Item Env:\KEYKIND_VERSION -ErrorAction SilentlyContinue
 }
 
 $files = @("compose", "docs", "COPYING", "keysymdef.h", "layouts.json", "README.md", "README_EN.md")
@@ -73,12 +73,12 @@ if ($NeoLayout) {
 
 foreach ($family in $families.Keys) {
     Copy-Item -Force $families[$family] (Join-Path $package "config.default.json")
-    $zip = Join-Path (Resolve-Path $OutDir) "ReNeo-Rust_$family$suffix.zip"
+    $zip = Join-Path (Resolve-Path $OutDir) "Keykind_$family$suffix.zip"
     if (Test-Path $zip) { Remove-Item $zip }
-    # Zipped from the staging folder, so the entries are under "ReNeo\" like in the D version's ZIP files
+    # Zipped from the staging folder, so the entries are under "Keykind\"
     Push-Location $staging
     try {
-        7z a -tzip $zip ReNeo | Out-Null
+        7z a -tzip $zip Keykind | Out-Null
         if ($LASTEXITCODE -ne 0) { throw "7z failed for $zip" }
     } finally {
         Pop-Location
@@ -92,8 +92,8 @@ if ($Installer) {
         Copy-Item $families[$family] (Join-Path $familyDir "$family.json")
     }
     $setupVersion = if ($Version) { $Version } else { "dev" }
-    iscc /Q "/DSource=$((Resolve-Path $package).Path)" "/DFamilies=$((Resolve-Path $familyDir).Path)" "/DAppVersion=$setupVersion" "/DArch=$Arch" "/O$((Resolve-Path $OutDir).Path)" installer\reneo.iss
+    iscc /Q "/DSource=$((Resolve-Path $package).Path)" "/DFamilies=$((Resolve-Path $familyDir).Path)" "/DAppVersion=$setupVersion" "/DArch=$Arch" "/O$((Resolve-Path $OutDir).Path)" installer\keykind.iss
     if ($LASTEXITCODE -ne 0) { throw "iscc failed" }
-    Write-Host "Created $(Join-Path $OutDir "ReNeo-Setup-$setupVersion$suffix.exe")"
+    Write-Host "Created $(Join-Path $OutDir "Keykind-Setup-$setupVersion$suffix.exe")"
 }
 Remove-Item -Recurse -Force $staging

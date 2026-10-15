@@ -21,9 +21,9 @@ jobs:
       - name: Check Pandoc version
         run: pandoc --version
       - name: Compile Readme (German) to HTML
-        run: pandoc README.md -f markdown -t html -s --metadata pagetitle="ReNeo README" --css docs/gh-pandoc.css -o README.html
+        run: pandoc README.md -f markdown -t html -s --metadata pagetitle="Keykind README" --css docs/gh-pandoc.css -o README.html
       - name: Compile Readme (English) to HTML
-        run: pandoc README_EN.md -f markdown -t html -s --metadata pagetitle="ReNeo README" --css docs/gh-pandoc.css -o README_EN.html
+        run: pandoc README_EN.md -f markdown -t html -s --metadata pagetitle="Keykind README" --css docs/gh-pandoc.css -o README_EN.html
       - name: Replace version string in source code
         run: ((Get-Content -path source\app.d -Raw ) -replace '%VERSION%',$Env:GITHUB_REF.Substring(10)) | Set-Content -path source\app.d
       - name: Build resource file from source
@@ -42,11 +42,11 @@ jobs:
         run: ren reneo.exe reneo_debug.exe
       - name: Compile release version with Dub
         run: dub build --compiler=ldc2 --build=release
-      # Rust version (docs/plans/rust-port.md), packaged before the steps below move the files away
+      # Keykind, the Rust version (docs/plans/rust-port.md), packaged before the steps below move the files away
       - name: Run Rust tests
         run: cargo test --workspace --locked
       - name: Run Rust tests with file logging
-        run: cargo test -p reneo-win --features file-log --locked
+        run: cargo test -p keykind-win --features file-log --locked
       # The Neo project's layout drivers, built from a fixed commit (same as in build.yml)
       - name: Check out the Neo layout drivers
         env:
@@ -61,14 +61,15 @@ jobs:
             if (-not $iscc) { throw "Inno Setup not found on the runner" }
             Add-Content $Env:GITHUB_PATH $iscc.DirectoryName
           }
-      # ZIP files and ReNeo-Setup-<tag>.exe, which the automatic update looks for
+      # Keykind_<Family>.zip and Keykind-Setup-<tag>.exe, which the automatic update looks for
       - name: Package Rust version
         run: .\scripts\package-rust.ps1 -Version $Env:GITHUB_REF.Substring(10) -Installer -NeoLayout ..\neo-layout
-      # Native Windows on ARM build: ReNeo-Rust_<Family>-arm64.zip and ReNeo-Setup-<tag>-arm64.exe
+      # Native Windows on ARM build: Keykind_<Family>-arm64.zip and Keykind-Setup-<tag>-arm64.exe
       - name: Package Rust version for ARM64
         run: |
           rustup target add aarch64-pc-windows-msvc
           .\scripts\package-rust.ps1 -Version $Env:GITHUB_REF.Substring(10) -Installer -NeoLayout ..\neo-layout -Arch arm64
+      # The old ReNeo (D version), still released next to Keykind
       - name: Create directory for ZIP file
         run: mkdir ReNeo
       - name: Move release files into directory (except default config)
@@ -91,7 +92,7 @@ jobs:
         run: 7z a -tzip ReNeo_3l.zip ReNeo\
       # Named SHA256SUMS: the automatic update only installs a setup whose hash is listed here
       - name: Create checksums
-        run: Get-FileHash ReNeo_*.zip,dist\ReNeo-Rust_*.zip,dist\ReNeo-Setup-*.exe -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } | Set-Content -Encoding ascii SHA256SUMS
+        run: Get-FileHash ReNeo_*.zip,dist\Keykind_*.zip,dist\Keykind-Setup-*.exe -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } | Set-Content -Encoding ascii SHA256SUMS
       - name: Create Release
         uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
         with:
@@ -102,6 +103,6 @@ jobs:
             ReNeo_NeoQwertz.zip
             ReNeo_Bone.zip
             ReNeo_3l.zip
-            dist/ReNeo-Rust_*.zip
-            dist/ReNeo-Setup-*.exe
+            dist/Keykind_*.zip
+            dist/Keykind-Setup-*.exe
             SHA256SUMS

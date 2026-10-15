@@ -47,11 +47,11 @@ jobs:
         run: cargo test --workspace --locked
       # The shipped debug version: the log file must stay free of typed text
       - name: Run tests with file logging
-        run: cargo test -p reneo-win --features file-log --locked
+        run: cargo test -p keykind-win --features file-log --locked
       - name: Run Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Run Clippy with file logging
-        run: cargo clippy -p reneo-win --all-targets --features file-log --locked -- -D warnings
+        run: cargo clippy -p keykind-win --all-targets --features file-log --locked -- -D warnings
       # The Neo project's layout drivers, built from a fixed commit (x64, WOW64 and ARM64; the image has all three
       # compilers). Update the commit after reading the changes.
       - name: Check out the Neo layout drivers
@@ -79,7 +79,7 @@ jobs:
       - name: Upload packages
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: reneo-rust
+          name: keykind
           path: |
-            dist/ReNeo-Rust_*.zip
-            dist/ReNeo-Setup-*.exe
+            dist/Keykind_*.zip
+            dist/Keykind-Setup-*.exe

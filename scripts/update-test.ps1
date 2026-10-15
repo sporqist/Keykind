@@ -7,7 +7,7 @@ Builds two test setups (-UpdateTest: they fetch updates from http://127.0.0.1:87
 v1.99.1, and serves v1.99.1 like a GitHub release (releases/latest, the setup, SHA256SUMS) on 127.0.0.1:8765.
 
   1. .\scripts\update-test.ps1 -NeoLayout ..\neo-layout       builds both and starts the server (leave it running)
-  2. install dist\update-test\ReNeo-Setup-v1.99.0.exe         (admin)
+  2. install dist\update-test\Keykind-Setup-v1.99.0.exe         (admin)
   3. Settings, Updates: "check now", then install; or wait for the check after start
   4. the tray shows v1.99.1 afterwards; the server window logs the requests
 
@@ -29,7 +29,7 @@ if (-not $ServeOnly) {
         & (Join-Path $PSScriptRoot "package-rust.ps1") -Version $version -OutDir $out -Installer -NeoLayout $NeoLayout -UpdateTest
     }
     New-Item -ItemType Directory -Force (Join-Path $server "releases") | Out-Null
-    $setup = "ReNeo-Setup-v1.99.1.exe"
+    $setup = "Keykind-Setup-v1.99.1.exe"
     Copy-Item (Join-Path $out $setup) $server
     $hash = (Get-FileHash (Join-Path $server $setup) -Algorithm SHA256).Hash.ToLower()
     Set-Content -Encoding ascii (Join-Path $server "SHA256SUMS") "$hash  $setup"
@@ -41,7 +41,7 @@ if (-not $ServeOnly) {
             [ordered]@{ name = "SHA256SUMS"; browser_download_url = "$base/SHA256SUMS" }
         )
     }
-    # Written without BOM: ReNeo parses it as JSON
+    # Written without BOM: Keykind parses it as JSON
     [IO.File]::WriteAllText((Resolve-Path (Join-Path $server "releases")).Path + "\latest", ($release | ConvertTo-Json -Depth 4))
 }
 
