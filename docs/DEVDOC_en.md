@@ -134,7 +134,7 @@ Native keyboard drivers support arbitrarily long dead key sequences. Typically, 
 
 In *kbdneo*, only a small fraction of the Compose sequences are defined. Also, [the Compose key `M3+Tab` still reaches programs](https://git.neo-layout.org/neo/neo-layout/issues/397).
 
-**Workaround**: As soon as ReNeo recognizes the beginning of a Compose sequence, the corresponding key events are filtered out, and internally the Compose tree is followed until the end of the sequence is reached. Then, only the finished character(s) are sent as (a sequence of) Unicode packets.
+**Workaround**: As soon as Keykind recognizes the beginning of a Compose sequence, the corresponding key events are filtered out, and internally the Compose tree is followed until the end of the sequence is reached. Then, only the finished character(s) are sent as (a sequence of) Unicode packets.
 
 ### Identifying Dead Keys
 In Standalone mode, we try to find the desired characters with `VkKeyScanEx` in the native layout and implement them as native key combinations. However, this is problematic for keys like the backtick "`" or the circumflex "^" on level 3. These keys should immediately generate a character but are often present as dead keys in native layouts. The exception is the DE-CH layout, where the circumflex is not a dead key.
@@ -143,7 +143,7 @@ In Standalone mode, we try to find the desired characters with `VkKeyScanEx` in 
 
 ## Native Layouts
 ### Detecting Layout Changes
-We want to detect layout changes in Windows in order to automatically switch between Extension mode and Standalone mode, or to (de)activate ReNeo. Unfortunately, there are no direct global events for this.
+We want to detect layout changes in Windows in order to automatically switch between Extension mode and Standalone mode, or to (de)activate Keykind. Unfortunately, there are no direct global events for this.
 
 **Workaround**: We register a hook to listen for window changes. When the window has changed, we check *on the next key press* the current layout with `GetKeyboardLayout`. If you change the layout with Win+Space, Ctrl+Shift, or Alt+Shift, it happens immediately since the popup with the layout selection is considered a window change. If you use Shift+Ctrl or Shift+Alt instead, the hook is not triggered, and you need to manually switch windows for the hook to activate.
 

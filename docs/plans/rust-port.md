@@ -4,6 +4,7 @@
 
 ReNeo is ported from D to Rust. The D version (`source/`, branch `modernize`) stays the daily driver and
 only gets bug fixes until the Rust version passes the parity gate (port/08). New UI work happens only in Rust.
+On 2026-10-15 the Rust version was renamed to Keykind (crates `keykind-*`, `keykind.exe`); the D version stays ReNeo.
 
 Both versions read the same data files: `layouts.json`, `compose/*.module` / `*.remove`, `keysymdef.h`,
 `config.json`. The D implementation and its tests (`source/tests.d`) are the behavioural reference: when the
@@ -11,15 +12,15 @@ two disagree and the plan doesn't say otherwise, the D behaviour wins.
 
 ## Crates
 
-- `crates/reneo-core`: everything that can be tested without Windows. Keysyms, layouts, compose, settings
+- `crates/keykind-core`: everything that can be tested without Windows. Keysyms, layouts, compose, settings
   (config.json), texts (Fluent files in `locales/`, compiled in; translators edit those, e.g. through Weblate), and
   the key handling engine as a state machine: physical key events in, output actions out. Platform queries
   (native layout lookups, Capslock state) go through the `Platform` trait so tests can fake them.
-- `crates/reneo-win`: the Windows side. Keyboard hook thread, input injection, layout detection, tray, OSK,
+- `crates/keykind-win`: the Windows side. Keyboard hook thread, input injection, layout detection, tray, OSK,
   config, logging. Uses `windows` 0.62. The hook runs on its own thread (`hook.rs`), which owns the engine; the
   UI thread (`app.rs`: tray, menu, hotkeys) sends it commands, gets posted notices, and reads what it shows from
   atomics. The `file-log` feature builds the debug version shipped with releases (D's `debug-log` build type).
-  `build.rs` links the tracked `res/reneo.res` (icons, manifest) shared with the D version.
+  `build.rs` links the tracked `res/keykind.res` (icons, manifest; the D version includes them via `res/reneo.rc`).
 
 ## Invariants
 
@@ -27,11 +28,11 @@ two disagree and the plan doesn't say otherwise, the D behaviour wins.
   hook, like the D version; release builds compile logging out.) Windows silently removes low-level hooks that exceed
   `LowLevelHooksTimeout`. The engine works on pre-sized buffers; anything slow (OSK redraw, tray updates,
   config writes) is posted to the UI thread.
-- **Injected input passes untouched.** Like the D version, the hook ignores all injected events: ReNeo's own, and
-  those of other programs (e.g. a password manager's auto-type), which must not be remapped. ReNeo's own events
+- **Injected input passes untouched.** Like the D version, the hook ignores all injected events: Keykind's own, and
+  those of other programs (e.g. a password manager's auto-type), which must not be remapped. Keykind's own events
   additionally carry a marker in `dwExtraInfo`, so logs can tell them apart.
 - **Logs never contain typed text.** Same rule as the D version's `debugWritelnPrivate`, see the D
-  `source/logging.d`. Tested with `cargo test -p reneo-win --features file-log`.
+  `source/logging.d`. Tested with `cargo test -p keykind-win --features file-log`.
 - **License: GPL-3.0**, like the D version. Every dependency must be GPL-3.0 compatible.
 
 ## Deliberate deviations from the D version
@@ -56,7 +57,7 @@ two disagree and the plan doesn't say otherwise, the D behaviour wins.
 
 Native UI on every platform, decided 2026-10-04: on Windows, the OSK is Win32 + Direct2D and the settings window is
 WinUI 3 through Microsoft's `windows-reactor` (a preview, pinned to an exact version); macOS later gets AppKit. What a
-UI shows (OSK labels and colours, the settings model in `crates/reneo-settings/src/model.rs`) is plain Rust, so the
+UI shows (OSK labels and colours, the settings model in `crates/keykind-settings/src/model.rs`) is plain Rust, so the
 macOS UI reuses it. The settings window is its own program: the key handling process never loads the WinUI
 runtime, and a crash there can't affect typing. It uses the Windows App Runtime installed with Windows
 (framework-dependent) instead of bundling it, which keeps the GPL's system library exception applicable.
@@ -69,16 +70,16 @@ runtime, and a crash there can't affect typing. It uses the Windows App Runtime 
 | port/02 | Keysyms, layouts (loading and validation) | landed |
 | port/03 | Compose: parser, tree, special modes | landed |
 | port/04 | Engine: layers, modifiers, locks, Capslock, numpad fake shift, one-handed mode, forced modifiers | landed |
-| port/05 | reneo-win: hook thread, injector, native layout tables, layout detection, watchdog, session recovery | landed |
+| port/05 | keykind-win: hook thread, injector, native layout tables, layout detection, watchdog, session recovery | landed |
 | port/06 | Config (incl. `%APPDATA%` fallback), window blacklist, redacted logging, elevation check, DLL hardening (`SetDefaultDllDirectories`), localization | landed |
 | port/07 | Tray: icon A states, native menu, tooltip, global hotkeys (`RegisterHotKey`), reload, open settings / log folder | landed |
-| port/08 | Parity gate: all ported tests pass, one to two weeks of daily use, then Rust replaces D. Release ZIPs via `scripts/package-rust.ps1` (`ReNeo-Rust_*.zip`, also a CI artifact) | in progress |
+| port/08 | Parity gate: all ported tests pass, one to two weeks of daily use, then Rust replaces D. Release ZIPs via `scripts/package-rust.ps1` (`Keykind_*.zip`, also a CI artifact) | in progress |
 | ui/01 | OSK, native per platform: Win32 + Direct2D (Mica, light/dark from Windows, finger zones, UI Automation per key, short layer fade) | landed |
-| ui/02 | Settings window `crates/reneo-settings`: WinUI 3 via windows-reactor, separate process, changes applied right away | landed |
+| ui/02 | Settings window `crates/keykind-settings`: WinUI 3 via windows-reactor, separate process, changes applied right away | landed |
 | ui/03 | Tray flyout (left click), dark tray menus | landed |
 | ui/04 | Auto-update (check, download, install; updates page) | landed |
 | ui/05+ | Keyboards page (per-keyboard rules), more layouts and layer modules, learning mode, layout guide (specs in reneo-docs), macOS (AppKit + Core Graphics) | specced, not started |
-| ui/icon | A proper new program icon (today the tray tile, design A, stands in: res/reneo.ico). References in the Neo repository's `grafik/logos` (CC-BY-SA 3.0, attribution required): a gradient from Neo teal #06889c (our accent's origin) to #4aa44a with the white wordmark as one flowing line, matching icons for Bone and NeoQwertz. Ours should nod to that look without passing as the official Neo icon; the family icons could appear in the layout list, credited | not started |
+| ui/icon | A proper new program icon (today the tray tile, design A, stands in: res/keykind.ico). References in the Neo repository's `grafik/logos` (CC-BY-SA 3.0, attribution required): a gradient from Neo teal #06889c (our accent's origin) to #4aa44a with the white wordmark as one flowing line, matching icons for Bone and NeoQwertz. Ours should nod to that look without passing as the official Neo icon; the family icons could appear in the layout list, credited | not started |
 
 Designs: [ReNeo UI designs](https://claude.ai/artifact/Nj2wCtn5fpKUXZLveUTv4g) (approved: icon A, menu flyout C,
 OSK Fluent light/dark with finger zones and numpad toggle, settings window).

@@ -1,35 +1,33 @@
-# ReNeo – Die Neo-Tastaturlayouts für Windows
-
-> Dies ist eine veränderte Version von [ReNeo](https://github.com/Rojetto/ReNeo), die seit September 2026 unter [sporqist/ReNeo](https://github.com/sporqist/ReNeo) weiterentwickelt wird. Alle Änderungen sind in der Git-Historie dokumentiert. Wie das Original steht sie unter der GNU General Public License Version 3 (siehe `COPYING`).
+# Keykind – Die Neo-Tastaturlayouts für Windows
 
 [**Click here for English**](README_EN.md)
 
-ReNeo bringt das [Neo-Tastaturlayout](https://neo-layout.org/) und seine Verwandten (Bone, NeoQwertz, KOY, AdNW, Mine, Noted, VOU, 3l) auf Windows. Es gibt zwei Arten, ReNeo zu nutzen:
+Keykind bringt das [Neo-Tastaturlayout](https://neo-layout.org/) und seine Verwandten (Bone, NeoQwertz, KOY, AdNW, Mine, Noted, VOU, 3l) auf Windows. Es gibt zwei Arten, Keykind zu nutzen:
 
-1. **Nur ReNeo** (*Standalone-Modus*): ReNeo ersetzt die Tastendrücke deines normalen Layouts (meist QWERTZ) durch das gewählte Neo-Layout. Es muss nichts weiter installiert werden.
-2. **Mit Windows-Treiber** (*Erweiterungsmodus*): Ein Neo-Treiber wie kbdneo übernimmt das Layout, ReNeo ergänzt, was der Treiber allein nicht kann (Capslock, Steuertasten auf Ebene 4, Compose, …). Mit Treiber funktioniert Neo auch auf dem Anmeldebildschirm und in Spielen. ReNeo bringt die Treiber mit und installiert sie auf Wunsch.
+1. **Nur Keykind** (*Standalone-Modus*): Keykind ersetzt die Tastendrücke deines normalen Layouts (meist QWERTZ) durch das gewählte Neo-Layout. Es muss nichts weiter installiert werden.
+2. **Mit Windows-Treiber** (*Erweiterungsmodus*): Ein Neo-Treiber wie kbdneo übernimmt das Layout, Keykind ergänzt, was der Treiber allein nicht kann (Capslock, Steuertasten auf Ebene 4, Compose, …). Mit Treiber funktioniert Neo auch auf dem Anmeldebildschirm und in Spielen. Keykind bringt die Treiber mit und installiert sie auf Wunsch.
 
-![ReNeo Bildschirmtastatur Ebene 1](docs/osk_screenshot.png "ReNeo Bildschirmtastatur")
+![Keykind Bildschirmtastatur Ebene 1](docs/osk_screenshot.png "Keykind Bildschirmtastatur")
 
 ## Installation
 
-1. Das Setup `ReNeo-Setup-<Version>.exe` von der [Release-Seite](https://github.com/sporqist/ReNeo/releases/latest) herunterladen und starten.
-2. Layout-Familie wählen (Neo, NeoQwertz, Bone, 3l oder Noted). Das Setup installiert nach `C:\Program Files\ReNeo` und startet ReNeo mit Windows, mit Administratorrechten, damit es auch in Programmen mit Administratorrechten funktioniert.
-3. Beim ersten Start führt ReNeo in vier Schritten durch die Einrichtung: Layout, mit oder ohne Windows-Treiber, einrichten, ausprobieren.
+1. Das Setup `Keykind-Setup-<Version>.exe` von der [Release-Seite](https://github.com/sporqist/Keykind/releases/latest) herunterladen und starten.
+2. Layout-Familie wählen (Neo, NeoQwertz, Bone, 3l oder Noted). Das Setup installiert nach `C:\Program Files\Keykind` und startet Keykind mit Windows, mit Administratorrechten, damit es auch in Programmen mit Administratorrechten funktioniert.
+3. Beim ersten Start führt Keykind in vier Schritten durch die Einrichtung: Layout, mit oder ohne Windows-Treiber, einrichten, ausprobieren.
 
 Voraussetzung ist Windows 10 oder 11. Das Einstellungsfenster braucht die Windows App Runtime, die bei aktuellen Windows-Versionen dabei ist. Fehlt sie, öffnet sich stattdessen `config.json` im Editor.
 
-**Ohne Installation:** Für jede Layout-Familie gibt es zusätzlich eine ZIP-Datei. Entpacken, `reneo.exe` starten und bei Bedarf [zum Autostart hinzufügen](docs/autostart.md). Soll ReNeo dabei mit Administratorrechten laufen, unbedingt nach `C:\Program Files\ReNeo` entpacken: Liegt ein Programm mit Administratorrechten in einem Ordner, den jedes Programm ändern kann, kann jedes Programm seine Dateien austauschen und so Administratorrechte erlangen. ReNeo warnt in diesem Fall.
+**Ohne Installation:** Für jede Layout-Familie gibt es zusätzlich eine ZIP-Datei. Entpacken, `keykind.exe` starten und bei Bedarf [zum Autostart hinzufügen](docs/autostart.md). Soll Keykind dabei mit Administratorrechten laufen, unbedingt nach `C:\Program Files\Keykind` entpacken: Liegt ein Programm mit Administratorrechten in einem Ordner, den jedes Programm ändern kann, kann jedes Programm seine Dateien austauschen und so Administratorrechte erlangen. Keykind warnt in diesem Fall.
 
-**Updates:** ReNeo sieht selbst nach neuen Versionen, standardmäßig einmal pro Woche. In den Einstellungen unter „Updates“ lässt sich wählen, wie oft (nie, täglich, wöchentlich, monatlich) und was dann passiert: nur Bescheid sagen, herunterladen und fragen, beim nächsten Start oder sofort installieren. Angenommen wird nur ein Setup, dessen Prüfsumme in der Veröffentlichung steht.
+**Updates:** Keykind sieht selbst nach neuen Versionen, standardmäßig einmal pro Woche. In den Einstellungen unter „Updates“ lässt sich wählen, wie oft (nie, täglich, wöchentlich, monatlich) und was dann passiert: nur Bescheid sagen, herunterladen und fragen, beim nächsten Start oder sofort installieren. Angenommen wird nur ein Setup, dessen Prüfsumme in der Veröffentlichung steht.
 
 **Deinstallation:** über „Apps“ in den Windows-Einstellungen. Das Deinstallationsprogramm fragt, ob deine Einstellungen bleiben sollen.
 
 ## Bedienung
 
-**Schnellmenü:** Ein Klick auf das ReNeo-Symbol im Infobereich der Taskleiste (links oder rechts, auch per Tastatur) öffnet das Schnellmenü:
+**Schnellmenü:** Ein Klick auf das Keykind-Symbol im Infobereich der Taskleiste (links oder rechts, auch per Tastatur) öffnet das Schnellmenü:
 
-- Schalter zum Ein- und Ausschalten, darunter das Tastenkürzel dafür (Standard `Shift+Pause`). Ist ReNeo pausiert, ist der Kopf gelb.
+- Schalter zum Ein- und Ausschalten, darunter das Tastenkürzel dafür (Standard `Shift+Pause`). Ist Keykind pausiert, ist der Kopf gelb.
 - Layoutwahl, Bildschirmtastatur und Einhandmodus
 - aktive Ebene und Mod4-Lock
 - Einstellungen und Beenden
@@ -57,33 +55,33 @@ Voraussetzung ist Windows 10 oder 11. Das Einstellungsfenster braucht die Window
     - Unicode-Eingabe: `♫uu[codepoint hex]<space>` fügt Unicode-Zeichen ein. Beispiel: `♫uu1f574<space>` → 🕴
     - Römische Zahlen: `♫rn[zahl]<space>` für kleine Zahlen, `♫RN[zahl]<space>` für große Zahlen zwischen 1 und 3999. Beispiel: `♫rn1970<space>` → ⅿⅽⅿⅼⅹⅹ, `♫RN1970<space>` → ⅯⅭⅯⅬⅩⅩ
 - Einhandmodus: Ist er an und wird die Leertaste gehalten, wird die Tastatur gespiegelt. Umschalten über das Schnellmenü oder `M3+F10`.
-- Ausschlussliste: In Fenstern, deren Titel auf die Liste passt, schaltet sich ReNeo aus (z. B. Remote-Desktop, virtuelle Maschinen, manche Spiele).
+- Ausschlussliste: In Fenstern, deren Titel auf die Liste passt, schaltet sich Keykind aus (z. B. Remote-Desktop, virtuelle Maschinen, manche Spiele).
 
 Zusätzlich zum Windows-Treiber:
 
 - Steuertasten auf Ebene 4
-- Ist das aktive Windows-Layout Neo-verwandt (`kbdneo.dll`, `kbdbone.dll`, `kbdgr2.dll`, `kbdkoy.dll`, …), wechselt ReNeo automatisch in den Erweiterungsmodus. Zwischen Layouts lässt sich ganz normal wechseln.
+- Ist das aktive Windows-Layout Neo-verwandt (`kbdneo.dll`, `kbdbone.dll`, `kbdgr2.dll`, `kbdkoy.dll`, …), wechselt Keykind automatisch in den Erweiterungsmodus. Zwischen Layouts lässt sich ganz normal wechseln.
 - Bessere Zusammenarbeit mit Qt- und GTK-Programmen. Workaround für [diesen Fehler](https://git.neo-layout.org/neo/neo-layout/issues/510).
 - Die Compose-Taste `M3+Tab` sendet keinen Tab mehr an das Programm. Workaround für [diesen Fehler](https://git.neo-layout.org/neo/neo-layout/issues/397).
 
 ## Datenschutz
 
-ReNeo enthält kein Tracking. Die einzige Verbindung ins Internet ist die Suche nach Updates bei GitHub; sie lässt sich in den Einstellungen abschalten. Dabei sieht GitHub, wie bei jedem Seitenaufruf, deine IP-Adresse.
+Keykind enthält kein Tracking. Die einzige Verbindung ins Internet ist die Suche nach Updates bei GitHub; sie lässt sich in den Einstellungen abschalten. Dabei sieht GitHub, wie bei jedem Seitenaufruf, deine IP-Adresse.
 
 Alles andere bleibt auf deinem PC:
 
-- `reneo.exe` schreibt kein Protokoll. Die Debugversion `reneo_debug.exe` schreibt erst nach Nachfrage eines nach `%LOCALAPPDATA%\ReNeo\logs` und löscht es nach einigen Tagen (einstellbar). Tasten, die Text erzeugen, und Fenstertitel stehen darin nur als Platzhalter.
+- `keykind.exe` schreibt kein Protokoll. Die Debugversion `keykind_debug.exe` schreibt erst nach Nachfrage eines nach `%LOCALAPPDATA%\Keykind\logs` und löscht es nach einigen Tagen (einstellbar). Tasten, die Text erzeugen, und Fenstertitel stehen darin nur als Platzhalter.
 - Der **Tastenverlauf** (Einstellungen › Sicherheit und Protokolle) hält die Tastenanschläge der letzten Minuten im Arbeitsspeicher, ohne Buchstaben: nur Sondertasten, Zeitpunkte und die aktive Ebene. Er hilft bei Fehlern wie einer hängenden Ebene. Auf die Festplatte kommt er nur, wenn du auf „Speichern und öffnen“ klickst.
 
 ## Konfiguration
 
-Die meisten Einstellungen gibt es im Einstellungsfenster. Sie landen in `config.json`, die sich auch von Hand bearbeiten lässt: neben `reneo.exe`, oder in `%APPDATA%\ReNeo\config.json`, wenn der Programmordner nicht beschreibbar ist (wie bei der Installation nach `C:\Program Files`). Nach einer Änderung von Hand: Einstellungen › Info › „config.json neu laden“.
+Die meisten Einstellungen gibt es im Einstellungsfenster. Sie landen in `config.json`, die sich auch von Hand bearbeiten lässt: neben `keykind.exe`, oder in `%APPDATA%\Keykind\config.json`, wenn der Programmordner nicht beschreibbar ist (wie bei der Installation nach `C:\Program Files`). Nach einer Änderung von Hand: Einstellungen › Info › „config.json neu laden“.
 
 `config.json` hat folgende Optionen:
 
 - `"standaloneMode"`:
-    - `true` (Standard): Das Windows-Layout (z. B. QWERTZ) wird durch das gewählte Neo-Layout ersetzt. Ist das Windows-Layout bereits Neo-verwandt, verändert ReNeo es nicht und schaltet in den Erweiterungsmodus.
-    - `false`: Bei einem Neo-verwandten Windows-Layout schaltet ReNeo in den Erweiterungsmodus, bei allen anderen schaltet es sich aus.
+    - `true` (Standard): Das Windows-Layout (z. B. QWERTZ) wird durch das gewählte Neo-Layout ersetzt. Ist das Windows-Layout bereits Neo-verwandt, verändert Keykind es nicht und schaltet in den Erweiterungsmodus.
+    - `false`: Bei einem Neo-verwandten Windows-Layout schaltet Keykind in den Erweiterungsmodus, bei allen anderen schaltet es sich aus.
 - `"standaloneLayout"`: Layout für den Standalone-Modus. Auch im Schnellmenü wählbar.
 - `"language"`: `"german"` oder `"english"`.
 - `"updates"`:
@@ -99,7 +97,7 @@ Die meisten Einstellungen gibt es im Einstellungsfenster. Sie landen in `config.
     - `"homeMark"`: Markierung der Tasten e und n: `"bar"`, `"nub"`, `"ring"` oder `"underline"`
     - `"modifierNames"`: `"standard"` (M3, M4, …) oder `"three"` (Sym, Cur)
 - `"hotkeys"`: Tastenkürzel, z. B. `"Ctrl+Alt+F5"`, `"Shift+Alt+Key_A"` oder `"Win+A"`. Erlaubte Modifier sind `Shift`, `Ctrl`, `Alt`, `Win`. `null` bedeutet: kein Kürzel.
-    - `"toggleActivation"`: ReNeo ein- und ausschalten
+    - `"toggleActivation"`: Keykind ein- und ausschalten
     - `"toggleOSK"`: Bildschirmtastatur öffnen und schließen. `M3+F1` funktioniert immer zusätzlich.
     - `"toggleOskEvade"`: Ausweichen der Bildschirmtastatur. `M3+F2` funktioniert immer zusätzlich.
     - `"toggleOneHandedMode"`: Einhandmodus. `M3+F10` funktioniert immer zusätzlich.
@@ -112,7 +110,7 @@ Die meisten Einstellungen gibt es im Einstellungsfenster. Sie landen in `config.
 ```
 - `"autoNumlock"`: Numlock automatisch einschalten. Bei Tastaturen mit echtem Nummernblock für beste Kompatibilität `true` lassen; bei Laptops mit Nummernblock-Ebene auf dem Hauptfeld lässt es sich mit `false` abschalten.
 - `"enableMod4Lock"`: Mod4-Lock mit `LM4+RM4` erlauben. Lässt sich abschalten, um versehentliches Einschalten zu vermeiden.
-- `"warnUnprotectedInstallation"`: warnen, wenn ReNeo mit Administratorrechten läuft, seine Dateien aber ohne Administratorrechte verändert werden können.
+- `"warnUnprotectedInstallation"`: warnen, wenn Keykind mit Administratorrechten läuft, seine Dateien aber ohne Administratorrechte verändert werden können.
 - `"debugLogRetentionDays"`: nach wie vielen Tagen Protokolle der Debugversion gelöscht werden.
 - `"filterNeoModifiers"`:
     - `true` (Standard): Im Erweiterungsmodus bekommen Programme von M3 und M4 nichts mit. Workaround für [diesen Fehler](https://git.neo-layout.org/neo/neo-layout/issues/510).
@@ -155,31 +153,31 @@ Sobald mehrere Betriebssysteme „ineinander“ laufen, wird es mit alternativen
 
 Grundregel: Das *innerste* System übernimmt das Alternativlayout, alle äußeren Systeme laufen mit QWERTZ. Bei VMs heißt das QWERTZ im Wirt und den passenden Neo-Treiber im Gast, bei Remote Desktop QWERTZ lokal und einen Neo-Treiber im entfernten System.
 
-Funktioniert ein Programm ohne ReNeo besser, gehört es auf die Ausschlussliste; dann schaltet sich ReNeo dort automatisch aus.
+Funktioniert ein Programm ohne Keykind besser, gehört es auf die Ausschlussliste; dann schaltet sich Keykind dort automatisch aus.
 
 ## WSL mit VcXsrv als X-Server
 
-In Windows QWERTZ (ohne ReNeo), dann das Neo-Layout in X11 einstellen. Für Neo lautet der Befehl `setxkbmap de neo`, für andere Layouts muss eventuell noch eine passende xkbmap installiert werden.
+In Windows QWERTZ (ohne Keykind), dann das Neo-Layout in X11 einstellen. Für Neo lautet der Befehl `setxkbmap de neo`, für andere Layouts muss eventuell noch eine passende xkbmap installiert werden.
 
 ## VirtualBox
 
-Im Wirtssystem QWERTZ einstellen, dann einen Neo-Treiber (z. B. ReNeo) im Gastsystem installieren.
+Im Wirtssystem QWERTZ einstellen, dann einen Neo-Treiber (z. B. Keykind) im Gastsystem installieren.
 
 ## [Remote Desktop Manager](https://remotedesktopmanager.com/)
 
-Hier geht offenbar auch ReNeo im Standalone-Modus auf dem lokalen System mit QWERTZ auf dem entfernten System. Zumindest Buchstaben und (Nicht-Unicode-)Sonderzeichen kommen dann richtig an.
+Hier geht offenbar auch Keykind im Standalone-Modus auf dem lokalen System mit QWERTZ auf dem entfernten System. Zumindest Buchstaben und (Nicht-Unicode-)Sonderzeichen kommen dann richtig an.
 
 # Für Entwickler
 
 ## Bauen
 
-ReNeo 2.0 ist in Rust geschrieben (Workspace mit drei Crates):
+Keykind ist in Rust geschrieben (Workspace mit drei Crates):
 
-- `crates/reneo-core`: alles, was sich ohne Windows testen lässt: Layouts, Compose, Einstellungen, Texte (Fluent-Dateien in `locales/`) und die Tastenlogik.
-- `crates/reneo-win`: `reneo.exe` mit Tastatur-Hook, Schnellmenü, Bildschirmtastatur (Direct2D), Treiberverwaltung und Updates.
-- `crates/reneo-settings`: das Einstellungsfenster, WinUI 3 über Microsofts `windows-reactor`, als eigenes Programm.
+- `crates/keykind-core`: alles, was sich ohne Windows testen lässt: Layouts, Compose, Einstellungen, Texte (Fluent-Dateien in `locales/`) und die Tastenlogik.
+- `crates/keykind-win`: `keykind.exe` mit Tastatur-Hook, Schnellmenü, Bildschirmtastatur (Direct2D), Treiberverwaltung und Updates.
+- `crates/keykind-settings`: das Einstellungsfenster, WinUI 3 über Microsofts `windows-reactor`, als eigenes Programm.
 
-Gebaut wird mit `cargo build`, getestet mit `cargo test`. Das Feature `file-log` baut die Debugversion `reneo_debug.exe`: Nach Nachfrage schreibt sie ein Protokoll, das gefahrlos in Fehlerberichten geteilt werden kann, weil getippter Text darin nur als Platzhalter steht. `cargo test -p reneo-win --features file-log` prüft das.
+Gebaut wird mit `cargo build`, getestet mit `cargo test`. Das Feature `file-log` baut die Debugversion `keykind_debug.exe`: Nach Nachfrage schreibt sie ein Protokoll, das gefahrlos in Fehlerberichten geteilt werden kann, weil getippter Text darin nur als Platzhalter steht. `cargo test -p keykind-win --features file-log` prüft das.
 
 `scripts/package-rust.ps1 -Installer` baut die ZIP-Dateien und mit [Inno Setup](https://jrsoftware.org/isinfo.php) (`iscc` im PATH) das Setup. Mit `-NeoLayout <Pfad>` zu einem Checkout des [Neo-Repositorys](https://git.neo-layout.org/neo/neo-layout) baut `scripts/build-drivers.ps1` die Windows-Treiber mit; dafür braucht es Visual Studio mit den C++-Werkzeugen für x64, x86 und ARM64. Die Treiber werden reproduzierbar gebaut, gleicher Quelltext ergibt gleiche Dateien.
 
@@ -193,7 +191,9 @@ Kommt ein Tag nach dem Schema `v*` im Repository an, baut eine GitHub Action ZIP
 
 # Lizenzen
 
-ReNeo steht unter der GNU General Public License Version 3 (siehe `COPYING`). Mitgelieferte Komponenten Dritter:
+Keykind steht unter der GNU General Public License Version 3 (siehe `COPYING`). Es baut auf [ReNeo](https://github.com/Rojetto/ReNeo) von Robert Heedt (Rojetto) auf, das ebenfalls unter der GNU General Public License Version 3 steht, und wird seit September 2026 unter [sporqist/Keykind](https://github.com/sporqist/Keykind) weiterentwickelt. Alle Änderungen sind in der Git-Historie dokumentiert.
+
+Mitgelieferte Komponenten Dritter:
 
 - die Windows-Treiber (kbdneo und Verwandte) aus dem [Neo-Projekt](https://neo-layout.org), GNU General Public License Version 3
 - `keysymdef.h` aus dem X.Org-Projekt, Lizenzhinweis in der Datei

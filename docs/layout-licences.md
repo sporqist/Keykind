@@ -1,6 +1,6 @@
 # Licences of the bundled alternative layouts
 
-ReNeo is GPL-3.0 and ships its layouts in `layouts.json`. A layout is only bundled when its licence clearly allows it:
+Keykind is GPL-3.0 and ships its layouts in `layouts.json`. A layout is only bundled when its licence clearly allows it:
 public domain, CC0, MIT, WTFPL or an explicit permission from the author. Everything else stays out until that's
 settled (reneo-docs `layouts/SPEC.md`, "Licences"). Checked on 2026-10-15.
 
@@ -16,17 +16,17 @@ settled (reneo-docs `layouts/SPEC.md`, "Licences"). Checked on 2026-10-15.
 | APTv3 | public domain (CC0 1.0) | [github.com/Apsu/APT](https://github.com/Apsu/APT) (commit f852266, retrieved 2026-10-15), `LICENSE`: CC0 1.0 Universal. Letters from the README's first table, without angle mod (the README offers it as an option). The apostrophe key types `;`, `'` sits right of `.`; shifted punctuation as in US. |
 | Ergo-L | WTFPL 2 | [ergol.org](https://ergol.org/), [github.com/Nuclear-Squid/ErgoL](https://github.com/Nuclear-Squid/ErgoL) (commit 9fe0ea4, retrieved 2026-10-15), `LICENSE`: "Copyright © 2024 Léo Cazenave. This work is free. You can redistribute it and/or modify it under the terms of the Do What The Fuck You Want To Public License, Version 2, as published by Sam Hocevar." Version 1.0.0, tables from `keymaps/fr/ergol.json` (base, Shift, AltGr, AltGr+Shift). |
 
-The "+ Neo-Ebenen" variants combine these letters with Neo's layers 3 to 6 (GPL-3.0, part of ReNeo). Ergo-L has
+The "+ Neo-Ebenen" variants combine these letters with Neo's layers 3 to 6 (GPL-3.0, part of Keykind). Ergo-L has
 none: its symbol layer is part of its design, and its accents come from dead keys on AltGr+Shift, which Neo's layers
 would replace.
 "Colemak-DH ISO + Neo-Ebenen (Mod4 rechts)" keeps z on the ISO key left of x, as Colemak-DH ISO has it, so Mod4 is
 only on right Alt there.
 
 Colemak's AltGr layer has a dead key on AltGr+`\` (`*` followed by c gives ©, d gives °, and so on). It has no
-counterpart in the X11 compose tables ReNeo uses, so that key is left empty on layer 3 instead of inventing one.
+counterpart in the X11 compose tables Keykind uses, so that key is left empty on layer 3 instead of inventing one.
 
 Ergo-L's dead keys on AltGr+Shift are the usual X11 ones (Kalamine's `*^` is `dead_circumflex`, `*´` `dead_acute`,
-`*¸` `dead_cedilla`, `*,` `dead_belowcomma` and so on), so they go through ReNeo's compose tables. The results can
+`*¸` `dead_cedilla`, `*,` `dead_belowcomma` and so on), so they go through Keykind's compose tables. The results can
 differ from Ergo-L's own drivers in rare cases (e.g. some currency signs after `dead_currency`). Ergo-L's own dead key
 (1DK, on the key where QWERTY has o) has no X11 counterpart and is left empty, so its shortcuts (à é è ê ç œ on
 the letter keys, typographic quotes, ’ on Space) are missing. à, é, è, ê, ç and the other accents still work

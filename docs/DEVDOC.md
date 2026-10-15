@@ -136,7 +136,7 @@ Native Tastaturtreiber unterstützen prinzipiell beliebig lange Tottastensequenz
 
 In *kbdneo* ist nur ein kleiner Bruchteil der Compose-Sequenzen definiert. Außerdem [kommt die Compose-Taste `M3+Tab` trotzdem bei Programmen an](https://git.neo-layout.org/neo/neo-layout/issues/397).
 
-**Workaround**: Sobald ReNeo den Beginn einer Compose-Sequenz erkennt, werden entsprechende Tastenevents weggefiltert und intern dem Compose-Baum gefolgt, bis wir am Ende einer Sequenz ankommen. Dann wird nur das fertige / die fertigen Zeichen als (Sequenz von) Unicode-Paketen gesendet.
+**Workaround**: Sobald Keykind den Beginn einer Compose-Sequenz erkennt, werden entsprechende Tastenevents weggefiltert und intern dem Compose-Baum gefolgt, bis wir am Ende einer Sequenz ankommen. Dann wird nur das fertige / die fertigen Zeichen als (Sequenz von) Unicode-Paketen gesendet.
 
 ### Tottasten erkennen
 Im Standalone-Modus versuchen wir, die gewünschten Zeichen mit `VkKeyScanEx` im nativen Layout zu finden und als native Tastenkombination umzusetzen. Problematisch sind dabei aber zum Beispiel der Backtick „`“ oder der Zirkumflex „^“ auf Ebene 3. Diese Tasten sollen sofort ein Zeichen erzeugen, liegen aber in nativen Layouts oft als Tottasten vor. Außnahme ist das Layout DE-CH, dort ist der Zirkumflex keine Tottaste.
@@ -145,7 +145,7 @@ Im Standalone-Modus versuchen wir, die gewünschten Zeichen mit `VkKeyScanEx` im
 
 ## Native Layouts
 ### Layoutwechsel erkennen
-Wir wollen Layoutwechsel in Windows erkennen, um automatisch zwischen Erweiterungsmodus und Standalone-Modus umzuschalten, oder ReNeo zu (de)aktivieren. Globale Events gibt es dafür aber leider nicht direkt.
+Wir wollen Layoutwechsel in Windows erkennen, um automatisch zwischen Erweiterungsmodus und Standalone-Modus umzuschalten, oder Keykind zu (de)aktivieren. Globale Events gibt es dafür aber leider nicht direkt.
 
 **Workaround**: Wir registrieren einen Hook, um auf Fensterwechsel zu lauschen. Wurde das Fenster gewechselt, überprüfen wir *beim nächsten Tastendruck* das aktuelle Layout mit `GetKeyboardLayout`. Wechselt man das Layout mit Win+Leer, Strg+Shift oder Alt+Shift, passiert das sofort, da das Popup mit der Layoutauswahl ein Fensterwechsel ist. Nutzt man stattdessen Shift+Strg oder Shift+Alt wird der Hook nicht ausgelöst, und man muss manuell ein Fenster wechseln, damit der Hook anspringt.
 
