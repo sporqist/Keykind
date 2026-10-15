@@ -754,6 +754,13 @@ pub fn tooltip(language: Language, status: &Snapshot, layouts: &[(String, Option
     if logging {
         lines.push(text(language, Text::TrayLogging, &[]));
     }
+    // The shell cuts tooltips after 127 characters: shorten the first line (a long layout name) so the others stay
+    let length = |lines: &[String]| lines.iter().map(|line| line.encode_utf16().count()).sum::<usize>() + lines.len() - 1;
+    if length(&lines) > 127 {
+        let keep = lines[0].encode_utf16().count().saturating_sub(length(&lines) - 127 + 1);
+        while lines[0].encode_utf16().count() > keep && lines[0].pop().is_some() {}
+        lines[0].push('…');
+    }
     lines.join("\n")
 }
 
@@ -808,6 +815,12 @@ mod tests {
         for language in [Language::English, Language::German] {
             let tip = tooltip(language, &status, &layouts, None, true);
             assert!(tip.encode_utf16().count() <= 127, "{tip}");
+            assert!(tip.ends_with(text(language, Text::TrayLogging, &[]).as_str()), "{tip}");
         }
+        // Longer names (user layouts) lose their end, not the other lines
+        let layouts = vec![("x".repeat(200), None)];
+        let tip = tooltip(Language::English, &status, &layouts, None, true);
+        assert_eq!(tip.encode_utf16().count(), 127);
+        assert!(tip.starts_with("ReNeo · xxx") && tip.contains("…\nExtension for ?") && tip.ends_with("Writing log"), "{tip}");
     }
 }
