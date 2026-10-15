@@ -426,3 +426,82 @@ fn one_handed_mirrors_keys_tapped_while_held() {
     assert!(t.key(SPACE, U));
     assert_eq!(t.events(), [], "used mirror key produces no space");
 }
+
+// ─── Several keyboards ─────────────────────────────────────────────────────────
+
+#[test]
+fn modifiers_held_on_one_keyboard_dont_affect_another() {
+    let mut t = Test::new(false);
+    t.engine.select_keyboard(1);
+    t.key(LMOD3, D);
+
+    // Layer 1 on the second keyboard: left to the native layout
+    t.engine.select_keyboard(2);
+    assert!(!t.key(KEY_A, D));
+    assert!(!t.key(KEY_A, U));
+
+    // Still layer 3 on the first
+    t.engine.select_keyboard(1);
+    assert!(t.key(KEY_A, D));
+    assert_eq!(t.events(), [Uni('{', D)]);
+    t.key(KEY_A, U);
+    t.key(LMOD3, U);
+    assert!(!t.key(KEY_A, D));
+}
+
+#[test]
+fn mod4_lock_and_compose_belong_to_their_keyboard() {
+    let mut t = Test::new(false);
+    t.engine.select_keyboard(1);
+    t.key(LMOD4, D);
+    t.ext_key(RMOD4, D);
+    t.ext_key(RMOD4, U);
+    t.key(LMOD4, U);
+    assert!(t.engine.mod4_lock());
+    t.engine.select_keyboard(2);
+    assert!(!t.engine.mod4_lock());
+
+    // A compose sequence started on keyboard 2 waits there while keyboard 1 types
+    t.key(LMOD3, D);
+    t.key(TAB, D);
+    t.key(TAB, U);
+    t.key(LMOD3, U);
+    let (o, c) = (t.scancode_for("o"), t.scancode_for("c"));
+    t.engine.select_keyboard(1);
+    assert!(t.key(KEY_E, D), "layer 4 through the lock");
+    assert_eq!(t.events(), [Vk(vk::RIGHT, D)]);
+    t.key(KEY_E, U);
+    t.engine.select_keyboard(2);
+    t.tap(o);
+    assert_eq!(t.tap(c), [Uni('©', D), Uni('©', U)]);
+}
+
+#[test]
+fn a_keyboard_can_have_its_own_layout() {
+    let mut t = Test::new(true);
+    let bone = t.engine.layouts().iter().position(|layout| layout.name == "Bone").unwrap();
+    t.engine.set_keyboard_layout(2, Some(bone));
+    assert_eq!(t.engine.active_layout().unwrap().name, "Neo");
+    t.engine.select_keyboard(2);
+    assert_eq!(t.engine.active_layout().unwrap().name, "Bone");
+    t.engine.set_keyboard_layout(2, None);
+    assert_eq!(t.engine.active_layout().unwrap().name, "Neo");
+}
+
+#[test]
+fn lost_input_releases_keys_of_every_keyboard() {
+    let mut t = Test::new(true);
+    t.engine.select_keyboard(1);
+    t.event(vk::LSHIFT, LSHIFT, false, D);
+    t.engine.select_keyboard(2);
+    t.event(vk::RSHIFT, RSHIFT, true, D);
+
+    t.out.clear();
+    t.engine.release_all_held_keys(&mut t.platform, &mut t.out);
+    let events = t.events();
+    assert!(events.contains(&Vk(vk::LSHIFT, U)) && events.contains(&Vk(vk::RSHIFT, U)), "{events:?}");
+    assert_eq!(t.engine.current_keyboard(), 2);
+    assert!(!t.engine.is_modifier_held(Modifier::RSHIFT));
+    t.engine.select_keyboard(1);
+    assert!(!t.engine.is_modifier_held(Modifier::LSHIFT));
+}

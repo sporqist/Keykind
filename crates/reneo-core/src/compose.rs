@@ -165,7 +165,12 @@ pub struct Compose {
     keys: SpecialKeysyms,
     /// Number of loaded entries, including ones skipped because of conflicts (like the D version)
     pub added_entries: usize,
+    state: ComposeState,
+}
 
+/// A compose sequence in progress. Each keyboard has its own (see [`Compose::swap_state`]).
+#[derive(Debug, Default)]
+pub struct ComposeState {
     active: bool,
     node: usize,
     sequence: String,
@@ -233,47 +238,54 @@ impl Compose {
                 escape: k("Escape"),
             },
             added_entries,
-            active: false,
-            node: 0,
-            sequence: String::with_capacity(64),
-            special: None,
-            special_input: String::with_capacity(8),
-            output: String::with_capacity(64),
+            state: ComposeState {
+                active: false,
+                node: 0,
+                sequence: String::with_capacity(64),
+                special: None,
+                special_input: String::with_capacity(8),
+                output: String::with_capacity(64),
+            },
         }
     }
 
     /// Text to send after [`ComposeResult::Finish`] or [`ComposeResult::Abort`]
     pub fn output(&self) -> &str {
-        &self.output
+        &self.state.output
     }
 
     pub fn is_active(&self) -> bool {
-        self.active
+        self.state.active
+    }
+
+    /// Exchanges the sequence in progress with another keyboard's
+    pub fn swap_state(&mut self, other: &mut ComposeState) {
+        std::mem::swap(&mut self.state, other);
     }
 
     /// Aborts any sequence in progress without output
     pub fn reset(&mut self) {
-        self.active = false;
-        self.special = None;
-        self.special_input.clear();
+        self.state.active = false;
+        self.state.special = None;
+        self.state.special_input.clear();
     }
 
     /// Feeds one key press into the compose state machine
     pub fn compose(&mut self, key: &NeoKey, keysyms: &Keysyms) -> ComposeResult {
-        if !self.active {
+        if !self.state.active {
             if self.tree.child(0, key.keysym).is_none() {
                 return ComposeResult::Pass;
             }
-            self.active = true;
-            self.node = 0;
-            self.sequence.clear();
+            self.state.active = true;
+            self.state.node = 0;
+            self.state.sequence.clear();
         }
 
-        if let Some(mode) = self.special {
+        if let Some(mode) = self.state.special {
             let result = self.special_key(mode, key.keysym);
             if matches!(result, ComposeResult::Finish | ComposeResult::Abort) {
-                self.active = false;
-                self.special = None;
+                self.state.active = false;
+                self.state.special = None;
             }
             return result;
         }
@@ -284,32 +296,32 @@ impl Compose {
             _ => None,
         });
         if let Some(c) = typed {
-            self.sequence.push(c);
+            self.state.sequence.push(c);
         }
 
-        match self.tree.child(self.node, key.keysym) {
+        match self.tree.child(self.state.node, key.keysym) {
             Some(next) if self.tree.nodes[next].children.is_empty() => {
                 if let Some(mode) = self.tree.nodes[next].special {
                     // Leader of a special mode, the following keys go to the special mode
-                    self.special = Some(mode);
-                    self.special_input.clear();
+                    self.state.special = Some(mode);
+                    self.state.special_input.clear();
                     ComposeResult::Eat
                 } else {
-                    self.active = false;
-                    self.output.clear();
-                    self.output.push_str(&self.tree.nodes[next].result);
+                    self.state.active = false;
+                    self.state.output.clear();
+                    self.state.output.push_str(&self.tree.nodes[next].result);
                     ComposeResult::Finish
                 }
             }
             Some(next) => {
-                self.node = next;
+                self.state.node = next;
                 ComposeResult::Eat
             }
             None => {
-                self.active = false;
-                self.output.clear();
+                self.state.active = false;
+                self.state.output.clear();
                 if key.keysym != self.keys.escape {
-                    self.output.push_str(&self.sequence);
+                    self.state.output.push_str(&self.state.sequence);
                 }
                 ComposeResult::Abort
             }
@@ -319,7 +331,7 @@ impl Compose {
     fn special_key(&mut self, mode: SpecialMode, keysym: u32) -> ComposeResult {
         let keys = &self.keys;
         let in_range = |base: u32, count: u32| keysym >= base && keysym < base + count;
-        self.output.clear();
+        self.state.output.clear();
 
         match mode {
             SpecialMode::Unicode => {
@@ -336,14 +348,14 @@ impl Compose {
                     None
                 };
 
-                if let (Some(digit), true) = (digit, self.special_input.len() < 6) {
-                    self.special_input.push(digit);
+                if let (Some(digit), true) = (digit, self.state.special_input.len() < 6) {
+                    self.state.special_input.push(digit);
                     return ComposeResult::Eat;
                 }
-                let result = if keysym == keys.space && self.special_input.len() >= 2 {
-                    match u32::from_str_radix(&self.special_input, 16).ok().filter(|&c| c >= 0x20).and_then(char::from_u32) {
+                let result = if keysym == keys.space && self.state.special_input.len() >= 2 {
+                    match u32::from_str_radix(&self.state.special_input, 16).ok().filter(|&c| c >= 0x20).and_then(char::from_u32) {
                         Some(c) => {
-                            self.output.push(c);
+                            self.state.output.push(c);
                             ComposeResult::Finish
                         }
                         None => ComposeResult::Abort,
@@ -351,7 +363,7 @@ impl Compose {
                 } else {
                     ComposeResult::Abort
                 };
-                self.special_input.clear();
+                self.state.special_input.clear();
                 result
             }
             SpecialMode::LowerRoman | SpecialMode::UpperRoman => {
@@ -364,18 +376,18 @@ impl Compose {
                     None
                 };
 
-                if let (Some(digit), true) = (digit, self.special_input.len() < 4) {
-                    self.special_input.push(digit);
+                if let (Some(digit), true) = (digit, self.state.special_input.len() < 4) {
+                    self.state.special_input.push(digit);
                     return ComposeResult::Eat;
                 }
-                let result = if keysym == keys.space && !self.special_input.is_empty() {
-                    match self.special_input.parse::<usize>() {
+                let result = if keysym == keys.space && !self.state.special_input.is_empty() {
+                    match self.state.special_input.parse::<usize>() {
                         Ok(number @ 1..=3999) => {
                             let case = usize::from(mode == SpecialMode::UpperRoman);
                             for (position, divisor) in [(3, 1000), (2, 100), (1, 10), (0, 1)] {
                                 let digit = number / divisor % 10;
                                 if digit > 0 {
-                                    self.output.push_str(ROMAN_DIGITS[position][digit - 1][case]);
+                                    self.state.output.push_str(ROMAN_DIGITS[position][digit - 1][case]);
                                 }
                             }
                             ComposeResult::Finish
@@ -385,7 +397,7 @@ impl Compose {
                 } else {
                     ComposeResult::Abort
                 };
-                self.special_input.clear();
+                self.state.special_input.clear();
                 result
             }
         }

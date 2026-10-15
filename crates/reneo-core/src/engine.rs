@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use crate::compose::{Compose, ComposeResult};
+use crate::compose::{Compose, ComposeResult, ComposeState};
 use crate::keys::{vk, ForcedModifiers, ModKind, Modifier, Scancode, Side, NATIVE_MODIFIERS};
 use crate::keysym::{Keysyms, KEYSYM_VOID};
 use crate::layout::{KeyAction, Layout};
@@ -205,6 +205,23 @@ pub struct Engine {
     standalone: bool,
     one_handed: bool,
 
+    /// State of the keyboard the current event comes from
+    kb: KeyboardState,
+    current_keyboard: KeyboardId,
+    /// The other keyboards' states, swapped in by [`Engine::select_keyboard`]
+    parked: HashMap<KeyboardId, KeyboardState>,
+    /// Layouts chosen per keyboard (index into the layouts), instead of the active one
+    keyboard_layouts: HashMap<KeyboardId, usize>,
+}
+
+/// Identifies a keyboard for the engine. [`DEFAULT_KEYBOARD`] serves keys whose keyboard isn't known.
+pub type KeyboardId = u32;
+pub const DEFAULT_KEYBOARD: KeyboardId = 0;
+
+/// Everything that depends on the keys held on one keyboard (reneo-docs keyboards/SPEC.md, "Engine per keyboard").
+/// Holding Mod3 on one keyboard doesn't change the layer of another.
+#[derive(Debug)]
+struct KeyboardState {
     /// Physical keys holding each modifier ("natural modifier state")
     held_modifiers: [ModifierKeys; 20],
     /// Native modifiers currently forced up or down by a held mapping
@@ -225,18 +242,13 @@ pub struct Engine {
     primed_keys: Vec<Scancode>,
     /// The last event was a dual state numpad key up with held Shift: eat the next Shift down
     expect_fake_shift_down: bool,
+    /// A compose sequence in progress, while this keyboard isn't the current one
+    compose: ComposeState,
 }
 
-impl Engine {
-    pub fn new(layouts: Vec<Layout>, keysyms: Keysyms, compose: Compose, config: EngineConfig) -> Engine {
-        Engine {
-            config,
-            layouts: Arc::new(layouts),
-            keysyms,
-            compose,
-            active: None,
-            standalone: false,
-            one_handed: false,
+impl Default for KeyboardState {
+    fn default() -> KeyboardState {
+        KeyboardState {
             held_modifiers: [ModifierKeys::default(); 20],
             forced: ForcedModifiers::NONE,
             capslock: false,
@@ -249,6 +261,25 @@ impl Engine {
             eat_mirror_key: false,
             primed_keys: Vec::with_capacity(16),
             expect_fake_shift_down: false,
+            compose: ComposeState::default(),
+        }
+    }
+}
+
+impl Engine {
+    pub fn new(layouts: Vec<Layout>, keysyms: Keysyms, compose: Compose, config: EngineConfig) -> Engine {
+        Engine {
+            config,
+            layouts: Arc::new(layouts),
+            keysyms,
+            compose,
+            active: None,
+            standalone: false,
+            one_handed: false,
+            kb: KeyboardState::default(),
+            current_keyboard: DEFAULT_KEYBOARD,
+            parked: HashMap::new(),
+            keyboard_layouts: HashMap::new(),
         }
     }
 
@@ -263,8 +294,52 @@ impl Engine {
         Arc::clone(&self.layouts)
     }
 
+    /// The layout keys are typed with: the current keyboard's own, else the active one
     pub fn active_layout(&self) -> Option<&Layout> {
-        self.active.map(|i| &self.layouts[i])
+        self.effective_layout().map(|i| &self.layouts[i])
+    }
+
+    fn effective_layout(&self) -> Option<usize> {
+        self.keyboard_layouts.get(&self.current_keyboard).copied().filter(|&i| i < self.layouts.len()).or(self.active)
+    }
+
+    // ─── Keyboards ─────────────────────────────────────────────────────────────
+
+    /// Makes the following events come from this keyboard: its held keys, locks and compose sequence apply
+    pub fn select_keyboard(&mut self, id: KeyboardId) {
+        if id == self.current_keyboard {
+            return;
+        }
+        let mut next = self.parked.remove(&id).unwrap_or_default();
+        self.compose.swap_state(&mut self.kb.compose);
+        std::mem::swap(&mut self.kb, &mut next);
+        self.compose.swap_state(&mut self.kb.compose);
+        self.parked.insert(self.current_keyboard, next);
+        self.current_keyboard = id;
+    }
+
+    pub fn current_keyboard(&self) -> KeyboardId {
+        self.current_keyboard
+    }
+
+    /// Gives a keyboard its own layout (index into [`Engine::layouts`]), or the active one with `None`
+    pub fn set_keyboard_layout(&mut self, id: KeyboardId, layout: Option<usize>) {
+        match layout {
+            Some(layout) => self.keyboard_layouts.insert(id, layout),
+            None => self.keyboard_layouts.remove(&id),
+        };
+    }
+
+    /// Runs `f` once for every keyboard with state, each selected in turn, then selects the current one again
+    fn for_each_keyboard(&mut self, mut f: impl FnMut(&mut Engine)) {
+        let current = self.current_keyboard;
+        let mut ids: Vec<KeyboardId> = self.parked.keys().copied().collect();
+        ids.push(current);
+        for id in ids {
+            self.select_keyboard(id);
+            f(self);
+        }
+        self.select_keyboard(current);
     }
 
     /// Index into [`Engine::layouts`] of the active layout
@@ -293,7 +368,7 @@ impl Engine {
 
     /// One-handed mode is on and its mirror key is held: keys type their mirror image
     pub fn mirroring(&self) -> bool {
-        self.one_handed && self.mirror_key_held
+        self.one_handed && self.kb.mirror_key_held
     }
 
     pub fn mirror_key(&self) -> Scancode {
@@ -305,20 +380,20 @@ impl Engine {
     }
 
     pub fn mod4_lock(&self) -> bool {
-        self.mod4_lock
+        self.kb.mod4_lock
     }
 
     pub fn capslock(&self) -> bool {
-        self.capslock
+        self.kb.capslock
     }
 
     /// Layer to show in the on-screen keyboard (Capslock already applied to layers 1 and 2)
     pub fn osk_layer(&self) -> usize {
-        self.osk_layer
+        self.kb.osk_layer
     }
 
     pub fn is_modifier_held(&self, modifier: Modifier) -> bool {
-        !self.held_modifiers[modifier_slot(modifier)].is_empty()
+        !self.kb.held_modifiers[modifier_slot(modifier)].is_empty()
     }
 
     fn is_kind_held(&self, kind: ModKind) -> bool {
@@ -348,39 +423,49 @@ impl Engine {
     /// Forgets all keys and modifiers believed to be held, and partial compose and one-handed sequences.
     /// Lock states (Capslock, Mod4 lock) are kept.
     pub fn forget_held_keys(&mut self) {
-        self.held_modifiers = [ModifierKeys::default(); 20];
-        self.held_keys.clear();
-        self.forced = ForcedModifiers::NONE;
-        self.mirror_key_held = false;
-        self.eat_mirror_key = false;
-        self.primed_keys.clear();
-        self.expect_fake_shift_down = false;
-        self.previous_patched_layer = 1;
+        self.for_each_keyboard(Engine::forget_keyboard);
+    }
+
+    fn forget_keyboard(&mut self) {
+        self.kb.held_modifiers = [ModifierKeys::default(); 20];
+        self.kb.held_keys.clear();
+        self.kb.forced = ForcedModifiers::NONE;
+        self.kb.mirror_key_held = false;
+        self.kb.eat_mirror_key = false;
+        self.kb.primed_keys.clear();
+        self.kb.expect_fake_shift_down = false;
+        self.kb.previous_patched_layer = 1;
         self.compose.reset();
     }
 
     /// Called when key up events might have been lost (secure desktop, elevated window, removed hook): releases
     /// everything programs might see as pressed because of us, then forgets it (#94)
     pub fn release_all_held_keys(&mut self, platform: &mut dyn Platform, out: &mut Output) {
-        let held = std::mem::take(&mut self.held_keys);
+        self.for_each_keyboard(|engine| engine.release_keyboard(platform, out));
+    }
+
+    fn release_keyboard(&mut self, platform: &mut dyn Platform, out: &mut Output) {
+        let held = std::mem::take(&mut self.kb.held_keys);
         for &(scan, key) in &held {
             self.send_key(key, scan, false, platform, out);
         }
-        self.held_keys = held;
+        self.kb.held_keys = held;
 
         for modifier in NATIVE_MODIFIERS {
-            if self.is_modifier_held(modifier) || self.forced.get(modifier) == Some(true) {
+            if self.is_modifier_held(modifier) || self.kb.forced.get(modifier) == Some(true) {
                 self.send_modifier(modifier, false, out);
             }
         }
-        self.forget_held_keys();
+        self.forget_keyboard();
     }
 
     /// Resets everything that could lead to unwanted locks, when the hook becomes active
     pub fn reset_states(&mut self, platform: &mut dyn Platform, out: &mut Output) {
-        self.forget_held_keys();
-        self.capslock = false;
-        self.mod4_lock = false;
+        self.for_each_keyboard(|engine| {
+            engine.forget_keyboard();
+            engine.kb.capslock = false;
+            engine.kb.mod4_lock = false;
+        });
         if platform.capslock() {
             self.send_vk(vk::CAPITAL, Scancode::new(0, false), true, out);
             self.send_vk(vk::CAPITAL, Scancode::new(0, false), false, out);
@@ -396,7 +481,7 @@ impl Engine {
 
     /// Handles one event of the low-level keyboard hook. Returns whether the original event must be swallowed.
     pub fn handle(&mut self, event: &KeyEvent, platform: &mut dyn Platform, out: &mut Output) -> bool {
-        let Some(layout_index) = self.active else { return false };
+        let Some(layout_index) = self.effective_layout() else { return false };
         let KeyEvent { vk: vk_code, scan, down, injected } = *event;
 
         // Ignore simulated key presses, from us and from other programs
@@ -410,17 +495,17 @@ impl Engine {
         // With Numlock on, Shift plus a dual state numpad key makes the driver insert fake Shift events to lift and
         // repress Shift. Fake ups always have a special scancode, the downs only sometimes. So: eat everything with
         // the fake scancode, and after a dual state numpad key up with Shift held expect one Shift down to eat.
-        if self.expect_fake_shift_down {
+        if self.kb.expect_fake_shift_down {
             if down && (vk_code == vk::LSHIFT || vk_code == vk::RSHIFT) {
                 return true;
             }
-            self.expect_fake_shift_down = false;
+            self.kb.expect_fake_shift_down = false;
         }
         if scan.code == SC_FAKE_LSHIFT || scan.code == SC_FAKE_RSHIFT {
             return true;
         }
         if dual_state_numpad && !down && self.is_kind_held(ModKind::Shift) {
-            self.expect_fake_shift_down = true;
+            self.kb.expect_fake_shift_down = true;
         }
 
         // Windows adds a fake LCtrl to the physical AltGr key, which is Mod4 here. (An injected AltGr's fake LCtrl
@@ -470,38 +555,38 @@ impl Engine {
     /// Returns `None` if the event isn't handled here.
     fn one_handed_mode(&mut self, scan: Scancode, down: bool, platform: &mut dyn Platform, out: &mut Output) -> Option<bool> {
         if scan == self.config.mirror_key {
-            self.mirror_key_held = down;
+            self.kb.mirror_key_held = down;
             if !down {
-                if !self.eat_mirror_key {
+                if !self.kb.eat_mirror_key {
                     self.handle_key(scan, true, platform, out);
                     self.handle_key(scan, false, platform, out);
                 }
-                self.eat_mirror_key = false;
+                self.kb.eat_mirror_key = false;
 
-                let primed = std::mem::take(&mut self.primed_keys);
+                let primed = std::mem::take(&mut self.kb.primed_keys);
                 for &key in &primed {
                     self.handle_key(key, true, platform, out);
                 }
-                self.primed_keys = primed;
-                self.primed_keys.clear();
+                self.kb.primed_keys = primed;
+                self.kb.primed_keys.clear();
             }
             return Some(true);
         }
 
-        if self.mirror_key_held {
+        if self.kb.mirror_key_held {
             if let Some(&mirrored) = self.config.mirror_map.get(&scan) {
-                let primed_index = self.primed_keys.iter().position(|&k| k == scan);
+                let primed_index = self.kb.primed_keys.iter().position(|&k| k == scan);
                 if down {
                     if primed_index.is_none() {
-                        self.primed_keys.push(scan);
+                        self.kb.primed_keys.push(scan);
                     }
                     return Some(true);
                 }
                 if let Some(index) = primed_index {
-                    self.primed_keys.remove(index);
+                    self.kb.primed_keys.remove(index);
                     self.handle_key(mirrored, true, platform, out);
                     self.handle_key(mirrored, false, platform, out);
-                    self.eat_mirror_key = true;
+                    self.kb.eat_mirror_key = true;
                     return Some(true);
                 }
             }
@@ -511,7 +596,7 @@ impl Engine {
 
     /// Updates modifier and layer state and sends the mapped key. Returns whether the original event is swallowed.
     fn handle_key(&mut self, scan: Scancode, down: bool, platform: &mut dyn Platform, out: &mut Output) -> bool {
-        let layout_index = self.active.expect("handle_key without layout");
+        let layout_index = self.effective_layout().expect("handle_key without layout");
 
         // All numpad keys including numpad Enter and Numlock
         let numpad_key = (!scan.extended && (0x47..=0x53).contains(&scan.code))
@@ -536,9 +621,9 @@ impl Engine {
                 if modifier.kind == ModKind::Mod4
                     && !self.is_modifier_held(modifier)
                     && self.is_modifier_held(opposite(modifier))
-                    && (self.config.enable_mod4_lock || self.mod4_lock)
+                    && (self.config.enable_mod4_lock || self.kb.mod4_lock)
                 {
-                    self.mod4_lock = !self.mod4_lock;
+                    self.kb.mod4_lock = !self.kb.mod4_lock;
                     out.notice(Notice::StateChanged);
                 }
             }
@@ -550,14 +635,14 @@ impl Engine {
 
             let slot = modifier_slot(modifier);
             if down {
-                self.held_modifiers[slot].insert(scan);
+                self.kb.held_modifiers[slot].insert(scan);
                 if send_own {
                     self.send_modifier(modifier, true, out);
                 }
             } else {
-                self.held_modifiers[slot].remove(scan);
+                self.kb.held_modifiers[slot].remove(scan);
                 // Only release if this was the last key holding the modifier and no mapping forces it down
-                if send_own && !self.is_modifier_held(modifier) && self.forced.get(modifier) != Some(true) {
+                if send_own && !self.is_modifier_held(modifier) && self.kb.forced.get(modifier) != Some(true) {
                     self.send_modifier(modifier, false, out);
                 }
             }
@@ -565,8 +650,8 @@ impl Engine {
         }
 
         let capslock = platform.capslock();
-        let capslock_changed = capslock != self.capslock;
-        self.capslock = capslock;
+        let capslock_changed = capslock != self.kb.capslock;
+        self.kb.capslock = capslock;
 
         // The first layer whose modifier requirements match
         let layout = &self.layouts[layout_index];
@@ -589,7 +674,7 @@ impl Engine {
             }
         }
 
-        if self.mod4_lock {
+        if self.kb.mod4_lock {
             // Holding Mod4 switches back to layer 1, except in extension mode without filtered Neo modifiers: the real
             // Mod4 event would interfere with layer 1 keys there
             layer = if mod4_down && (self.config.filter_neo_modifiers || self.standalone) { 1 } else { 4 };
@@ -597,22 +682,22 @@ impl Engine {
 
         // For the OSK, Capslock simply swaps layers 1 and 2 of all keys
         let osk_layer = if capslock && (layer == 1 || layer == 2) { if shift_down { 2 } else { 1 } } else { layer };
-        if osk_layer != self.osk_layer || capslock_changed {
-            self.osk_layer = osk_layer;
+        if osk_layer != self.kb.osk_layer || capslock_changed {
+            self.kb.osk_layer = osk_layer;
             out.notice(Notice::OskChanged);
         }
 
         // Switching layers releases all held keys. Layers 1 and 2 count as one, so Shift doesn't release keys.
         let patched_layer = if layer == 2 { 1 } else { layer };
-        if patched_layer != self.previous_patched_layer {
-            let held = std::mem::take(&mut self.held_keys);
+        if patched_layer != self.kb.previous_patched_layer {
+            let held = std::mem::take(&mut self.kb.held_keys);
             for &(held_scan, key) in &held {
                 self.send_key(key, held_scan, false, platform, out);
             }
-            self.held_keys = held;
-            self.held_keys.clear();
+            self.kb.held_keys = held;
+            self.kb.held_keys.clear();
         }
-        self.previous_patched_layer = patched_layer;
+        self.kb.previous_patched_layer = patched_layer;
 
         if let Some(eat) = modifier_eaten {
             return eat;
@@ -635,7 +720,7 @@ impl Engine {
             || numpad_key
             || (self.config.filter_neo_modifiers && layer >= 3)
             || layer4_navigation_key
-            || (self.mod4_lock && !mod4_down);
+            || (self.kb.mod4_lock && !mod4_down);
 
         let key = KeyRef { layout: layout_index, scan, layer };
         if down {
@@ -671,15 +756,15 @@ impl Engine {
     }
 
     fn set_held_key(&mut self, scan: Scancode, key: KeyRef) {
-        match self.held_keys.iter_mut().find(|(s, _)| *s == scan) {
+        match self.kb.held_keys.iter_mut().find(|(s, _)| *s == scan) {
             Some(entry) => entry.1 = key,
-            None => self.held_keys.push((scan, key)),
+            None => self.kb.held_keys.push((scan, key)),
         }
     }
 
     fn take_held_key(&mut self, scan: Scancode) -> Option<KeyRef> {
-        let index = self.held_keys.iter().position(|(s, _)| *s == scan)?;
-        Some(self.held_keys.swap_remove(index).1)
+        let index = self.kb.held_keys.iter().position(|(s, _)| *s == scan)?;
+        Some(self.kb.held_keys.swap_remove(index).1)
     }
 
     // ─── Sending ───────────────────────────────────────────────────────────────
@@ -688,7 +773,7 @@ impl Engine {
         let neo_key = &self.layouts[key.layout].map[&key.scan].layers[key.layer - 1];
         let (keysym, action) = (neo_key.keysym, neo_key.action);
         if down {
-            self.last_key = Some(key);
+            self.kb.last_key = Some(key);
         }
 
         match action {
@@ -704,9 +789,9 @@ impl Engine {
 
                 let forced = if down {
                     mods
-                } else if self.last_key != Some(key) {
+                } else if self.kb.last_key != Some(key) {
                     // Release of a key that didn't force the current modifiers: leave them
-                    self.forced
+                    self.kb.forced
                 } else {
                     ForcedModifiers::NONE
                 };
@@ -728,7 +813,7 @@ impl Engine {
             send_unicode(c, down, out);
             return;
         }
-        let Some(key) = platform.char_key(c, self.capslock) else {
+        let Some(key) = platform.char_key(c, self.kb.capslock) else {
             send_unicode(c, down, out);
             return;
         };
@@ -772,7 +857,7 @@ impl Engine {
         // Compare the state programs see ("resulting state") before and after applying the forced modifiers
         for modifier in NATIVE_MODIFIERS {
             let natural = self.is_modifier_held(modifier);
-            let old = self.forced.get(modifier).unwrap_or(natural);
+            let old = self.kb.forced.get(modifier).unwrap_or(natural);
             let new = forced.get(modifier).unwrap_or(natural);
             let input = |down| Input::Key { vk: modifier.vk().unwrap(), scan: modifier.scancode().unwrap(), down };
             if old && !new {
@@ -791,7 +876,7 @@ impl Engine {
                 }
             }
         }
-        self.forced = forced;
+        self.kb.forced = forced;
 
         scan.extended |= vk::is_extended(vk_code);
         let main = Input::Key { vk: vk_code, scan, down };
