@@ -129,6 +129,7 @@ pub fn run(data_dir: PathBuf, setup: Setup, log_dir: PathBuf) -> Result<(), Box<
         app.open_onboarding();
     }
     app.start_updates();
+    flyout::prepare(hwnd, app.flyout_data());
     APP.with(|cell| *cell.borrow_mut() = Some(app));
 
     let mut msg = MSG::default();

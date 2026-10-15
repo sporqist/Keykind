@@ -26,12 +26,13 @@ use windows::Win32::Graphics::DirectWrite::{
     DWRITE_TEXT_ALIGNMENT_TRAILING,    DWRITE_WORD_WRAPPING_NO_WRAP,
 };
 use windows::Win32::Graphics::Dwm::{
-    DwmExtendFrameIntoClientArea, DwmSetWindowAttribute, DWMSBT_TRANSIENTWINDOW, DWMWA_SYSTEMBACKDROP_TYPE,
+    DwmExtendFrameIntoClientArea, DwmSetWindowAttribute, DWMSBT_TRANSIENTWINDOW, DWMWA_CLOAK, DWMWA_SYSTEMBACKDROP_TYPE,
     DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
 };
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Graphics::Gdi::{
-    BeginPaint, EndPaint, GetMonitorInfoW, InvalidateRect, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST, PAINTSTRUCT,
+    BeginPaint, EndPaint, GetMonitorInfoW, InvalidateRect, MonitorFromPoint, ValidateRect, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    PAINTSTRUCT,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Accessibility::{IRawElementProviderSimple, UiaReturnRawElementProvider, UiaRootObjectId};
@@ -145,6 +146,23 @@ pub fn toggle(owner: HWND, anchor: POINT, data: FlyoutData) {
         Ok(flyout) => {
             FLYOUT.with(|cell| *cell.borrow_mut() = Some(flyout));
             with_flyout(|flyout| flyout.show(anchor));
+        }
+        Err(e) => debug_log!("Could not create the flyout: {e}"),
+    }
+}
+
+/// Creates the flyout hidden and readies its fonts and drawing surface, so the first click on the tray icon doesn't
+/// wait for them
+pub fn prepare(owner: HWND, data: FlyoutData) {
+    if with_flyout(|_| ()).is_some() {
+        return;
+    }
+    match Flyout::create(owner, data) {
+        Ok(mut flyout) => {
+            if let Err(e) = flyout.paint() {
+                debug_log!("Could not prepare the flyout: {e}");
+            }
+            FLYOUT.with(|cell| *cell.borrow_mut() = Some(flyout));
         }
         Err(e) => debug_log!("Could not create the flyout: {e}"),
     }
@@ -400,11 +418,26 @@ impl Flyout {
         self.hover = None;
         self.page = Page::Main;
         self.anchor = anchor;
+        // Hidden from the screen until it's drawn, so it never shows up as an empty grey box
+        self.cloak(true);
         self.place();
-        // SAFETY: our own window
-        let _ = unsafe { SetForegroundWindow(self.hwnd) };
+        if let Err(e) = self.paint() {
+            debug_log!("Could not draw the flyout: {e}");
+        }
+        // SAFETY: our own window; it was just drawn. Activated before it appears: the acrylic background only shows on
+        // the active window, an inactive one first appears in plain grey.
+        unsafe {
+            let _ = ValidateRect(Some(self.hwnd), None);
+            let _ = SetForegroundWindow(self.hwnd);
+        }
+        self.cloak(false);
         self.visible = true;
-        self.redraw();
+    }
+
+    fn cloak(&self, cloak: bool) {
+        let value: BOOL = cloak.into();
+        // SAFETY: plain FFI call, the value is a BOOL
+        let _ = unsafe { DwmSetWindowAttribute(self.hwnd, DWMWA_CLOAK, (&raw const value).cast(), 4) };
     }
 
     /// Sizes the window to the page and puts it next to the tray icon

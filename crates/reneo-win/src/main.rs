@@ -256,7 +256,13 @@ mod startup {
             let owner = CreateWindowExW(WINDOW_EX_STYLE(0), w!("ReNeoPreviewOwner"), None, WS_POPUP, 0, 0, 0, 0, None, None, None, None)?;
             let anchor = POINT { x: GetSystemMetrics(SM_CXSCREEN) / 2, y: GetSystemMetrics(SM_CYSCREEN) - 20 };
             crate::flyout::set_pinned(true);
+            // "cold" skips the preparation ReNeo does at startup, to compare the time until the flyout is drawn
+            if !option("cold") {
+                crate::flyout::prepare(owner, data.clone());
+            }
+            let start = std::time::Instant::now();
             crate::flyout::toggle(owner, anchor, data);
+            eprintln!("drawn and shown after {} ms", start.elapsed().as_millis());
             if option("list") {
                 crate::flyout::debug_open_layouts();
             }
