@@ -12,6 +12,7 @@ use regex::Regex;
 use serde_json::Value;
 
 use crate::keys::{vk, Scancode};
+use crate::layout::Shortcuts;
 use crate::localization::{text, Language, Text};
 use crate::osk::{HomeMark, OskOptions};
 use crate::update::{CheckInterval, UpdateAction};
@@ -115,6 +116,8 @@ pub struct Config {
     pub mirror_map: HashMap<Scancode, Scancode>,
     /// Rules per keyboard (optional section)
     pub keyboards: crate::keyboards::KeyboardRules,
+    /// Per layout name: shortcuts by letter or by position, overriding layouts.json (optional)
+    pub shortcuts: HashMap<String, Shortcuts>,
 }
 
 impl Config {
@@ -185,6 +188,18 @@ impl Config {
             mirror_key: scancode("oneHandedMode/mirrorKey", get("oneHandedMode/mirrorKey")?)?,
             mirror_map,
             keyboards: crate::keyboards::parse(json.get("keyboards"), &|path| invalid(language, path))?,
+            shortcuts: match json.get("shortcuts") {
+                None => HashMap::new(),
+                Some(value) => value
+                    .as_object()
+                    .ok_or_else(|| invalid(language, "shortcuts"))?
+                    .iter()
+                    .map(|(name, mode)| {
+                        let mode = mode.as_str().and_then(Shortcuts::parse).ok_or_else(|| invalid(language, &format!("shortcuts/{name}")))?;
+                        Ok((name.clone(), mode))
+                    })
+                    .collect::<Result<_, String>>()?,
+            },
         })
     }
 }

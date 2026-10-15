@@ -40,7 +40,12 @@ pub fn load(data_dir: &Path) -> Result<Setup, String> {
     };
     let keysyms = Keysyms::parse(&read("keysymdef.h")?);
     let compose = Compose::load(&data_dir.join("compose"), &keysyms).map_err(|e| e.to_string())?;
-    let layouts = parse_layouts(&read("layouts.json")?, &keysyms)?;
+    let mut layouts = parse_layouts(&read("layouts.json")?, &keysyms)?;
+    for layout in &mut layouts {
+        if let Some(&shortcuts) = config.shortcuts.get(&layout.name) {
+            layout.shortcuts = shortcuts;
+        }
+    }
 
     let standalone_layout = layouts.iter().position(|layout| layout.name == config.standalone_layout);
     if config.standalone_mode && standalone_layout.is_none() {

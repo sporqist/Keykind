@@ -11,7 +11,7 @@ use std::sync::Arc;
 use crate::compose::{Compose, ComposeResult, ComposeState};
 use crate::keys::{vk, ForcedModifiers, ModKind, Modifier, Scancode, Side, NATIVE_MODIFIERS};
 use crate::keysym::{Keysyms, KEYSYM_VOID};
-use crate::layout::{KeyAction, Layout};
+use crate::layout::{KeyAction, Layout, Shortcuts};
 
 // ─── Interface ─────────────────────────────────────────────────────────────────
 
@@ -244,6 +244,10 @@ struct KeyboardState {
     expect_fake_shift_down: bool,
     /// A compose sequence in progress, while this keyboard isn't the current one
     compose: ComposeState,
+    /// A Windows key is held (only tracked for shortcuts)
+    win_held: bool,
+    /// Keys passed to Windows unchanged as shortcuts by position: their release passes too
+    shortcut_keys: Vec<Scancode>,
 }
 
 impl Default for KeyboardState {
@@ -262,6 +266,8 @@ impl Default for KeyboardState {
             primed_keys: Vec::with_capacity(16),
             expect_fake_shift_down: false,
             compose: ComposeState::default(),
+            win_held: false,
+            shortcut_keys: Vec::new(),
         }
     }
 }
@@ -435,6 +441,8 @@ impl Engine {
         self.kb.primed_keys.clear();
         self.kb.expect_fake_shift_down = false;
         self.kb.previous_patched_layer = 1;
+        self.kb.win_held = false;
+        self.kb.shortcut_keys.clear();
         self.compose.reset();
     }
 
@@ -597,6 +605,9 @@ impl Engine {
     /// Updates modifier and layer state and sends the mapped key. Returns whether the original event is swallowed.
     fn handle_key(&mut self, scan: Scancode, down: bool, platform: &mut dyn Platform, out: &mut Output) -> bool {
         let layout_index = self.effective_layout().expect("handle_key without layout");
+        if scan.extended && matches!(scan.code, 0x5B | 0x5C) {
+            self.kb.win_held = down;
+        }
 
         // All numpad keys including numpad Enter and Numlock
         let numpad_key = (!scan.extended && (0x47..=0x53).contains(&scan.code))
@@ -703,6 +714,24 @@ impl Engine {
             return eat;
         }
         if !self.layouts[layout_index].map.contains_key(&scan) {
+            return false;
+        }
+
+        // Shortcuts by position: with Ctrl, Alt or Win held, layer 1 and 2 keys go to Windows unchanged, so the
+        // Windows layout decides (Ctrl+C where QWERTZ has C). Their release passes too, even after the modifier.
+        if !down && self.kb.shortcut_keys.contains(&scan) {
+            self.kb.shortcut_keys.retain(|&s| s != scan);
+            return false;
+        }
+        if down
+            && self.standalone
+            && layer <= 2
+            && self.layouts[layout_index].shortcuts == Shortcuts::Position
+            && (self.is_kind_held(ModKind::Ctrl) || self.is_kind_held(ModKind::Alt) || self.kb.win_held)
+        {
+            if !self.kb.shortcut_keys.contains(&scan) {
+                self.kb.shortcut_keys.push(scan);
+            }
             return false;
         }
 

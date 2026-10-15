@@ -505,3 +505,48 @@ fn lost_input_releases_keys_of_every_keyboard() {
     t.engine.select_keyboard(1);
     assert!(!t.engine.is_modifier_held(Modifier::LSHIFT));
 }
+
+// ─── Shortcuts ─────────────────────────────────────────────────────────────────
+
+const LCTRL: u16 = 0x1D;
+
+fn with_shortcuts(shortcuts: reneo_core::layout::Shortcuts) -> Test {
+    let keysyms = keysyms();
+    let mut layouts = parse_layouts(&std::fs::read_to_string(repo_file("layouts.json")).unwrap(), &keysyms).unwrap();
+    layouts[0].shortcuts = shortcuts;
+    let compose = Compose::load(&repo_file("compose"), &keysyms).unwrap();
+    let mut engine = Engine::new(layouts, keysyms, compose, EngineConfig::default());
+    engine.set_active_layout(Some(0));
+    engine.set_standalone(true);
+    Test { engine, platform: FakePlatform::default(), out: Output::default() }
+}
+
+#[test]
+fn shortcuts_follow_the_letter_by_default() {
+    let mut t = with_shortcuts(reneo_core::layout::Shortcuts::Letter);
+    t.event(vk::LCONTROL, LCTRL, false, D);
+    assert!(t.key(KEY_A, D), "ReNeo sends Neo's letter");
+    t.key(KEY_A, U);
+}
+
+#[test]
+fn shortcuts_by_position_pass_the_key_to_windows() {
+    let mut t = with_shortcuts(reneo_core::layout::Shortcuts::Position);
+    t.event(vk::LCONTROL, LCTRL, false, D);
+    assert!(!t.key(KEY_A, D), "Windows' own key at that position");
+    // Ctrl released first: the release still passes
+    t.event(vk::LCONTROL, LCTRL, false, U);
+    assert!(!t.key(KEY_A, U));
+    // Without Ctrl, Neo again
+    assert!(t.key(KEY_A, D));
+    t.key(KEY_A, U);
+    // Win counts too
+    t.event(0x5B, 0x5B, true, D);
+    assert!(!t.key(KEY_A, D));
+    t.key(KEY_A, U);
+    t.event(0x5B, 0x5B, true, U);
+    // Layer 3 symbols with Ctrl stay ReNeo's
+    t.key(LMOD3, D);
+    t.event(vk::LCONTROL, LCTRL, false, D);
+    assert!(t.key(KEY_A, D));
+}

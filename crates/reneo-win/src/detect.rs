@@ -124,6 +124,7 @@ mod tests {
         Layout {
             name: name.to_string(),
             dll_name: dll_name.map(str::to_string),
+            shortcuts: Default::default(),
             modifiers: HashMap::new(),
             layers: Vec::new(),
             map: HashMap::new(),

@@ -46,11 +46,33 @@ pub struct MapEntry {
 /// Kinds that aren't listed don't matter.
 pub type LayerRequirement = Vec<(ModKind, bool)>;
 
+/// What Ctrl, Alt and Win shortcuts follow in standalone mode
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Shortcuts {
+    /// The layout's letter: Ctrl+C is where the layout has C (like the Neo driver)
+    #[default]
+    Letter,
+    /// The key position: Ctrl+C is where the Windows layout has C, the key goes to Windows unchanged
+    Position,
+}
+
+impl Shortcuts {
+    pub fn parse(text: &str) -> Option<Shortcuts> {
+        match text {
+            "letter" => Some(Shortcuts::Letter),
+            "position" => Some(Shortcuts::Position),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Layout {
     pub name: String,
     /// Name of the native driver DLL, if the layout has one (e.g. "kbdneo2.dll")
     pub dll_name: Option<String>,
+    /// Optional "shortcuts" in layouts.json; config.json can override it per layout
+    pub shortcuts: Shortcuts,
     pub modifiers: HashMap<Scancode, Modifier>,
     pub layers: Vec<LayerRequirement>,
     pub map: HashMap<Scancode, MapEntry>,
@@ -89,6 +111,11 @@ fn parse_layout_content(json: &Value, keysyms: &Keysyms, name: String) -> Result
     let dll_name = match json.get("dllName") {
         None => None,
         Some(value) => Some(value.as_str().ok_or("\"dllName\" must be a string")?.to_string()),
+    };
+
+    let shortcuts = match json.get("shortcuts") {
+        None => Shortcuts::default(),
+        Some(value) => value.as_str().and_then(Shortcuts::parse).ok_or("\"shortcuts\" must be \"letter\" or \"position\"")?,
     };
 
     let mut modifiers = HashMap::new();
@@ -138,7 +165,7 @@ fn parse_layout_content(json: &Value, keysyms: &Keysyms, name: String) -> Result
         entry.capslockable = true;
     }
 
-    Ok(Layout { name, dll_name, modifiers, layers, map })
+    Ok(Layout { name, dll_name, shortcuts, modifiers, layers, map })
 }
 
 fn parse_key(json: &Value, keysyms: &Keysyms) -> Result<NeoKey, String> {
