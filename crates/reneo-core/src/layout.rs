@@ -116,6 +116,9 @@ pub fn parse_layouts(json: &str, keysyms: &Keysyms) -> Result<Vec<Layout>, Strin
 ///
 /// Layers listed in `byLetter` follow the letter (Neo's Greek layers: ξ stays on x), all others the key position
 /// (Neo's symbol and navigation layers). Both layouts must come earlier in the file.
+///
+/// `keepLetters` lists modifier keys of the module that keep the letter layout's key instead, e.g. `["56"]` for
+/// Colemak-DH ISO, whose z sits on the ISO key where Neo has left Mod4. That modifier is then only on its other key.
 fn parse_module(json: &Value, earlier: &[Layout]) -> Result<Layout, String> {
     let name = json.get("name").and_then(Value::as_str).ok_or("Every layout needs a \"name\"")?.to_string();
     parse_module_content(json, earlier, name.clone()).map_err(|e| format!("Layout '{name}': {e}"))
@@ -137,6 +140,19 @@ fn parse_module_content(json: &Value, earlier: &[Layout], name: String) -> Resul
             }
         }
     }
+    let mut modifiers = module.modifiers.clone();
+    if let Some(list) = json.get("keepLetters") {
+        for scan in list.as_array().ok_or("\"keepLetters\" must be an array of scancodes")? {
+            let text = scan.as_str().ok_or("\"keepLetters\" must be an array of scancodes")?;
+            let scan = Scancode::parse(text)?;
+            if modifiers.remove(&scan).is_none() {
+                return Err(format!("\"keepLetters\": {text} is not a modifier of '{}'", module.name));
+            }
+            if !letters.map.contains_key(&scan) {
+                return Err(format!("\"keepLetters\": '{}' has no key {text}", letters.name));
+            }
+        }
+    }
     let shortcuts = match json.get("shortcuts") {
         None => letters.shortcuts,
         Some(value) => value.as_str().and_then(Shortcuts::parse).ok_or("\"shortcuts\" must be \"letter\" or \"position\"")?,
@@ -155,7 +171,7 @@ fn parse_module_content(json: &Value, earlier: &[Layout], name: String) -> Resul
     }
     for (&scan, entry) in &letters.map {
         // The module's modifiers win: Caps Lock and the ISO keys become Mod3 and Mod4
-        if module.modifiers.contains_key(&scan) {
+        if modifiers.contains_key(&scan) {
             continue;
         }
         let Some(first) = entry.layers.first() else { continue };
@@ -173,7 +189,7 @@ fn parse_module_content(json: &Value, earlier: &[Layout], name: String) -> Resul
         map.insert(scan, MapEntry { layers, capslockable: entry.capslockable });
     }
 
-    Ok(Layout { name, dll_name: None, shortcuts, modifiers: module.modifiers.clone(), layers: module.layers.clone(), map })
+    Ok(Layout { name, dll_name: None, shortcuts, modifiers, layers: module.layers.clone(), map })
 }
 
 fn parse_layout(json: &Value, keysyms: &Keysyms) -> Result<Layout, String> {

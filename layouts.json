@@ -1199,6 +1199,8 @@
         {"name": "Colemak + Neo-Ebenen", "letters": "Colemak", "layersFrom": "Neo", "byLetter": [5, 6]},
         {"name": "Colemak-DH + Neo-Ebenen", "letters": "Colemak-DH", "layersFrom": "Neo", "byLetter": [5, 6]},
         {"name": "Dvorak + Neo-Ebenen", "letters": "Dvorak", "layersFrom": "Neo", "byLetter": [5, 6]},
-        {"name": "Graphite + Neo-Ebenen", "letters": "Graphite", "layersFrom": "Neo", "byLetter": [5, 6]}
+        {"name": "Graphite + Neo-Ebenen", "letters": "Graphite", "layersFrom": "Neo", "byLetter": [5, 6]},
+        {"name": "Colemak-DH ISO + Neo-Ebenen (Mod4 rechts)", "letters": "Colemak-DH ISO", "layersFrom": "Neo", "byLetter": [5, 6],
+         "keepLetters": ["56"]}
     ]
 }

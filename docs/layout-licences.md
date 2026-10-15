@@ -14,6 +14,8 @@ settled (reneo-docs `layouts/SPEC.md`, "Licences"). Checked on 2026-10-15.
 | Graphite | MIT | [rdavison/graphite-layout](https://github.com/rdavison/graphite-layout), licence text below. Layers 1 and 2 from its README. |
 
 The "+ Neo-Ebenen" variants combine these letters with Neo's layers 3 to 6 (GPL-3.0, part of ReNeo).
+"Colemak-DH ISO + Neo-Ebenen (Mod4 rechts)" keeps z on the ISO key left of x, as Colemak-DH ISO has it, so Mod4 is
+only on right Alt there.
 
 Colemak's AltGr layer has a dead key on AltGr+`\` (`*` followed by c gives ©, d gives °, and so on). It has no
 counterpart in the X11 compose tables ReNeo uses, so that key is left empty on layer 3 instead of inventing one.

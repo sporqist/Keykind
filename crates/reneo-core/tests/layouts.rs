@@ -32,6 +32,7 @@ fn shipped_layouts_load() {
             "Neo", "Bone", "NeoQwertz", "AdNW", "Mine", "KOY", "VOU", "3l", "Noted",
             "Colemak", "Colemak-DH", "Colemak-DH ISO", "Dvorak", "Graphite",
             "Colemak + Neo-Ebenen", "Colemak-DH + Neo-Ebenen", "Dvorak + Neo-Ebenen", "Graphite + Neo-Ebenen",
+            "Colemak-DH ISO + Neo-Ebenen (Mod4 rechts)",
         ]
     );
 
@@ -211,6 +212,53 @@ fn colemak_with_neo_layers() {
     // The ISO key is a modifier now, not a letter
     assert!(!module.map.contains_key(&Scancode::new(0x56, false)));
     assert!(module.is_capslockable(Scancode::new(0x1E, false)));
+}
+
+/// The optional ISO variant keeps Colemak-DH's z on the ISO key, so Mod4 is only on right Alt
+#[test]
+fn colemak_dh_iso_with_neo_layers_keeps_z() {
+    let layouts = shipped();
+    let module = find(&layouts, "Colemak-DH ISO + Neo-Ebenen (Mod4 rechts)");
+    let neo = find(&layouts, "Neo");
+    assert_eq!(typed(module, 1, &[0x56, 0x2C, 0x2D, 0x2E, 0x2F]), "zxcdv");
+    assert_eq!(typed(module, 2, &[0x56]), "Z");
+    assert!(module.is_capslockable(Scancode::new(0x56, false)));
+    // Every Neo modifier but left Mod4
+    let mut expected = neo.modifiers.clone();
+    expected.remove(&Scancode::new(0x56, false));
+    assert_eq!(module.modifiers, expected);
+    assert_eq!(module.modifiers[&Scancode::new(0x38, true)], Modifier::RMOD4);
+    assert!(!module.modifiers.values().any(|&modifier| modifier == Modifier::LMOD4));
+    // Neo's layers 3 and 4 by position, Greek by letter: z gives ζ
+    for scan in [0x1E, 0x10, 0x11] {
+        let scan = Scancode::new(scan, false);
+        assert_eq!(module.key(scan, 3), neo.key(scan, 3), "{scan:?}");
+        assert_eq!(module.key(scan, 4), neo.key(scan, 4), "{scan:?}");
+    }
+    assert_eq!(module.key(Scancode::new(0x56, false), 5).unwrap().keysym, keysyms().parse_keysym("Greek_zeta"));
+    // The default module still has Mod4 on both sides
+    assert_eq!(find(&layouts, "Colemak-DH + Neo-Ebenen").modifiers, neo.modifiers);
+}
+
+#[test]
+fn keep_letters_only_takes_modifiers_the_letters_have() {
+    let keysyms = keysyms();
+    let base: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(repo_file("layouts.json")).unwrap()).unwrap();
+    let error_with = |keep: serde_json::Value| {
+        let mut json = base.clone();
+        json["layouts"].as_array_mut().unwrap().push(serde_json::json!({
+            "name": "Bad", "letters": "Colemak-DH ISO", "layersFrom": "Neo", "keepLetters": keep
+        }));
+        parse_layouts(&json.to_string(), &keysyms).unwrap_err()
+    };
+    // a is a letter in Neo, not a modifier
+    let error = error_with(serde_json::json!(["1E"]));
+    assert!(error.contains("Bad") && error.contains("not a modifier"), "{error}");
+    // Right Ctrl is a modifier in Neo, but Colemak-DH ISO has no key there to keep
+    let error = error_with(serde_json::json!(["1D+"]));
+    assert!(error.contains("Bad") && error.contains("has no key"), "{error}");
+    let error = error_with(serde_json::json!("56"));
+    assert!(error.contains("keepLetters") && error.contains("array"), "{error}");
 }
 
 struct NoNativeKeys;
