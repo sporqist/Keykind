@@ -4,135 +4,158 @@
 
 [**Click here for English**](README_EN.md)
 
-ReNeo implementiert das [Neo-Tastaturlayout](http://neo-layout.org/) und seine Verwandten für Windows. Dabei kann man sich für eine von zwei Varianten entscheiden:
-1. Im *Standalone-Modus* ersetzt ReNeo alle Tastendrücke des nativen Layouts (meistens QWERTZ) durch das gewünschte Neo-Layout. Dafür muss zum Systemstart nur die ReNeo-EXE ausgeführt werden.
-2. Im *Erweiterungsmodus* installiert man einen nativen Neo-Treiber wie [kbdneo](https://neo-layout.org/Einrichtung/kbdneo/). ReNeo ergänzt dann alle Funktionen, die nativ nicht umsetzbar sind (Capslock, Steuertasten auf Ebene 4, Compose, ...).
+ReNeo bringt das [Neo-Tastaturlayout](https://neo-layout.org/) und seine Verwandten (Bone, NeoQwertz, KOY, AdNW, Mine, Noted, VOU, 3l) auf Windows. Es gibt zwei Arten, ReNeo zu nutzen:
+
+1. **Nur ReNeo** (*Standalone-Modus*): ReNeo ersetzt die Tastendrücke deines normalen Layouts (meist QWERTZ) durch das gewählte Neo-Layout. Es muss nichts weiter installiert werden.
+2. **Mit Windows-Treiber** (*Erweiterungsmodus*): Ein Neo-Treiber wie kbdneo übernimmt das Layout, ReNeo ergänzt, was der Treiber allein nicht kann (Capslock, Steuertasten auf Ebene 4, Compose, …). Mit Treiber funktioniert Neo auch auf dem Anmeldebildschirm und in Spielen. ReNeo bringt die Treiber mit und installiert sie auf Wunsch.
 
 ![ReNeo Bildschirmtastatur Ebene 1](docs/osk_screenshot.png "ReNeo Bildschirmtastatur")
 
 ## Installation
 
-1. *Optional*: [kbdneo](https://neo-layout.org/Einrichtung/kbdneo/) normal installieren
-2. [Neuesten ReNeo-Release](https://github.com/Rojetto/ReNeo/releases/latest) herunterladen und entpacken, z. B. nach `C:\Users\[USER]\ReNeo`. **Soll ReNeo mit Administratorrechten laufen** (damit es auch in Programmen mit Administratorrechten funktioniert), unbedingt nach `C:\Program Files\ReNeo` entpacken: Liegt ein Programm mit Administratorrechten in einem Ordner, den du ohne Administratorrechte ändern kannst, kann jedes andere Programm seine Dateien austauschen und so Administratorrechte erlangen. Die Einstellungen landen dann in `%APPDATA%\ReNeo`.
-3. `reneo.exe` starten oder [zu Autostart hinzufügen](docs/autostart.md). Über das Trayicon kann das Programm deaktiviert und beendet werden.
-4. *Optional*: [`config.json` anpassen](#Allgemeine-Konfiguration) (wird beim ersten Start generiert)
+1. Das Setup `ReNeo-Setup-<Version>.exe` von der [Release-Seite](https://github.com/sporqist/ReNeo/releases/latest) herunterladen und starten.
+2. Layout-Familie wählen (Neo, NeoQwertz, Bone, 3l oder Noted). Das Setup installiert nach `C:\Program Files\ReNeo` und startet ReNeo mit Windows, mit Administratorrechten, damit es auch in Programmen mit Administratorrechten funktioniert.
+3. Beim ersten Start führt ReNeo in vier Schritten durch die Einrichtung: Layout, mit oder ohne Windows-Treiber, einrichten, ausprobieren.
 
-*Update*
+Voraussetzung ist Windows 10 oder 11. Das Einstellungsfenster braucht die Windows App Runtime, die bei aktuellen Windows-Versionen dabei ist. Fehlt sie, öffnet sich stattdessen `config.json` im Editor.
 
-Neuen Release herunterladen und vorhandene Dateien mit den neuen überschreiben. Da `config.json` nicht im Release enthalten ist, bleiben Nutzereinstellungen erhalten.
+**Ohne Installation:** Für jede Layout-Familie gibt es zusätzlich eine ZIP-Datei. Entpacken, `reneo.exe` starten und bei Bedarf [zum Autostart hinzufügen](docs/autostart.md). Soll ReNeo dabei mit Administratorrechten laufen, unbedingt nach `C:\Program Files\ReNeo` entpacken: Liegt ein Programm mit Administratorrechten in einem Ordner, den jedes Programm ändern kann, kann jedes Programm seine Dateien austauschen und so Administratorrechte erlangen. ReNeo warnt in diesem Fall.
 
-*Deinstallation*
+**Updates:** ReNeo sieht selbst nach neuen Versionen, standardmäßig einmal pro Woche. In den Einstellungen unter „Updates“ lässt sich wählen, wie oft (nie, täglich, wöchentlich, monatlich) und was dann passiert: nur Bescheid sagen, herunterladen und fragen, beim nächsten Start oder sofort installieren. Angenommen wird nur ein Setup, dessen Prüfsumme in der Veröffentlichung steht.
 
-1. *Optional*: kbdneo nach Wiki-Anleitung deinstallieren
-2. ReNeo-Verzeichnis löschen und aus Autostart entfernen
+**Deinstallation:** über „Apps“ in den Windows-Einstellungen. Das Deinstallationsprogramm fragt, ob deine Einstellungen bleiben sollen.
+
+## Bedienung
+
+**Schnellmenü:** Ein Klick auf das ReNeo-Symbol im Infobereich der Taskleiste (links oder rechts, auch per Tastatur) öffnet das Schnellmenü:
+
+- Schalter zum Ein- und Ausschalten, darunter das Tastenkürzel dafür (Standard `Shift+Pause`). Ist ReNeo pausiert, ist der Kopf gelb.
+- Layoutwahl, Bildschirmtastatur und Einhandmodus
+- aktive Ebene und Mod4-Lock
+- Einstellungen und Beenden
+- eine Zeile, wenn ein Update bereitliegt
+
+**Einstellungsfenster:** alle Optionen auf Seiten für Allgemeines, Layouts (mit den Windows-Treibern), Bildschirmtastatur, Tastenkürzel, Ausschlussliste, Einhandmodus, Sicherheit und Protokolle, Updates. Änderungen gelten sofort.
+
+**Bildschirmtastatur** (`M3+F1` oder über das Schnellmenü):
+
+- zeigt die aktive Ebene und gedrückte Tasten, Fingerzonen in Farbe, hell oder dunkel passend zu Windows
+- **Antippen**: mit Maus, Finger oder Stift tippen, auch mit mehreren Fingern gleichzeitig
+- **Ausweichen** (`M3+F2`): weicht dem Mauszeiger aus, damit sie nichts verdeckt
+- **Click-through**: Klicks gehen durch die Tastatur hindurch an das Fenster darunter. Zum Verschieben `Strg` gedrückt halten.
+- Deckkraft einstellbar, auch wenn die Transparenzeffekte von Windows aus sind
+- ISO oder ANSI, ortholinear (gerade Spalten), mit oder ohne Zahlenreihe und Nummernblock
+- größer und kleiner per Knopf; Position und Größe bleiben erhalten
+- Screenreader lesen die Tasten vor und können die Knöpfe bedienen
 
 ## Funktionen
 
-Allgemein:
-
-- Unterstützt die Layouts *Neo*, *Bone*, *NeoQwertz*, *Mine*, *AdNW*, *KOY*, [*VOU*](https://www.maximilian-schillinger.de/vou-layout.html), [*3l*](https://github.com/jackrosenthal/threelayout)
-- Im Traymenü kann zwischen Layouts gewechselt werden
+- Layouts *Neo*, *Bone*, *NeoQwertz*, *Mine*, *AdNW*, *KOY*, [*VOU*](https://www.maximilian-schillinger.de/vou-layout.html), [*3l*](https://github.com/jackrosenthal/threelayout), *Noted*; weitere lassen sich in `layouts.json` ergänzen
 - Capslock (beide Shift-Tasten) und Mod4-Lock (beide Mod4-Tasten)
-- **Bildschirmtastatur**: Wird über Tray-Menü ein- und ausgeschaltet oder per Shortcut `M3+F1`. Wechselt zwischen Ebenen, wenn Modifier gedrückt werden.
-- *Alle* tote Tasten und Compose-Kombinationen. Diese sind auch durch den Nutzer erweiterbar, alle `.module`-Dateien im Verzeichnis `compose/` werden beim Start geladen.
+- *Alle* toten Tasten und Compose-Kombinationen. Eigene lassen sich ergänzen: Alle `.module`-Dateien im Ordner `compose/` werden beim Start geladen.
 - Spezial-Compose-Sequenzen
     - Unicode-Eingabe: `♫uu[codepoint hex]<space>` fügt Unicode-Zeichen ein. Beispiel: `♫uu1f574<space>` → 🕴
     - Römische Zahlen: `♫rn[zahl]<space>` für kleine Zahlen, `♫RN[zahl]<space>` für große Zahlen zwischen 1 und 3999. Beispiel: `♫rn1970<space>` → ⅿⅽⅿⅼⅹⅹ, `♫RN1970<space>` → ⅯⅭⅯⅬⅩⅩ
-- `Shift+Pause` (de)aktiviert die Anwendung
-- Einhandmodus: Wenn Modus aktiv ist und Leertaste (Standard) gehalten wird, wird die gesamte Tastatur „gespiegelt“. Umschalten über Tray-Menü oder per Shortcut `M3+F10`.
-- Weitere Layouts können in `layouts.json` hinzugefügt und angepasst werden
+- Einhandmodus: Ist er an und wird die Leertaste gehalten, wird die Tastatur gespiegelt. Umschalten über das Schnellmenü oder `M3+F10`.
+- Ausschlussliste: In Fenstern, deren Titel auf die Liste passt, schaltet sich ReNeo aus (z. B. Remote-Desktop, virtuelle Maschinen, manche Spiele).
 
-Als Erweiterung zum nativen Treiber:
+Zusätzlich zum Windows-Treiber:
 
 - Steuertasten auf Ebene 4
-- Wird das native Layout als Neo-verwandt erkannt (`kbdneo.dll`, `kbdbone.dll`, `kbdgr2.dll`), schaltet ReNeo automatisch in den Erweiterungs-Modus. Umschalten zwischen Layouts ist ganz normal möglich.
-- Verbesserte Kompatibilität mit Qt- und GTK-Anwendungen. Workaround für [diesen Bug](https://git.neo-layout.org/neo/neo-layout/issues/510).
-- Compose-Taste `M3+Tab` sendet keinen Tab mehr an Anwendung. Workaround für [diesen Bug](https://git.neo-layout.org/neo/neo-layout/issues/397).
+- Ist das aktive Windows-Layout Neo-verwandt (`kbdneo.dll`, `kbdbone.dll`, `kbdgr2.dll`, `kbdkoy.dll`, …), wechselt ReNeo automatisch in den Erweiterungsmodus. Zwischen Layouts lässt sich ganz normal wechseln.
+- Bessere Zusammenarbeit mit Qt- und GTK-Programmen. Workaround für [diesen Fehler](https://git.neo-layout.org/neo/neo-layout/issues/510).
+- Die Compose-Taste `M3+Tab` sendet keinen Tab mehr an das Programm. Workaround für [diesen Fehler](https://git.neo-layout.org/neo/neo-layout/issues/397).
+
+## Datenschutz
+
+ReNeo enthält kein Tracking. Die einzige Verbindung ins Internet ist die Suche nach Updates bei GitHub; sie lässt sich in den Einstellungen abschalten. Dabei sieht GitHub, wie bei jedem Seitenaufruf, deine IP-Adresse.
+
+Alles andere bleibt auf deinem PC:
+
+- `reneo.exe` schreibt kein Protokoll. Die Debugversion `reneo_debug.exe` schreibt erst nach Nachfrage eines nach `%LOCALAPPDATA%\ReNeo\logs` und löscht es nach einigen Tagen (einstellbar). Tasten, die Text erzeugen, und Fenstertitel stehen darin nur als Platzhalter.
+- Der **Tastenverlauf** (Einstellungen › Sicherheit und Protokolle) hält die Tastenanschläge der letzten Minuten im Arbeitsspeicher, ohne Buchstaben: nur Sondertasten, Zeitpunkte und die aktive Ebene. Er hilft bei Fehlern wie einer hängenden Ebene. Auf die Festplatte kommt er nur, wenn du auf „Speichern und öffnen“ klickst.
 
 ## Konfiguration
 
-ReNeo kann mit zwei Konfigurationsdateien angepasst werden.
-
-### Allgemeine Konfiguration
-
-`config.json` liegt normalerweise neben `reneo.exe`. Ist das Verzeichnis nicht beschreibbar (z. B. bei Installation unter `C:\Program Files`), wird stattdessen `%APPDATA%\ReNeo\config.json` verwendet.
+Die meisten Einstellungen gibt es im Einstellungsfenster. Sie landen in `config.json`, die sich auch von Hand bearbeiten lässt: neben `reneo.exe`, oder in `%APPDATA%\ReNeo\config.json`, wenn der Programmordner nicht beschreibbar ist (wie bei der Installation nach `C:\Program Files`). Nach einer Änderung von Hand: Einstellungen › Info › „config.json neu laden“.
 
 `config.json` hat folgende Optionen:
 
 - `"standaloneMode"`:
-    - `true` (Standard): Das native Layout (z. B. QWERTZ) wird von ReNeo mit dem ausgewählten Neo-Layout ersetzt. Hinweis: ist das native Layout bereits Neo-verwandt, verändert ReNeo das Layout nicht und schaltet stattdessen automatisch in den Erweiterungsmodus.
-    - `false`: Ist das native Layout Neo-verwandt, schaltet ReNeo in den Erweiterungsmodus. Bei allen anderen Layouts deaktiviert sich ReNeo automatisch.
-- `"standaloneLayout"`: Layout, das für den Standalone-Modus genutzt werden soll. Auch übers Traymenü auswählbar.
-- `"language"`: Programmsprache, `"german"` oder `"english"`.
-- `"osk"`:
-    - `"numpad"`: Soll Numpad in Bildschirmtastatur angezeigt werden?
-    - `"numberRow"`: Soll die Zahlenreihe angezeigt werden?
-    - `"theme"`: Farbschema für Bildschirmtastatur. Mögliche Werte: `"Grey"`, `"NeoBlue"`, `"ColorClassic"`, `"ColorGreen"`
+    - `true` (Standard): Das Windows-Layout (z. B. QWERTZ) wird durch das gewählte Neo-Layout ersetzt. Ist das Windows-Layout bereits Neo-verwandt, verändert ReNeo es nicht und schaltet in den Erweiterungsmodus.
+    - `false`: Bei einem Neo-verwandten Windows-Layout schaltet ReNeo in den Erweiterungsmodus, bei allen anderen schaltet es sich aus.
+- `"standaloneLayout"`: Layout für den Standalone-Modus. Auch im Schnellmenü wählbar.
+- `"language"`: `"german"` oder `"english"`.
+- `"updates"`:
+    - `"check"`: `"never"`, `"daily"`, `"weekly"` (Standard) oder `"monthly"`
+    - `"action"`: `"notify"`, `"download"` (Standard: herunterladen und fragen), `"installAtNextStart"` oder `"installNow"`
+- `"osk"` (Bildschirmtastatur):
+    - `"numpad"`, `"numberRow"`: Nummernblock und Zahlenreihe zeigen
+    - `"theme"`: `"ColorClassic"` oder `"ColorGreen"` zeigen Fingerzonen, `"Grey"` und `"NeoBlue"` nicht
+    - `"appearance"`: `"system"` (Standard, wie Windows), `"light"` oder `"dark"`
     - `"layout"`: `"iso"` oder `"ansi"`
-    - `"modifierNames"`: `"standard"` (M3, M4, ...) oder `"three"` (Sym, Cur)
-- `"hotkeys"`: Hotkeys für verschiedene Funktionen. Beispiel: `"Ctrl+Alt+F5"` oder `"Shift+Alt+Key_A"`. Erlaubte Modifier sind `Shift`, `Ctrl`, `Alt`, `Win`. Die Haupttaste ist ein beliebiger VK aus [dieser Enum](https://github.com/Rojetto/ReNeo/blob/5bd304a7c42c768ed45813095ab5fbc69103773c/source/mapping.d#L17), die auf der [Win32-Doku](https://docs.microsoft.com/en-us/windows/win32/inputdev/virtual-key-codes) basiert. Ist ein Wert `null`, wird kein globaler Hotkey angelegt.
-    - `"toggleActivation"`: ReNeo aktivieren/deaktivieren
-    - `"toggleOSK"`: Bildschirmtastatur öffnen/schließen. Zusätzlich zu dem hier konfigurierten Hotkey funktioniert immer `M3+F1`.
-    - `"toggleOneHandedMode"`: Einhandmodus (de)aktivieren. Zusätzlich funktioniert immer `M3+F10`.
-- `"blacklist"`: Liste von Programmen, für die ReNeo automatisch deaktiviert werden soll (zum Beispiel X-Server, Remote-Clients oder Spiele, bei denen es sonst Konflikte gibt). Momentan wird nach dem Fenstertitel entschieden, für den man eine *RegEx* definieren kann. *Beispiel*: Für Fenster, die "emacs" oder "Virtual Machine Manager" im Titel enthalten, soll ReNeo sich deaktivieren. Die Config enthält dann
+    - `"ortholinear"`: Tasten in geraden Spalten
+    - `"opacity"`: Deckkraft von `0.2` bis `1.0`
+    - `"homeMark"`: Markierung der Tasten e und n: `"bar"`, `"nub"`, `"ring"` oder `"underline"`
+    - `"modifierNames"`: `"standard"` (M3, M4, …) oder `"three"` (Sym, Cur)
+- `"hotkeys"`: Tastenkürzel, z. B. `"Ctrl+Alt+F5"`, `"Shift+Alt+Key_A"` oder `"Win+A"`. Erlaubte Modifier sind `Shift`, `Ctrl`, `Alt`, `Win`. `null` bedeutet: kein Kürzel.
+    - `"toggleActivation"`: ReNeo ein- und ausschalten
+    - `"toggleOSK"`: Bildschirmtastatur öffnen und schließen. `M3+F1` funktioniert immer zusätzlich.
+    - `"toggleOskEvade"`: Ausweichen der Bildschirmtastatur. `M3+F2` funktioniert immer zusätzlich.
+    - `"toggleOneHandedMode"`: Einhandmodus. `M3+F10` funktioniert immer zusätzlich.
+- `"blacklist"`: Ausschlussliste. Jeder Eintrag ist ein regulärer Ausdruck für den Fenstertitel. Beispiel für Fenster mit „emacs“ oder „Virtual Machine Manager“ im Titel:
 ```
 "blacklist": [
-    {
-        "windowTitle": "emacs"
-    },
-    {
-        "windowTitle": "Virtual Machine Manager"
-    }
+    { "windowTitle": "emacs" },
+    { "windowTitle": "Virtual Machine Manager" }
 ]
 ```
-- `"autoNumlock"`: Soll Numlock automatisch angeschaltet werden? Wenn die Tastatur einen echten Nummernblock besitzt, sollte diese Option für beste Kompatibilität immer auf `true` gesetzt sein. Bei Laptops mit nativer Numpad-Ebene auf dem Hauptfeld kann dieses Verhalten aber mit `false` deaktiviert werden.
-- `"enableMod4Lock"`: Soll Mod4-Lock mit `LM4+RM4` aktiviert werden können? Kann abgestellt werden um unabsichtliches Aktivieren zu vermeiden.
-- `"warnUnprotectedInstallation"`: Warnen, wenn ReNeo mit Administratorrechten läuft, seine Dateien aber ohne Administratorrechte verändert werden können (siehe [Autostart](docs/autostart.md)).
-- `"debugLogRetentionDays"`: Nach wie vielen Tagen Protokolldateien der Debugversion (`reneo_debug.exe`) gelöscht werden.
+- `"autoNumlock"`: Numlock automatisch einschalten. Bei Tastaturen mit echtem Nummernblock für beste Kompatibilität `true` lassen; bei Laptops mit Nummernblock-Ebene auf dem Hauptfeld lässt es sich mit `false` abschalten.
+- `"enableMod4Lock"`: Mod4-Lock mit `LM4+RM4` erlauben. Lässt sich abschalten, um versehentliches Einschalten zu vermeiden.
+- `"warnUnprotectedInstallation"`: warnen, wenn ReNeo mit Administratorrechten läuft, seine Dateien aber ohne Administratorrechte verändert werden können.
+- `"debugLogRetentionDays"`: nach wie vielen Tagen Protokolle der Debugversion gelöscht werden.
 - `"filterNeoModifiers"`:
-    - `true` (Standard): Die Tastenevents für M3 und M4 werden im Erweiterungsmodus von ReNeo weggefiltert, Anwendungen bekommen von diesen Tasten also nichts mit. Workaround für [diesen Bug](https://git.neo-layout.org/neo/neo-layout/issues/510).
-    - `false`: Anwendungen sehen M3/M4. Notwendig, wenn man in den Anwendungen mit diesen Tasten Optionen verknüpfen will.
+    - `true` (Standard): Im Erweiterungsmodus bekommen Programme von M3 und M4 nichts mit. Workaround für [diesen Fehler](https://git.neo-layout.org/neo/neo-layout/issues/510).
+    - `false`: Programme sehen M3 und M4, z. B. um ihnen eigene Kürzel zuzuweisen.
 - `"oneHandedMode"`:
-    - "`mirrorKey"`: Scancode der Taste zum Spiegeln, standardmäßig ist die Leertaste (`44`) eingestellt.
-    - "`mirrorMap"`: Zuordnung der gespiegelten Tasten nach Scancode in der Form `"[Originaltaste]": "[Spiegeltaste]"`. Muss für ergonomische oder Matrixtastaturen evtl. angepasst werden.
+    - `"mirrorKey"`: Scancode der Spiegeltaste, Standard ist die Leertaste (`39`).
+    - `"mirrorMap"`: welche Taste auf welche gespiegelt wird, nach Scancode: `"[Originaltaste]": "[Spiegeltaste]"`. Für ergonomische oder Matrixtastaturen eventuell anzupassen.
 
 ### Layouts anpassen
 
-In `layouts.json` können Layouts angepasst und hinzugefügt werden. Jeder Eintrag besitzt folgende Parameter:
+In `layouts.json` lassen sich Layouts anpassen und hinzufügen. Jeder Eintrag hat folgende Parameter:
 
-- `"name"`: Name des Layouts, so wie er im Menü angezeigt wird.
-- `"dllName"` (Optional): Name der zugehörigen nativen Treiber-DLL. Existiert diese nicht, kann der Parameter weggelassen werden.
-- `"modifiers"`: Scancodes aller Modifier, auch alle nativen Modifier müssen hier gemappt werden. Mit `+` am Ende des Scancodes wird das Extended-Bit gesetzt, zum Beispiel `36+` für die rechte Shift-Taste. Mögliche Modifier sind `LShift`, `LCtrl`, `LAlt`, `LMod3`, `LMod4` (jeweils auch rechte Variante) sowie weitere Mod-Tasten `Mod5` bis `Mod9`.
-- `"layers"`: Modifier-Kombinationen für jede Ebene. Die Ebenen werden zur Laufzeit nacheinander getestet und die erste Ebene übernommen, deren Modifier die spezifizierten Werte haben.
-- `"capslockableKeys"`: Array von Scancodes, die von Capslock beeinflusst werden sollen. Typischerweise sind das alle Buchstaben, inklusive „äöüß“.
-- `"map"`: Das tatsächliche Layout in Form von Arrays für jeden Scancode. Jeder Eintrag enthält so viele Einträge, wie Ebenen in `"layers"` definiert wurden, mit folgendem Inhalt:
-    - `"keysym"`: X11-Keysym der Taste, entweder aus `keysymdef.h` oder in der Form `U1234` für Unicode-Zeichen. Wird für Compose benutzt.
-    - **Entweder** `"vk"`: Windows Virtual Key aus dem Enum `VKEY` in `mapping.d`. Nur genutzt für Steuertasten.
-    - **Oder** `"char"`: Unicode-Zeichen, das mit der Taste erzeugt werden soll.
-    - `"label"`: (Optional) Beschriftung für Bildschirmtastatur. Als Fallback wird der Wert von `"char"` genutzt.
-    - `"mods"`: (Optional, nur für VK-Mappings) Modifier, die gedrückt (`true`) oder losgelassen (`false`) werden sollen. Beispiel: `"mods": {"LCtrl": true, "LAlt": true}`. Mögliche Modifier sind `LShift`, `RShift`, `LCtrl`, `RCtrl`, `LAlt`.
+- `"name"`: Name des Layouts, wie er im Menü erscheint.
+- `"dllName"` (optional): Name der zugehörigen Treiber-DLL, falls es eine gibt.
+- `"modifiers"`: Scancodes aller Modifier, auch der normalen Windows-Modifier. Mit `+` am Ende wird das Extended-Bit gesetzt, zum Beispiel `36+` für die rechte Shift-Taste. Mögliche Modifier sind `LShift`, `LCtrl`, `LAlt`, `LMod3`, `LMod4` (jeweils auch rechts) sowie `Mod5` bis `Mod9`.
+- `"layers"`: Modifier-Kombinationen für jede Ebene. Die Ebenen werden nacheinander geprüft, die erste passende gilt.
+- `"capslockableKeys"`: Scancodes, die von Capslock beeinflusst werden, typischerweise alle Buchstaben inklusive „äöüß“.
+- `"map"`: das eigentliche Layout, ein Array pro Scancode mit einem Eintrag pro Ebene:
+    - `"keysym"`: X11-Keysym der Taste, aus `keysymdef.h` oder in der Form `U1234` für Unicode-Zeichen. Wird für Compose gebraucht.
+    - **Entweder** `"vk"`: Windows Virtual Key, nur für Steuertasten.
+    - **Oder** `"char"`: das Zeichen, das die Taste erzeugt.
+    - `"label"` (optional): Beschriftung für die Bildschirmtastatur, sonst gilt `"char"`.
+    - `"mods"` (optional, nur bei `"vk"`): Modifier, die gedrückt (`true`) oder losgelassen (`false`) werden sollen. Beispiel: `"mods": {"LCtrl": true, "LAlt": true}`. Möglich sind `LShift`, `RShift`, `LCtrl`, `RCtrl`, `LAlt`.
 
-Zum Erstellen neuer Layouts hat sich folgender Arbeitsablauf bewährt:
+Bewährter Ablauf für ein neues Layout:
 
-1. Bestehendes Layout kopieren und neuen Namen eintragen
-2. Die Zeilen der Buchstabentasten (also ab Scancode `0C`) neu ordnen, sodass diese auf der Tastatur von oben links nach unten rechts gelesen in der richtigen Reihenfolge sind.
-3. Mit Blockauswahl die Scancodes eines bestehenden Layouts kopieren, und die (jetzt falsch geordneten) Scancodes des neuen Layouts überschreiben.
-4. Mit Blockauswahl Ebenen 3 und 4 eines bestehenden Layouts kopieren, und Ebenen 3 und 4 des neuen Layouts überschreiben.
-5. `modifiers` und `capslockableKeys` ggf. anpassen
+1. Bestehendes Layout kopieren und umbenennen.
+2. Die Zeilen der Buchstabentasten (ab Scancode `0C`) so ordnen, dass sie von oben links nach unten rechts in der Reihenfolge der Tastatur stehen.
+3. Mit Blockauswahl die Scancodes eines bestehenden Layouts kopieren und die (jetzt falsch geordneten) Scancodes des neuen Layouts überschreiben.
+4. Mit Blockauswahl Ebenen 3 und 4 eines bestehenden Layouts kopieren und Ebenen 3 und 4 des neuen Layouts überschreiben.
+5. `modifiers` und `capslockableKeys` bei Bedarf anpassen.
 
-So bleiben Ebenen 3 und 4 an der richtigen Stelle, und die anderen Ebenen werden nach der neuen Buchstabenanordnung permutiert.
+So bleiben Ebenen 3 und 4 an ihrer Stelle, und die anderen Ebenen folgen der neuen Buchstabenanordnung.
 
-Folgende Regex kann beim Ausrichten der Spalten helfen: `"[\dA-Fa-f]+\+?": *\[(\{.*?\}, *){5}\{`
+Diese Regex hilft beim Ausrichten der Spalten: `"[\dA-Fa-f]+\+?": *\[(\{.*?\}, *){5}\{`
 
 # Virtuelle Maschinen und Remote Desktop
-Sobald mehrere „ineinander“ laufende Betriebssysteme ins Spiel kommen, wird es mit alternativen Tastaturlayouts fast immer haarig.
-Da sich die verschiedenen VM-Programme und Remote Desktop Clients unterschiedlich verhalten, gibt es leider keine universelle Lösung, sondern nur eine grundsätzliche Empfehlung und ein paar erprobte Konfigurationen.
 
-Für beste Kompatibilität sollte im Allgemeinen das *innerste* System das Alternativlayout übernehmen, und in allen äußeren Systeme QWERTZ eingestellt sein.
-Bei VMs bedeutet das QWERTZ im Wirt und den passenden Neo-Treiber im Gast.
-Im Fall von Remote-Desktop-Verbindungen heißt es QWERTZ lokal und einen Neo-Treiber im Remote-System.
+Sobald mehrere Betriebssysteme „ineinander“ laufen, wird es mit alternativen Layouts fast immer haarig. VM-Programme und Remote-Desktop-Clients verhalten sich unterschiedlich, deshalb gibt es keine universelle Lösung, sondern eine Grundregel und ein paar erprobte Einstellungen.
 
-Wenn sich herausstellt, dass es ohne ReNeo besser funktioniert, können die entsprechenden Programme auch auf die *Blacklist* gesetzt werden, sodass sich ReNeo automatisch deaktiviert. Siehe dazu [Konfiguration](#allgemeine-konfiguration).
+Grundregel: Das *innerste* System übernimmt das Alternativlayout, alle äußeren Systeme laufen mit QWERTZ. Bei VMs heißt das QWERTZ im Wirt und den passenden Neo-Treiber im Gast, bei Remote Desktop QWERTZ lokal und einen Neo-Treiber im entfernten System.
+
+Funktioniert ein Programm ohne ReNeo besser, gehört es auf die Ausschlussliste; dann schaltet sich ReNeo dort automatisch aus.
 
 ## WSL mit VcXsrv als X-Server
 
@@ -140,33 +163,39 @@ In Windows QWERTZ (ohne ReNeo), dann das Neo-Layout in X11 einstellen. Für Neo 
 
 ## VirtualBox
 
-Im Wirtsystem QWERTZ einstellen, dann Neo-Treiber (z. B. ReNeo) im Gastsystem installieren.
+Im Wirtssystem QWERTZ einstellen, dann einen Neo-Treiber (z. B. ReNeo) im Gastsystem installieren.
 
 ## [Remote Desktop Manager](https://remotedesktopmanager.com/)
 
-Es geht offenbar auch ReNeo im Standalone-Modus auf dem lokalen System mit QWERTZ auf dem Remote-System. Zumindest Buchstaben und (nicht-Unicode)-Sonderzeichen werden dann auf die Remote-Systeme korrekt weitergeleitet.
+Hier geht offenbar auch ReNeo im Standalone-Modus auf dem lokalen System mit QWERTZ auf dem entfernten System. Zumindest Buchstaben und (Nicht-Unicode-)Sonderzeichen kommen dann richtig an.
 
 # Für Entwickler
-## Kompilieren
-ReNeo ist in D geschrieben und nutzt `dub` für Projektkonfiguration und Kompilation. Als Compiler wird [LDC](https://github.com/ldc-developers/ldc) verwendet (z. B. `scoop install ldc`), zum Linken wird Visual Studio bzw. das Windows SDK benötigt.
-Es gibt drei wichtige Kompilationsvarianten:
 
-1. Debug mit `dub build`: Neben Debuggingsymbolen öffnet die generierte EXE eine Konsole um Informationen ausgeben zu können.
-2. Debug und Log mit `dub build --build=debug-log`: Diese Version liegt Releases als `reneo_debug.exe` bei. Nach Bestätigung in einem Dialog schreibt sie ein Protokoll nach `%LOCALAPPDATA%\ReNeo\logs`, das nach `debugLogRetentionDays` Tagen gelöscht wird. Das Protokoll soll gefahrlos in Fehlerberichten geteilt werden können: Tasten, die Text erzeugen, Zeichen, Compose-Eingaben und Fenstertitel werden durch Platzhalter ersetzt (`debugWritelnPrivate`). Sichtbar bleibt, wann und wie viele Tasten gedrückt wurden. `dub test --build=unittest-log` prüft, dass getippter Text nicht im Protokoll landet.
-3. Release mit `dub build --build=release`: Optimierungen sind aktiviert und es wird keine Konsole geöffnet.
+## Bauen
 
-Unit-Tests laufen mit `dub test`. Statt Tastenevents an Windows zu senden, zeichnen Test-Builds sie auf, sodass die Tastaturlogik (Ebenen, Modifier, Compose) ohne Seiteneffekte getestet werden kann. Jeder Push wird per GitHub Action gebaut und getestet.
+ReNeo 2.0 ist in Rust geschrieben (Workspace mit drei Crates):
 
-Die Ressourcendatei `res/reneo.res` wird mit `rc.exe` aus dem Windows SDK erstellt (x86-Version, die generierte res-Datei funktioniert sonst nicht). Dazu reicht der Befehl `rc.exe reneo.rc`.
+- `crates/reneo-core`: alles, was sich ohne Windows testen lässt: Layouts, Compose, Einstellungen, Texte (Fluent-Dateien in `locales/`) und die Tastenlogik.
+- `crates/reneo-win`: `reneo.exe` mit Tastatur-Hook, Schnellmenü, Bildschirmtastatur (Direct2D), Treiberverwaltung und Updates.
+- `crates/reneo-settings`: das Einstellungsfenster, WinUI 3 über Microsofts `windows-reactor`, als eigenes Programm.
 
-Cairo-DLL stammt von https://github.com/preshing/cairo-windows. Die zugehörigen D-Header wurden mit [DStep](https://github.com/jacob-carlborg/dstep) aus den C-Headern generiert und manuell angepasst.
+Gebaut wird mit `cargo build`, getestet mit `cargo test`. Das Feature `file-log` baut die Debugversion `reneo_debug.exe`: Nach Nachfrage schreibt sie ein Protokoll, das gefahrlos in Fehlerberichten geteilt werden kann, weil getippter Text darin nur als Platzhalter steht. `cargo test -p reneo-win --features file-log` prüft das.
+
+`scripts/package-rust.ps1 -Installer` baut die ZIP-Dateien und mit [Inno Setup](https://jrsoftware.org/isinfo.php) (`iscc` im PATH) das Setup. Mit `-NeoLayout <Pfad>` zu einem Checkout des [Neo-Repositorys](https://git.neo-layout.org/neo/neo-layout) baut `scripts/build-drivers.ps1` die Windows-Treiber mit; dafür braucht es Visual Studio mit den C++-Werkzeugen für x64, x86 und ARM64. Die Treiber werden reproduzierbar gebaut, gleicher Quelltext ergibt gleiche Dateien.
+
+Die ARM64-Version (`-Arch arm64`) wird bisher nur gebaut, nicht auf ARM-Hardware getestet.
+
+Die Version in D (`source/`) ist die Vorgängerin und dient als Referenz für das Tastenverhalten.
 
 ## Release
-Wenn ein Tag nach dem Schema `v*` im Repo ankommt, löst eine GitHub Action den Release aus. Auf Basis der `config.[layout].json` Dateien werden verschiedene vorkonfigurierte ZIP-Archive erstellt und ein Release-Draft angelegt. Der kann dann manuell bearbeitet und freigeschaltet werden.
+
+Kommt ein Tag nach dem Schema `v*` im Repository an, baut eine GitHub Action ZIP-Dateien, Setups und `SHA256SUMS` und legt einen Release-Entwurf an, der dann von Hand freigegeben wird.
 
 # Lizenzen
+
 ReNeo steht unter der GNU General Public License Version 3 (siehe `COPYING`). Mitgelieferte Komponenten Dritter:
 
-- [Cairo](https://www.cairographics.org/) (`cairo.dll`), lizenziert unter der GNU Lesser General Public License (LGPL) Version 2.1
+- die Windows-Treiber (kbdneo und Verwandte) aus dem [Neo-Projekt](https://neo-layout.org), GNU General Public License Version 3
 - `keysymdef.h` aus dem X.Org-Projekt, Lizenzhinweis in der Datei
 - `compose/en_US.module` aus dem X.Org-Projekt, weitere Compose-Module vom Neo-Projekt; `compose/klingon*.module` von Dennis Heidsiek unter CC-BY-SA 3.0 DE (Lizenzhinweise jeweils in den Dateien)
+- direkt genutzte Rust-Bibliotheken, jeweils unter MIT oder Apache-2.0 (ihre eigenen Abhängigkeiten stehen in `Cargo.lock`): `windows`, `windows-core`, `windows-numerics`, `windows-reactor` (Microsoft), `serde`, `serde_json`, `regex`, `fluent-bundle`, `unic-langid`

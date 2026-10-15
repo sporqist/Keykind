@@ -2,168 +2,200 @@
 
 > This is a modified version of [ReNeo](https://github.com/Rojetto/ReNeo), developed further at [sporqist/ReNeo](https://github.com/sporqist/ReNeo) since September 2026. All changes are documented in the Git history. Like the original, it is licensed under the GNU General Public License version 3 (see `COPYING`).
 
-ReNeo implements the [Neo keyboard layout](http://neo-layout.org/) and its relatives on Windows. There are two main modes of operation:
-1. *standalone mode*: ReNeo replaces all key events of the native layout (likely QWERTZ or QWERTY) with the desired Neo layout. You only need to run the ReNeo executable on system startup.
-2. *extension mode*: First, install a native Neo driver like [kbdneo](https://neo-layout.org/Einrichtung/kbdneo/). ReNeo then supplements all functions that can't be implemented in the native driver (capslock, navigation keys on layer 4, compose, ...).
+[**Hier klicken für Deutsch**](README.md)
 
-![ReNeo on-screen keyboard layer 1](docs/osk_screenshot.png "ReNeo On-Screen keyboard")
+ReNeo brings the [Neo keyboard layout](https://neo-layout.org/) and its relatives (Bone, NeoQwertz, KOY, AdNW, Mine, Noted, VOU, 3l) to Windows. There are two ways to use it:
+
+1. **ReNeo only** (*standalone mode*): ReNeo replaces the key presses of your normal layout (usually QWERTZ or QWERTY) with the chosen Neo layout. Nothing else needs to be installed.
+2. **With the Windows driver** (*extension mode*): a Neo driver such as kbdneo provides the layout, and ReNeo adds what the driver can't do on its own (Capslock, navigation keys on layer 4, compose, ...). With the driver, Neo also works on the sign-in screen and in games. ReNeo ships the drivers and installs them if you want.
+
+![ReNeo on-screen keyboard layer 1](docs/osk_screenshot.png "ReNeo on-screen keyboard")
 
 ## Installation
 
-1. *optional*: Install [kbdneo](https://neo-layout.org/Einrichtung/kbdneo/) normally
-2. Download [newest release](https://github.com/Rojetto/ReNeo/releases/latest) and unpack it, e.g. to `C:\Users\[USER]\ReNeo`. **If ReNeo should run with administrator rights** (so that it also works in elevated programs), unpack it to `C:\Program Files\ReNeo` instead: if an elevated program lives in a folder you can change without administrator rights, any other program can replace its files and gain administrator rights. Settings are then stored in `%APPDATA%\ReNeo`.
-3. Start `reneo.exe` oder [add it to the autostart list](docs/autostart.md). Use the tray icon to deactivate or quit the program.
-4. *optional*: [Tweak `config.json`](#general-configuration) (generated on first start)
+1. Download `ReNeo-Setup-<version>.exe` from the [releases page](https://github.com/sporqist/ReNeo/releases/latest) and run it.
+2. Choose the layout family (Neo, NeoQwertz, Bone, 3l or Noted). The setup installs to `C:\Program Files\ReNeo` and starts ReNeo with Windows, with administrator rights, so it also works in programs that run as administrator.
+3. On the first start, ReNeo guides you through four steps: layout, with or without the Windows driver, setup, try it out.
 
-*Update*
+ReNeo needs Windows 10 or 11. The settings window needs the Windows App Runtime, which current Windows versions include. Without it, `config.json` opens in an editor instead.
 
-Download new release and overwrite existing files with package contents. Because `config.json` isn't contained in the release package user settings are preserved.
+**Without installing:** there is also a ZIP file for each layout family. Unpack it, start `reneo.exe` and [add it to autostart](docs/autostart.md) if you like. If ReNeo should run with administrator rights, unpack it to `C:\Program Files\ReNeo`: when a program with administrator rights lives in a folder that any program can change, any program can replace its files and gain administrator rights that way. ReNeo warns you in that case.
 
-*Uninstallation*
+**Updates:** ReNeo looks for new versions by itself, once a week by default. Under "Updates" in the settings you choose how often (never, daily, weekly, monthly) and what happens then: only tell you, download and ask, install at the next start, or install right away. ReNeo only accepts a setup whose checksum is listed in the release.
 
-1. *optional*: Uninstall kbdneo according to Neo wiki tutorial
-2. Delete ReNeo directory and remove executable from autostart
+**Uninstalling:** through "Apps" in the Windows settings. The uninstaller asks whether to keep your settings.
+
+## Using ReNeo
+
+**Quick menu:** a click on the ReNeo icon in the notification area of the taskbar (left or right click, or with the keyboard) opens the quick menu:
+
+- a switch to turn ReNeo on and off, with its hotkey below (`Shift+Pause` by default). While ReNeo is paused, the header is yellow.
+- layout choice, on-screen keyboard and one-handed mode
+- the active layer and Mod4 lock
+- settings and quit
+- a line when an update is ready
+
+**Settings window:** all options, on pages for General, Layouts (with the Windows drivers), On-screen keyboard, Hotkeys, Blacklist, One-handed mode, Security and logs, Updates. Changes apply right away.
+
+**On-screen keyboard** (`M3+F1` or from the quick menu):
+
+- shows the active layer and pressed keys, finger zones in colour, light or dark to match Windows
+- **Tap to type**: type with the mouse, a finger or a pen, also with several fingers at once
+- **Move away** (`M3+F2`): moves out of the mouse pointer's way so it doesn't cover anything
+- **Click-through**: clicks go through the keyboard to the window below. Hold `Ctrl` to move it.
+- adjustable opacity, also when Windows' transparency effects are off
+- ISO or ANSI, ortholinear (straight columns), with or without number row and numpad
+- larger and smaller with buttons; position and size are kept
+- screen readers read the keys aloud and can use the buttons
 
 ## Features
 
-General:
-
-- Supports the layouts *Neo*, *Bone*, *NeoQwertz*, *Mine*, *AdNW*, *KOY*, [*VOU*](https://www.maximilian-schillinger.de/vou-layout.html), [*3l*](https://github.com/jackrosenthal/threelayout)
-- Use tray menu to switch between layouts
-- Capslock (both shift keys) and mod 4 lock (both mod 4 keys)
-- **On-screen keyboard**: Toggle using tray menu or with shortcut `M3+F1`. Switches between layers as modifiers are pressed.
-- *All* dead keys and compose combinations. These can be extended by users, all `.module` files in the `compose/` directory are loaded on startup.
+- Layouts *Neo*, *Bone*, *NeoQwertz*, *Mine*, *AdNW*, *KOY*, [*VOU*](https://www.maximilian-schillinger.de/vou-layout.html), [*3l*](https://github.com/jackrosenthal/threelayout), *Noted*; more can be added in `layouts.json`
+- Capslock (both Shift keys) and Mod4 lock (both Mod4 keys)
+- *All* dead keys and compose combinations. You can add your own: all `.module` files in the `compose/` folder are loaded at startup.
 - Special compose sequences
-    - Unicode input: `♫uu[codepoint hex]<space>` inserts unicode characters, e.g. `♫uu1f574<space>` → 🕴
-    - Roman numerals: `♫rn[zahl]<space>` for lower case, `♫RN[zahl]<space>` for upper case. Numbers must range between 1 and 3999. Example: `♫rn1970<space>` → ⅿⅽⅿⅼⅹⅹ, `♫RN1970<space>` → ⅯⅭⅯⅬⅩⅩ
-- `Shift+Pause` de(activates) the program
-- One-handed mode: If mode is enabled and space (default) is held, the whole keyboard is “mirored”. Toggle using tray menu or with shortcut `M3+F10`.
-- Additional layouts can be added or modified in `layouts.json`.
+    - Unicode input: `♫uu[codepoint hex]<space>` inserts a Unicode character. Example: `♫uu1f574<space>` → 🕴
+    - Roman numerals: `♫rn[number]<space>` for lowercase, `♫RN[number]<space>` for uppercase numerals between 1 and 3999. Example: `♫rn1970<space>` → ⅿⅽⅿⅼⅹⅹ, `♫RN1970<space>` → ⅯⅭⅯⅬⅩⅩ
+- One-handed mode: when it's on and the space bar is held, the keyboard is mirrored. Toggle it from the quick menu or with `M3+F10`.
+- Blacklist: ReNeo switches off in windows whose title matches the list (e.g. remote desktop, virtual machines, some games).
 
-As an extension to the native driver:
+In addition to the Windows driver:
 
-- Navigation keys on layer 4
-- If the native layout is recognized as Neo-related (`kbdneo.dll`, `kbdbone.dll`, `kbdgr2.dll`), ReNeo automatically switches to extension mode. Switching between layouts is possible as normal.
-- Improved compatibility with Qt and GTK applications. Workaround for [this bug](https://git.neo-layout.org/neo/neo-layout/issues/510).
-- Compose key `M3+Tab` does not send tab character to applications. Workaround for [this bug](https://git.neo-layout.org/neo/neo-layout/issues/397).
+- navigation keys on layer 4
+- when the active Windows layout is Neo-related (`kbdneo.dll`, `kbdbone.dll`, `kbdgr2.dll`, `kbdkoy.dll`, ...), ReNeo switches to extension mode by itself. Switching between layouts works as usual.
+- better compatibility with Qt and GTK programs. Workaround for [this bug](https://git.neo-layout.org/neo/neo-layout/issues/510).
+- the compose key `M3+Tab` no longer sends a Tab to the program. Workaround for [this bug](https://git.neo-layout.org/neo/neo-layout/issues/397).
+
+## Privacy
+
+ReNeo contains no tracking. Its only connection to the internet is the update check at GitHub, which you can turn off in the settings. As with any page request, GitHub sees your IP address.
+
+Everything else stays on your PC:
+
+- `reneo.exe` writes no log. The debug version `reneo_debug.exe` asks before it writes one to `%LOCALAPPDATA%\ReNeo\logs` and deletes it after a few days (adjustable). Keys that type text and window titles only appear as placeholders in it.
+- The **key record** (Settings › Security and logs) keeps the key presses of the last few minutes in memory, without letters: only special keys, timing and the active layer. It helps with glitches like a layer that stays on. It is only written to disk when you click "Save and open".
 
 ## Configuration
 
-ReNeo can be configured with two files.
+Most settings are in the settings window. They are stored in `config.json`, which you can also edit by hand: next to `reneo.exe`, or in `%APPDATA%\ReNeo\config.json` when the program folder isn't writable (as with an installation to `C:\Program Files`). After editing it by hand: Settings › About › "Reload config.json".
 
-### General Configuration
-
-`config.json` is usually located next to `reneo.exe`. If that directory is not writable (e.g. when installed to `C:\Program Files`), `%APPDATA%\ReNeo\config.json` is used instead.
-
-`config.json` contains the following options:
+`config.json` has the following options:
 
 - `"standaloneMode"`:
-    - `true` (default): ReNeo replaces the native layout (e.g. QWERTY) with the selected Neo layout. If the native layout is already Neo-related, ReNeo won't change the layout and instead automatically switch to extension mode.
-    - `false`: If the native layout is Neo-related, ReNeo will switch to extension mode. For all other layouts ReNeo deactivates automatically.
-- `"standaloneLayout"`: Layout used for standalone mode. Can also be selected via the tray menu.
-- `"language"`: Program language, `"german"` or `"english"`.
-- `"osk"`:
-    - `"numpad"`: Should on-screen keyboard show the numpad?
-    - `"numberRow"`: Should on-screen keyboard show the number row?
-    - `"theme"`: Color scheme for on-screen keyboard. `"Grey"`, `"NeoBlue"`, `"ColorClassic"`, `"ColorGreen"`
+    - `true` (default): the Windows layout (e.g. QWERTZ) is replaced with the chosen Neo layout. If the Windows layout is already Neo-related, ReNeo leaves it alone and switches to extension mode.
+    - `false`: with a Neo-related Windows layout ReNeo switches to extension mode, with any other layout it switches off.
+- `"standaloneLayout"`: the layout for standalone mode. Can also be chosen in the quick menu.
+- `"language"`: `"german"` or `"english"`.
+- `"updates"`:
+    - `"check"`: `"never"`, `"daily"`, `"weekly"` (default) or `"monthly"`
+    - `"action"`: `"notify"`, `"download"` (default: download and ask), `"installAtNextStart"` or `"installNow"`
+- `"osk"` (on-screen keyboard):
+    - `"numpad"`, `"numberRow"`: show the numpad and the number row
+    - `"theme"`: `"ColorClassic"` or `"ColorGreen"` show finger zones, `"Grey"` and `"NeoBlue"` don't
+    - `"appearance"`: `"system"` (default, like Windows), `"light"` or `"dark"`
     - `"layout"`: `"iso"` or `"ansi"`
+    - `"ortholinear"`: keys in straight columns
+    - `"opacity"`: from `0.2` to `1.0`
+    - `"homeMark"`: marking of the e and n keys: `"bar"`, `"nub"`, `"ring"` or `"underline"`
     - `"modifierNames"`: `"standard"` (M3, M4, ...) or `"three"` (Sym, Cur)
-- `"hotkeys"`: Hotkeys various program functions. Examples: `"Ctrl+Alt+F5"`, `"Shift+Alt+Key_A"`. Allowed modifiers are `Shift`, `Ctrl`, `Alt`, `Win`. The main key must be a VK from [this enumeration](https://github.com/Rojetto/ReNeo/blob/5bd304a7c42c768ed45813095ab5fbc69103773c/source/mapping.d#L17) based on [this Win32 documentation](https://docs.microsoft.com/en-us/windows/win32/inputdev/virtual-key-codes). If a value is `null`, no global hotkey will be registered.
-    - `"toggleActivation"`: Toggle ReNeo keyboard hook.
-    - `"toggleOSK"`: Toggle on-screen keyboard. In addition to this hotkey, `M3+F1` always works.
-    - `"toggleOneHandedMode"`: Toggle one-handed mode. Additionally, `M3+F10` always works.
-- `"blacklist"`: List of programs for which ReNeo should be deactivated automatically (e.g. X server, remote clients or games). A *RegEx* can be set with which the window title is compared. *Example*: Windows containing "emacs" or "Virtual Machine Manager" in their title should deactivate ReNeo. The config then is
+- `"hotkeys"`: hotkeys such as `"Ctrl+Alt+F5"`, `"Shift+Alt+Key_A"` or `"Win+A"`. Allowed modifiers are `Shift`, `Ctrl`, `Alt`, `Win`. `null` means no hotkey.
+    - `"toggleActivation"`: turn ReNeo on and off
+    - `"toggleOSK"`: open and close the on-screen keyboard. `M3+F1` always works as well.
+    - `"toggleOskEvade"`: make the on-screen keyboard move away. `M3+F2` always works as well.
+    - `"toggleOneHandedMode"`: one-handed mode. `M3+F10` always works as well.
+- `"blacklist"`: each entry is a regular expression for the window title. Example for windows with "emacs" or "Virtual Machine Manager" in the title:
 ```
 "blacklist": [
-    {
-        "windowTitle": "emacs"
-    },
-    {
-        "windowTitle": "Virtual Machine Manager"
-    }
+    { "windowTitle": "emacs" },
+    { "windowTitle": "Virtual Machine Manager" }
 ]
 ```
-- `"autoNumlock"`: Activate Numlock automatically? For optimal compatibility this should always be set to `true` if the keyboard has a real number pad. However, this may cause problems for laptops with a native number block located on the letter keys. In that case, disable this feature with `false`.
-- `"enableMod4Lock"`: Should Mod4-lock be enabled with `LM4+RM4`? Can be disabled to prevent activating the lock on accident.
-- `"warnUnprotectedInstallation"`: Warn if ReNeo runs with administrator rights, but its files can be changed without administrator rights (see [autostart](docs/autostart.md)).
-- `"debugLogRetentionDays"`: After how many days log files of the debug version (`reneo_debug.exe`) are deleted.
+- `"autoNumlock"`: turn Numlock on automatically. Keep it `true` for keyboards with a real numpad; on laptops with a numpad layer on the main keys it can be turned off with `false`.
+- `"enableMod4Lock"`: allow Mod4 lock with `LM4+RM4`. Can be turned off to avoid switching it on by accident.
+- `"warnUnprotectedInstallation"`: warn when ReNeo runs with administrator rights but its files can be changed without them.
+- `"debugLogRetentionDays"`: after how many days logs of the debug version are deleted.
 - `"filterNeoModifiers"`:
-    - `true` (false): Key events for M3 and M4 are filtered in extension mode so that other programs won't see these events. Workaround for [this Bug](https://git.neo-layout.org/neo/neo-layout/issues/510).
-    - `false`: Programs see M3/M4 events. Necessary if functions need to be bound in these applications.
+    - `true` (default): in extension mode, programs don't see M3 and M4. Workaround for [this bug](https://git.neo-layout.org/neo/neo-layout/issues/510).
+    - `false`: programs see M3 and M4, e.g. to assign their own shortcuts to them.
 - `"oneHandedMode"`:
-    - "`mirrorKey"`: Scancode of the key used to mirror the keyboard, set to space bar (`44`) by default.
-    - "`mirrorMap"`: Map of mirrored keys by scancode in the form of `"[original key]": "[mirrored key]"`. May have to be tweaked for ergonomic or matrix keyboards.
+    - `"mirrorKey"`: scancode of the mirror key, the space bar (`39`) by default.
+    - `"mirrorMap"`: which key is mirrored to which, by scancode: `"[original key]": "[mirrored key]"`. May need adjusting for ergonomic or matrix keyboards.
 
-### Modifying layouts
+### Customizing layouts
 
-Layouts can be added and modified in `layouts.json`. Every entry containst the following parameters:
+Layouts can be changed and added in `layouts.json`. Each entry has these parameters:
 
-- `"name"`: Name of the layout as displayed in the tray menu.
-- `"dllName"` (optional): Name of the respective native driver DLL. If there is none, this parameter may be ommitted.
-- `"modifiers"`: Scancodes of all modifiers, native modifiers also have to be mapped. A plus `+` character at the end of the scancode sets the extended bit, e.g. `36+` for the right shift key. Possible modifiers are `LShift`, `LCtrl`, `LAlt`, `LMod3`, `LMod4` (right variants as well) and the additional mod keys `Mod5` to `Mod9`.
-- `"layers"`: Modifier combinations for each layer. Layers are tested and runtime and the first one where all modifiers fit the set values is chosen.
-- `"capslockableKeys"`: Array of scancodes influenced by capslock. These are typically all letter keys.
-- `"map"`: The actual layout as an array for each scancode. Every array has as many entries as there are layers containing the following:
-    - `"keysym"`: X11 keysym, either from `keysymdef.h` or in the form of `U1234` for unicode characters. Used by compose.
-    - **either** `"vk"`: Windows virtual key from the enumeration `VKEY` in `mapping.d`. Only used for navigation keys and special key combos.
-    - **or** `"char"`: Unicode character that should be produced by this key.
-    - `"label"`: (optional) Label for on-screen keyboard. `"char"` value is used as a fallback.
-    - `"mods"`: (optional, exclusive to vk mappings) Modifiers that should be pressed (`true`) or released (`false`). Example: `"mods": {"LCtrl": true, "LAlt": true}`. Possible Modifiers are `LShift`, `RShift`, `LCtrl`, `RCtrl`, `LAlt`.
+- `"name"`: the layout's name as shown in the menu.
+- `"dllName"` (optional): name of the matching driver DLL, if there is one.
+- `"modifiers"`: scancodes of all modifiers, including the normal Windows modifiers. A `+` at the end sets the extended bit, e.g. `36+` for right Shift. Possible modifiers are `LShift`, `LCtrl`, `LAlt`, `LMod3`, `LMod4` (each also on the right) and `Mod5` to `Mod9`.
+- `"layers"`: the modifier combination of each layer. Layers are checked in order; the first one that matches applies.
+- `"capslockableKeys"`: scancodes affected by Capslock, usually all letters including "äöüß".
+- `"map"`: the layout itself, an array per scancode with one entry per layer:
+    - `"keysym"`: the key's X11 keysym, from `keysymdef.h` or as `U1234` for Unicode characters. Used for compose.
+    - **Either** `"vk"`: a Windows virtual key, only for navigation and control keys.
+    - **Or** `"char"`: the character the key types.
+    - `"label"` (optional): label on the on-screen keyboard, otherwise `"char"` is shown.
+    - `"mods"` (optional, only with `"vk"`): modifiers to press (`true`) or release (`false`). Example: `"mods": {"LCtrl": true, "LAlt": true}`. Possible are `LShift`, `RShift`, `LCtrl`, `RCtrl`, `LAlt`.
 
-The following procedure is recommended to create a new layout:
+A workflow that works well for a new layout:
 
-1. Copy an existing layout and change the name
-2. Re-order the letter key lines such that they correspond to the order on the keyboard read from the upper left to the lower right.
-3. Use block selection to select the scancodes of an existing layouts and copy them over the (now unordered) scancodes of the new layout.
-4. Use block selection to copy layers 3 and 4 of an existing layout to overwrite layers 3 and 4 of the new layout.
-5. Change `modifiers` und `capslockableKeys` as necessary.
+1. Copy an existing layout and rename it.
+2. Reorder the lines of the letter keys (from scancode `0C`) so they read from top left to bottom right in keyboard order.
+3. With block selection, copy the scancodes of an existing layout over the (now misordered) scancodes of the new one.
+4. With block selection, copy layers 3 and 4 of an existing layout over layers 3 and 4 of the new one.
+5. Adjust `modifiers` and `capslockableKeys` if needed.
 
-This results in layers 3 and 4 remaining as they were while the other layers permute according to the new letter layout.
+This keeps layers 3 and 4 in place while the other layers follow the new letter arrangement.
 
-The following regex can help with aligning the columns: `"[\dA-Fa-f]+\+?": *\[(\{.*?\}, *){5}\{`
+This regex helps align the columns: `"[\dA-Fa-f]+\+?": *\[(\{.*?\}, *){5}\{`
 
 # Virtual machines and remote desktop
-As soon as several nested operatings systems interoperate things get difficult. Because different VM software and remote desktop clients behave differently there is no universal solution. What follows is some general advice and a few tested configurations.
 
-For optimal compatibility, the *innermost* system should generally implement the alternative layout and all outer systems should be set to QWERTZ/QWERTY.
-In the case of virtual machines this means QWERTZ on the host and a Neo driver on the guest system.
-For remote desktop machines a local QWERTZ setup and a Neo driver on the remote system are recommended.
+As soon as operating systems run "inside" each other, alternative layouts almost always get tricky. VM programs and remote desktop clients behave differently, so there is no universal solution, only a basic rule and a few tested setups.
 
-If it turns out that programs work better without ReNeo, the offending programs can be added to the *blacklist* for ReNeo to automatically deactivate, see [configuration](#general-configuration).
+Basic rule: the *innermost* system handles the alternative layout, all outer systems run QWERTZ. For VMs that means QWERTZ on the host and the matching Neo driver in the guest; for remote desktop, QWERTZ locally and a Neo driver on the remote system.
 
-## WSL using VcXsrv as X server
+If a program works better without ReNeo, put it on the blacklist; ReNeo then switches off there automatically.
 
-Set Windows to QWERTZ (without ReNeo), then set the Neo layout in X11 using `setxkbmap`.
+## WSL with VcXsrv as X server
+
+Use QWERTZ in Windows (without ReNeo), then set the Neo layout in X11. For Neo the command is `setxkbmap de neo`; other layouts may need a matching xkbmap installed first.
 
 ## VirtualBox
 
-Set host to QWERTZ, then install Neo driver (e.g. ReNeo) in guest system.
+Use QWERTZ on the host, then install a Neo driver (e.g. ReNeo) in the guest.
 
 ## [Remote Desktop Manager](https://remotedesktopmanager.com/)
 
-Use ReNeo in standalone mode on the local system. Letters and (non-unicode) special characters are transmitted correctely to the remote system.
+Here ReNeo in standalone mode on the local system with QWERTZ on the remote system seems to work. At least letters and (non-Unicode) special characters arrive correctly.
 
 # For developers
-## Compilation
-ReNeo is written in D and uses `dub` for project configuration and compilation. The compiler is [LDC](https://github.com/ldc-developers/ldc) (e.g. `scoop install ldc`), linking requires Visual Studio or the Windows SDK.
-There are three build settings:
 
-1. Debug with `dub build`: In addition to debugging symbols, the generated executable opens instantiates a console to output debugging imformation.
-2. Debug and log with `dub build --build=debug-log`: This version is included in releases as `reneo_debug.exe`. After confirming a dialog, it writes a log to `%LOCALAPPDATA%\ReNeo\logs`, which is deleted after `debugLogRetentionDays` days. The log is meant to be safe to share in bug reports: keys that produce text, characters, compose input and window titles are replaced by placeholders (`debugWritelnPrivate`). It still shows when and how many keys were pressed. `dub test --build=unittest-log` checks that typed text doesn't end up in the log.
-3. Release with `dub build --build=release`: Optimizations are active and no console is instantiated.
+## Building
 
-Run the unit tests with `dub test`. Instead of sending key events to Windows, test builds record them, so the keyboard logic (layers, modifiers, compose) can be tested without side effects. Every push is built and tested by a GitHub action.
+ReNeo 2.0 is written in Rust (a workspace of three crates):
 
-The resource file `res/reneo.res` is built using `rc.exe` from the Windows SDK (x86 version, otherwise the generated res file won't work). The command ist `rc.exe reneo.rc`.
+- `crates/reneo-core`: everything that can be tested without Windows: layouts, compose, settings, texts (Fluent files in `locales/`) and the key handling logic.
+- `crates/reneo-win`: `reneo.exe` with the keyboard hook, quick menu, on-screen keyboard (Direct2D), driver management and updates.
+- `crates/reneo-settings`: the settings window, WinUI 3 through Microsoft's `windows-reactor`, as a separate program.
 
-Cairo DLL originates from https://github.com/preshing/cairo-windows. The D header files were generated from the C headers using [DStep](https://github.com/jacob-carlborg/dstep) and manually tweaked.
+Build with `cargo build`, test with `cargo test`. The `file-log` feature builds the debug version `reneo_debug.exe`: after asking, it writes a log that can be shared safely in bug reports, because typed text only appears as placeholders. `cargo test -p reneo-win --features file-log` checks this.
+
+`scripts/package-rust.ps1 -Installer` builds the ZIP files and, with [Inno Setup](https://jrsoftware.org/isinfo.php) (`iscc` on the PATH), the setup. With `-NeoLayout <path>` to a checkout of the [Neo repository](https://git.neo-layout.org/neo/neo-layout), `scripts/build-drivers.ps1` builds the Windows drivers too; this needs Visual Studio with the C++ tools for x64, x86 and ARM64. The drivers are built reproducibly: the same source gives the same files.
+
+The ARM64 version (`-Arch arm64`) is built but not yet tested on ARM hardware.
+
+The D version (`source/`) is the predecessor and serves as the reference for key handling behaviour.
 
 ## Release
-A tag of the form `v*` triggers a GitHub action to generate a release draft. Based on the different `config.[layout].json` files, several pre-configured ZIP archives are created.
+
+When a tag matching `v*` reaches the repository, a GitHub Action builds the ZIP files, setups and `SHA256SUMS` and creates a draft release, which is then published by hand.
 
 # Licenses
-ReNeo is licensed under the GNU General Public License version 3 (see `COPYING`). Included third party components:
 
-- [Cairo](https://www.cairographics.org/) (`cairo.dll`), licensed under the GNU Lesser General Public License (LGPL) version 2.1
+ReNeo is licensed under the GNU General Public License version 3 (see `COPYING`). Bundled third-party components:
+
+- the Windows drivers (kbdneo and relatives) from the [Neo project](https://neo-layout.org), GNU General Public License version 3
 - `keysymdef.h` from the X.Org project, license notice in the file
-- `compose/en_US.module` from the X.Org project, other compose modules from the Neo project; `compose/klingon*.module` by Dennis Heidsiek under CC-BY-SA 3.0 DE (license notices in the files)
+- `compose/en_US.module` from the X.Org project, more compose modules from the Neo project; `compose/klingon*.module` by Dennis Heidsiek under CC-BY-SA 3.0 DE (license notices in the files)
+- directly used Rust libraries, each under MIT or Apache-2.0 (their own dependencies are listed in `Cargo.lock`): `windows`, `windows-core`, `windows-numerics`, `windows-reactor` (Microsoft), `serde`, `serde_json`, `regex`, `fluent-bundle`, `unic-langid`
