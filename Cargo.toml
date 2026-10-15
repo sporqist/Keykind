@@ -1,12 +1,12 @@
 [workspace]
 resolver = "2"
-members  = ["crates/reneo-core", "crates/reneo-settings", "crates/reneo-win"]
+members  = ["crates/keykind-core", "crates/keykind-settings", "crates/keykind-win"]
 
 [workspace.package]
 version    = "2.0.0-dev"
 edition    = "2021"
 license    = "GPL-3.0-only"
-repository = "https://github.com/sporqist/ReNeo"
+repository = "https://github.com/sporqist/Keykind"
 
 [workspace.dependencies]
 serde      = { version = "1.0", features = ["derive"] }

@@ -1,0 +1,421 @@
+//! Settings: config.default.json (shipped) with the user's config.json on top.
+//!
+//! Ported from `initialize`, `parseHotkey` and `determineConfigDir` (source/app.d). Like the D version, the
+//! combined settings are written back to config.json, so users see every setting there.
+
+use std::collections::HashMap;
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+
+use regex::Regex;
+use serde_json::Value;
+
+use crate::keys::{vk, Scancode};
+use crate::layout::Shortcuts;
+use crate::localization::{text, Language, Text};
+use crate::osk::{HomeMark, OskOptions};
+use crate::update::{CheckInterval, UpdateAction};
+
+// ─── Hotkeys ───────────────────────────────────────────────────────────────────
+
+/// Modifier flags of `RegisterHotKey`
+pub mod hotkey_mods {
+    pub const ALT: u32 = 0x1;
+    pub const CONTROL: u32 = 0x2;
+    pub const SHIFT: u32 = 0x4;
+    pub const WIN: u32 = 0x8;
+    pub const NOREPEAT: u32 = 0x4000;
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Hotkey {
+    /// [`hotkey_mods`] flags, always including `NOREPEAT`
+    pub modifiers: u32,
+    pub vk: u16,
+}
+
+impl Hotkey {
+    /// Parses "Shift+Pause", "Ctrl+Alt+F12", "Win+A", case insensitive
+    pub fn parse(spec: &str, language: Language) -> Result<Hotkey, String> {
+        let mut modifiers = hotkey_mods::NOREPEAT;
+        let parts: Vec<&str> = spec.split('+').map(str::trim).collect();
+        let (key, mods) = parts.split_last().ok_or_else(|| text(language, Text::ErrorInvalidHotkeyKey, &[&spec]))?;
+        for part in mods {
+            modifiers |= match part.to_ascii_uppercase().as_str() {
+                "SHIFT" => hotkey_mods::SHIFT,
+                "CTRL" => hotkey_mods::CONTROL,
+                "ALT" => hotkey_mods::ALT,
+                "WIN" => hotkey_mods::WIN,
+                _ => return Err(text(language, Text::ErrorInvalidHotkeyModifier, &[part])),
+            };
+        }
+        let name = key.to_ascii_uppercase();
+        let code = vk::parse(&format!("VK_{name}"))
+            .or_else(|| vk::parse(&format!("VK_KEY_{name}")))
+            .ok_or_else(|| text(language, Text::ErrorInvalidHotkeyKey, &[key]))?;
+        Ok(Hotkey { modifiers, vk: code })
+    }
+
+    /// Label for menus, e.g. "Strg+Alt+F12"
+    pub fn label(&self, language: Language) -> String {
+        let mut label = String::new();
+        if self.modifiers & hotkey_mods::WIN != 0 {
+            label.push_str("Win+");
+        }
+        if self.modifiers & hotkey_mods::CONTROL != 0 {
+            label.push_str(language.ctrl_name());
+            label.push('+');
+        }
+        if self.modifiers & hotkey_mods::ALT != 0 {
+            label.push_str("Alt+");
+        }
+        if self.modifiers & hotkey_mods::SHIFT != 0 {
+            label.push_str("Shift+");
+        }
+        let name = vk::name(self.vk).unwrap_or("?");
+        let name = name.strip_prefix("KEY_").unwrap_or(name);
+        let mut chars = name.chars();
+        if let Some(first) = chars.next() {
+            label.push(first);
+            label.push_str(&chars.as_str().to_ascii_lowercase());
+        }
+        label
+    }
+}
+
+// ─── Settings ──────────────────────────────────────────────────────────────────
+
+#[derive(Clone, Debug, Default)]
+pub struct Hotkeys {
+    pub toggle_activation: Option<Hotkey>,
+    pub toggle_osk: Option<Hotkey>,
+    pub toggle_osk_evade: Option<Hotkey>,
+    pub toggle_one_handed_mode: Option<Hotkey>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Config {
+    pub standalone_mode: bool,
+    /// Name of the layout used in standalone mode
+    pub standalone_layout: String,
+    pub language: Language,
+    pub filter_neo_modifiers: bool,
+    pub auto_numlock: bool,
+    pub enable_mod4_lock: bool,
+    pub warn_unprotected_installation: bool,
+    /// Automatic updates: how often to look and what to do with a new version
+    pub update_check: CheckInterval,
+    pub update_action: UpdateAction,
+    pub debug_log_retention_days: u32,
+    pub osk: OskConfig,
+    pub hotkeys: Hotkeys,
+    /// The hook is bypassed in windows whose title matches one of these
+    pub blacklist: Vec<Regex>,
+    pub mirror_key: Scancode,
+    pub mirror_map: HashMap<Scancode, Scancode>,
+    /// Rules per keyboard (optional section)
+    pub keyboards: crate::keyboards::KeyboardRules,
+    /// Per layout name: shortcuts by letter or by position, overriding layouts.json (optional)
+    pub shortcuts: HashMap<String, Shortcuts>,
+}
+
+impl Config {
+    /// Reads the combined settings. Errors name the setting, in the configured language.
+    pub fn from_json(json: &Value) -> Result<Config, String> {
+        let language = json.get("language").and_then(Value::as_str).and_then(Language::parse).ok_or_else(|| invalid(Language::default(), "language"))?;
+        let get = |path: &str| -> Result<&Value, String> {
+            path.split('/').try_fold(json, |value, key| value.get(key)).ok_or_else(|| invalid(language, path))
+        };
+        let boolean = |path: &str| get(path)?.as_bool().ok_or_else(|| invalid(language, path));
+        let string = |path: &str| get(path)?.as_str().ok_or_else(|| invalid(language, path));
+        let scancode = |path: &str, value: &Value| {
+            value.as_str().and_then(|text| Scancode::parse(text).ok()).ok_or_else(|| invalid(language, path))
+        };
+        // A hotkey can be null: the user doesn't want one
+        let hotkey = |path: &str| -> Result<Option<Hotkey>, String> {
+            match get(path)? {
+                Value::Null => Ok(None),
+                Value::String(spec) => Hotkey::parse(spec, language).map(Some),
+                _ => Err(invalid(language, path)),
+            }
+        };
+
+        let mut blacklist = Vec::new();
+        for entry in get("blacklist")?.as_array().ok_or_else(|| invalid(language, "blacklist"))? {
+            let pattern = entry
+                .get("windowTitle")
+                .and_then(Value::as_str)
+                .ok_or_else(|| text(language, Text::ErrorBlacklistMustContainWindowTitle, &[]))?;
+            let regex = Regex::new(pattern).map_err(|e| text(language, Text::ErrorInvalidBlacklistPattern, &[&pattern, &e]))?;
+            blacklist.push(regex);
+        }
+
+        let mut mirror_map = HashMap::new();
+        let map = get("oneHandedMode/mirrorMap")?.as_object().ok_or_else(|| invalid(language, "oneHandedMode/mirrorMap"))?;
+        for (from, to) in map {
+            let from_scan = Scancode::parse(from).map_err(|_| invalid(language, "oneHandedMode/mirrorMap"))?;
+            mirror_map.insert(from_scan, scancode("oneHandedMode/mirrorMap", to)?);
+        }
+
+        let retention = get("debugLogRetentionDays")?.as_u64().and_then(|days| u32::try_from(days).ok());
+        Ok(Config {
+            standalone_mode: boolean("standaloneMode")?,
+            standalone_layout: string("standaloneLayout")?.to_string(),
+            language,
+            filter_neo_modifiers: boolean("filterNeoModifiers")?,
+            auto_numlock: boolean("autoNumlock")?,
+            enable_mod4_lock: boolean("enableMod4Lock")?,
+            warn_unprotected_installation: boolean("warnUnprotectedInstallation")?,
+            // Optional, like everything the D version doesn't know ("darkMenus" of the old tray menu is ignored)
+            update_check: match json.pointer("/updates/check") {
+                None => CheckInterval::default(),
+                Some(value) => value.as_str().and_then(CheckInterval::parse).ok_or_else(|| invalid(language, "updates/check"))?,
+            },
+            update_action: match json.pointer("/updates/action") {
+                None => UpdateAction::default(),
+                Some(value) => value.as_str().and_then(UpdateAction::parse).ok_or_else(|| invalid(language, "updates/action"))?,
+            },
+            debug_log_retention_days: retention.ok_or_else(|| invalid(language, "debugLogRetentionDays"))?,
+            osk: osk_config(get("osk")?, language)?,
+            hotkeys: Hotkeys {
+                toggle_activation: hotkey("hotkeys/toggleActivation")?,
+                toggle_osk: hotkey("hotkeys/toggleOSK")?,
+                toggle_osk_evade: hotkey("hotkeys/toggleOskEvade")?,
+                toggle_one_handed_mode: hotkey("hotkeys/toggleOneHandedMode")?,
+            },
+            blacklist,
+            mirror_key: scancode("oneHandedMode/mirrorKey", get("oneHandedMode/mirrorKey")?)?,
+            mirror_map,
+            keyboards: crate::keyboards::parse(json.get("keyboards"), &|path| invalid(language, path))?,
+            shortcuts: match json.get("shortcuts") {
+                None => HashMap::new(),
+                Some(value) => value
+                    .as_object()
+                    .ok_or_else(|| invalid(language, "shortcuts"))?
+                    .iter()
+                    .map(|(name, mode)| {
+                        let mode = mode.as_str().and_then(Shortcuts::parse).ok_or_else(|| invalid(language, &format!("shortcuts/{name}")))?;
+                        Ok((name.clone(), mode))
+                    })
+                    .collect::<Result<_, String>>()?,
+            },
+        })
+    }
+}
+
+/// Light or dark on-screen keyboard
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AppearanceSetting {
+    /// Follow the Windows setting for apps
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct OskConfig {
+    pub options: OskOptions,
+    pub appearance: AppearanceSetting,
+    /// How opaque the window is, from `MIN_OSK_OPACITY` to 1 (fully opaque, the default)
+    pub opacity: f32,
+}
+
+/// Below this the keyboard would be hard to find again
+pub const MIN_OSK_OPACITY: f32 = 0.2;
+
+/// The "osk" object. The D version reads the same keys and fails on values it doesn't know, so "theme" keeps its four
+/// D values: the coloured themes mean finger zones, the plain ones not. "appearance", "homeMark", "ortholinear" and
+/// "opacity" are
+/// new and optional, D ignores them.
+fn osk_config(json: &Value, language: Language) -> Result<OskConfig, String> {
+    let get = |key: &str| json.get(key).ok_or_else(|| invalid(language, &format!("osk/{key}")));
+    let boolean = |key: &str| get(key)?.as_bool().ok_or_else(|| invalid(language, &format!("osk/{key}")));
+    let string = |key: &str| get(key)?.as_str().ok_or_else(|| invalid(language, &format!("osk/{key}")));
+    let finger_zones = match string("theme")? {
+        "ColorClassic" | "ColorGreen" => true,
+        "Grey" | "NeoBlue" => false,
+        _ => return Err(invalid(language, "osk/theme")),
+    };
+    let iso = match string("layout")?.to_ascii_lowercase().as_str() {
+        "iso" => true,
+        "ansi" => false,
+        _ => return Err(invalid(language, "osk/layout")),
+    };
+    let three_modifier_names = match string("modifierNames")?.to_ascii_lowercase().as_str() {
+        "standard" => false,
+        "three" => true,
+        _ => return Err(invalid(language, "osk/modifierNames")),
+    };
+    let appearance = match json.get("appearance").and_then(Value::as_str).map(str::to_ascii_lowercase).as_deref() {
+        None | Some("system") => AppearanceSetting::System,
+        Some("light") => AppearanceSetting::Light,
+        Some("dark") => AppearanceSetting::Dark,
+        Some(_) => return Err(invalid(language, "osk/appearance")),
+    };
+    let ortholinear = match json.get("ortholinear") {
+        None => false,
+        Some(value) => value.as_bool().ok_or_else(|| invalid(language, "osk/ortholinear"))?,
+    };
+    let opacity = match json.get("opacity") {
+        None => 1.0,
+        Some(value) => value.as_f64().filter(|o| (f64::from(MIN_OSK_OPACITY)..=1.0).contains(o)).ok_or_else(|| invalid(language, "osk/opacity"))? as f32,
+    };
+    let home_mark = match json.get("homeMark").and_then(Value::as_str) {
+        None => HomeMark::default(),
+        Some(name) => HomeMark::parse(name).ok_or_else(|| invalid(language, "osk/homeMark"))?,
+    };
+    let options = OskOptions {
+        numpad: boolean("numpad")?,
+        number_row: boolean("numberRow")?,
+        iso,
+        ortholinear,
+        three_modifier_names,
+        finger_zones,
+        home_mark,
+        ..OskOptions::default()
+    };
+    Ok(OskConfig { options, appearance, opacity })
+}
+
+fn invalid(language: Language, path: &str) -> String {
+    text(language, Text::ErrorInvalidSetting, &[&path])
+}
+
+/// Copies the user's settings over the defaults, recursively for objects. The mirror map is replaced as a whole, so
+/// keys the user removed don't come back from the defaults.
+pub fn merge(user: &Value, defaults: &mut Value) {
+    let (Value::Object(user), Value::Object(defaults)) = (user, defaults) else { return };
+    for (key, value) in user {
+        match defaults.get_mut(key) {
+            Some(target) if value.is_object() && target.is_object() && key != "mirrorMap" => merge(value, target),
+            _ => {
+                defaults.insert(key.clone(), value.clone());
+            }
+        }
+    }
+}
+
+// ─── Files ─────────────────────────────────────────────────────────────────────
+
+/// Directory of the user's config.json. Portable installs keep it next to the executable. If that isn't possible
+/// (e.g. installed to Program Files without write access, #117), it lives in `%APPDATA%\Keykind` instead.
+pub fn config_dir(exe_dir: &Path, appdata: Option<&Path>) -> io::Result<PathBuf> {
+    locate_config_dir(exe_dir, appdata).map(|(dir, _)| dir)
+}
+
+/// Folder name in `%APPDATA%` (settings) and `%LOCALAPPDATA%` (logs, key records, updates)
+pub const APP_DIR: &str = "Keykind";
+/// The folder ReNeo, Keykind's old name, used in `%APPDATA%`
+pub const OLD_APP_DIR: &str = "ReNeo";
+
+/// Like [`config_dir`], and first copies the settings of ReNeo (Keykind's old name) if there are no Keykind settings
+/// yet. Also returns a line for the log if it copied or tried to.
+pub fn locate_config_dir(exe_dir: &Path, appdata: Option<&Path>) -> io::Result<(PathBuf, Option<String>)> {
+    let note = appdata.and_then(|appdata| migrate_old_settings(exe_dir, appdata));
+    let appdata_dir = appdata.unwrap_or(exe_dir).join(APP_DIR);
+    if exe_dir.join("config.json").is_file() {
+        return Ok((exe_dir.to_path_buf(), note));
+    }
+    if appdata_dir.join("config.json").is_file() {
+        return Ok((appdata_dir, note));
+    }
+    if is_dir_writable(exe_dir) {
+        return Ok((exe_dir.to_path_buf(), note));
+    }
+    fs::create_dir_all(&appdata_dir)?;
+    Ok((appdata_dir, note))
+}
+
+/// Copies config.json, user-layouts.json and user-compose from `%APPDATA%\ReNeo` to `%APPDATA%\Keykind`, if Keykind
+/// has no settings yet (neither next to the program nor in `%APPDATA%`) and ReNeo has. The old folder stays as it is.
+/// config.json is copied last, so an interrupted copy is tried again at the next start. `None` if there was nothing
+/// to do, else a line for the log.
+pub fn migrate_old_settings(exe_dir: &Path, appdata: &Path) -> Option<String> {
+    let (old, new) = (appdata.join(OLD_APP_DIR), appdata.join(APP_DIR));
+    if exe_dir.join("config.json").is_file() || new.join("config.json").is_file() || !old.join("config.json").is_file() {
+        return None;
+    }
+    let copy = || -> io::Result<()> {
+        fs::create_dir_all(&new)?;
+        if old.join(crate::user_layouts::LAYOUTS_FILE).is_file() {
+            fs::copy(old.join(crate::user_layouts::LAYOUTS_FILE), new.join(crate::user_layouts::LAYOUTS_FILE))?;
+        }
+        if old.join(crate::user_layouts::COMPOSE_DIR).is_dir() {
+            copy_dir(&old.join(crate::user_layouts::COMPOSE_DIR), &new.join(crate::user_layouts::COMPOSE_DIR))?;
+        }
+        fs::copy(old.join("config.json"), new.join("config.json")).map(|_| ())
+    };
+    Some(match copy() {
+        Ok(()) => format!("Copied the settings of ReNeo from {} to {} (the old folder is left as it is)", old.display(), new.display()),
+        Err(e) => format!("Could not copy the settings of ReNeo from {} to {}: {e}", old.display(), new.display()),
+    })
+}
+
+fn copy_dir(from: &Path, to: &Path) -> io::Result<()> {
+    fs::create_dir_all(to)?;
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        if entry.file_type()?.is_dir() {
+            copy_dir(&entry.path(), &to.join(entry.file_name()))?;
+        } else {
+            fs::copy(entry.path(), to.join(entry.file_name()))?;
+        }
+    }
+    Ok(())
+}
+
+fn is_dir_writable(dir: &Path) -> bool {
+    let probe = dir.join(".keykind_write_test");
+    fs::write(&probe, b"").is_ok() && fs::remove_file(&probe).is_ok()
+}
+
+#[derive(Debug)]
+pub struct Loaded {
+    pub config: Config,
+    /// Directory of config.json
+    pub dir: PathBuf,
+    /// Writing the combined config.json failed. Not fatal, settings just aren't persisted.
+    pub write_error: Option<String>,
+    /// There was no config.json yet: Keykind starts for the first time (and shows the onboarding)
+    pub first_start: bool,
+    /// The settings of ReNeo (Keykind's old name) were copied over, or that failed: a line for the log
+    pub migration: Option<String>,
+}
+
+/// Reads config.default.json from `exe_dir` and the user's config.json, and writes the combination back
+pub fn load(exe_dir: &Path, appdata: Option<&Path>) -> Result<Loaded, String> {
+    let (dir, migration) = locate_config_dir(exe_dir, appdata).map_err(|e| e.to_string())?;
+    let user_path = dir.join("config.json");
+    let user = if user_path.is_file() { Some(read_json(&user_path, Language::default())?) } else { None };
+    // The language for errors before the settings are known
+    let language = user
+        .as_ref()
+        .and_then(|user| user.get("language")?.as_str().and_then(Language::parse))
+        .unwrap_or_default();
+
+    let mut json = read_json(&exe_dir.join("config.default.json"), language)?;
+    if let Some(user) = &user {
+        merge(user, &mut json);
+    }
+    let write_error = write_json(&user_path, &json).err().map(|e| e.to_string());
+    Ok(Loaded { config: Config::from_json(&json)?, dir, write_error, first_start: user.is_none(), migration })
+}
+
+/// Reads a JSON file, with errors for users
+pub fn read_json(path: &Path, language: Language) -> Result<Value, String> {
+    let name = path.display();
+    let content = fs::read_to_string(path).map_err(|_| text(language, Text::ErrorPathDoesNotExist, &[&name]))?;
+    let file_name = path.file_name().map_or(name.to_string(), |n| n.to_string_lossy().into_owned());
+    serde_json::from_str(&content).map_err(|e| text(language, Text::ErrorWhileParsing, &[&file_name, &e]))
+}
+
+/// Writes JSON indented with four spaces, like the shipped files
+pub fn write_json(path: &Path, json: &Value) -> io::Result<()> {
+    let mut out = Vec::new();
+    let mut serializer = serde_json::Serializer::with_formatter(&mut out, serde_json::ser::PrettyFormatter::with_indent(b"    "));
+    serde::Serialize::serialize(json, &mut serializer).map_err(io::Error::other)?;
+    out.push(b'\n');
+    fs::write(path, out)
+}

@@ -1,4 +1,4 @@
-# ReNeo – deutsche Texte
+# Keykind – deutsche Texte
 #
 # Format: https://projectfluent.org/fluent/guide/
 # Jede Zeile "kennung = Text". Platzhalter wie { $hotkey } werden vom Programm gefüllt
@@ -8,7 +8,7 @@
 ## Tray-Menü
 
 menu-osk = &Bildschirmtastatur
-menu-development-version = ReNeo (Entwicklungsversion)
+menu-development-version = Keykind (Entwicklungsversion)
 
 ## Tooltip des Tray-Symbols
 
@@ -52,9 +52,9 @@ key-tab = Tabulator
 
 ## Protokoll der Debugversion
 
-log-consent-title = ReNeo-Debugversion
+log-consent-title = Keykind-Debugversion
 log-consent =
-    Dies ist die Debugversion von ReNeo. Sie kann für Fehlerberichte ein Diagnoseprotokoll schreiben nach:
+    Dies ist die Debugversion von Keykind. Sie kann für Fehlerberichte ein Diagnoseprotokoll schreiben nach:
     { $folder }
 
     Das Protokoll ist zum Teilen gedacht: Tasten, die Text erzeugen, getippte Zeichen, Compose-Eingaben und Fenstertitel werden durch Platzhalter ersetzt. Es zeigt aber weiterhin, wann und wie viele Tasten du gedrückt hast und welche Modifier und Sondertasten du benutzt hast.
@@ -68,14 +68,14 @@ log-consent =
 
 ## Sicherheit
 
-warning-security = ReNeo-Sicherheitswarnung
+warning-security = Keykind-Sicherheitswarnung
 warning-unprotected-installation =
-    ReNeo läuft mit Administratorrechten, aber seine Dateien können ohne Administratorrechte verändert werden:
+    Keykind läuft mit Administratorrechten, aber seine Dateien können ohne Administratorrechte verändert werden:
     { $path }
 
-    Jedes Programm, das du startest, könnte ReNeos Dateien oder Layouts austauschen und bei der nächsten Anmeldung Administratorrechte erlangen.
+    Jedes Programm, das du startest, könnte Keykinds Dateien oder Layouts austauschen und bei der nächsten Anmeldung Administratorrechte erlangen.
 
-    Verschiebe ReNeo in einen Ordner, den nur Administratoren ändern können, z. B. C:\Program Files\ReNeo. Deine Einstellungen liegen dann in %APPDATA%\ReNeo.
+    Verschiebe Keykind in einen Ordner, den nur Administratoren ändern können, z. B. C:\Program Files\Keykind. Deine Einstellungen liegen dann in %APPDATA%\Keykind.
 
     Wenn du das Risiko in Kauf nimmst, setze "warnUnprotectedInstallation" in config.json auf false.
 
@@ -89,16 +89,19 @@ error-invalid-blacklist-pattern =
     { $error }
 error-invalid-setting = Die Einstellung "{ $setting }" in config.json hat einen ungültigen Wert.
 error-occurred-while-starting =
-    ReNeo konnte nicht starten:
+    Keykind konnte nicht starten:
     { $error }
-error-while-initializing = ReNeo konnte nicht starten
+error-while-initializing = Keykind konnte nicht starten
+reneo-still-running =
+    ReNeo läuft noch. Keykind ist der neue Name von ReNeo und ersetzt es.
+    Beende ReNeo in seinem Tray-Menü und starte Keykind dann noch einmal.
 error-path-does-not-exist = { $path } wurde nicht gefunden.
 error-while-parsing =
     { $file } konnte nicht gelesen werden.
     { $error }
 
 ## Einstellungsfenster
-settings-title = ReNeo – Einstellungen
+settings-title = Keykind – Einstellungen
 nav-general = Allgemein
 nav-layouts = Layouts
 nav-osk = Bildschirmtastatur
@@ -110,9 +113,9 @@ nav-about = Info
 settings-load-failed = Einstellungen konnten nicht geladen werden
 settings-refused = Nicht gespeichert
 settings-applied = Gespeichert und sofort aktiv.
-settings-saved-not-running = Gespeichert. ReNeo läuft gerade nicht, die Änderung gilt ab dem nächsten Start.
+settings-saved-not-running = Gespeichert. Keykind läuft gerade nicht, die Änderung gilt ab dem nächsten Start.
 settings-mode = Modus
-settings-mode-standalone = Standalone: ReNeo ersetzt das Windows-Layout (z. B. QWERTZ)
+settings-mode-standalone = Standalone: Keykind ersetzt das Windows-Layout (z. B. QWERTZ)
 settings-mode-extension = Erweiterung: nur zusammen mit einem Neo-Treiber wie kbdneo
 settings-layout = Tastaturlayout
 settings-layout-note = Im Standalone-Modus, auch über das Tray-Menü wählbar
@@ -124,7 +127,7 @@ settings-auto-numlock = NumLock automatisch einschalten
 settings-auto-numlock-note = Bei Laptops mit Ziffernblock im Buchstabenfeld ausschalten
 settings-filter-neo = Mod3 und Mod4 vor Programmen verbergen
 settings-filter-neo-note = Hilft, wenn Qt- oder GTK-Programme falsche Zeichen bekommen
-settings-layouts-intro = ReNeo kennt diese Layouts. Eigene Layouts kannst du in layouts.json im Programmordner ergänzen.
+settings-layouts-intro = Keykind kennt diese Layouts. Eigene Layouts kannst du in layouts.json im Programmordner ergänzen.
 settings-layout-driver = Erweiterung für den Windows-Treiber { $driver }
 settings-layout-no-driver = Nur im Standalone-Modus
 settings-appearance = Darstellung
@@ -151,20 +154,20 @@ settings-hotkeys-intro = Leer lassen, wenn du kein Tastenkürzel möchtest. Beis
 settings-hotkey-activation = Aktivieren und Deaktivieren
 settings-hotkey-osk = Bildschirmtastatur
 settings-hotkey-one-handed = Einhandmodus
-settings-blacklist-intro = In Fenstern, deren Titel zu einem dieser Muster passt, schaltet sich ReNeo aus. Die Muster sind reguläre Ausdrücke.
+settings-blacklist-intro = In Fenstern, deren Titel zu einem dieser Muster passt, schaltet sich Keykind aus. Die Muster sind reguläre Ausdrücke.
 settings-blacklist-placeholder = z. B. ^Remotedesktop
 settings-blacklist-add = Hinzufügen
 settings-blacklist-remove = Entfernen
 settings-blacklist-empty = Keine Einträge
 settings-one-handed-intro = Halte die Leertaste, um die Tastatur zu spiegeln: so erreicht eine Hand alle Tasten. Ein- und ausschalten mit Mod3+F10 oder im Tray-Menü. Spiegeltaste und Zuordnung stehen in config.json unter "oneHandedMode".
 settings-warn-unprotected = Vor ungeschützter Installation warnen
-settings-warn-unprotected-note = Warnt, wenn ReNeo mit Administratorrechten aus einem Ordner läuft, den jedes Programm verändern kann
+settings-warn-unprotected-note = Warnt, wenn Keykind mit Administratorrechten aus einem Ordner läuft, den jedes Programm verändern kann
 settings-log-retention = Protokolle aufbewahren (Tage)
 settings-log-retention-note = Nur die Debugversion schreibt Protokolle, und nur nach Rückfrage
 settings-open-config = config.json im Editor öffnen
 settings-open-log-folder = Protokollordner öffnen
 settings-version = Version { $version }
-settings-license = ReNeo ist freie Software unter der GNU General Public License 3.0.
+settings-license = Keykind ist freie Software unter der GNU General Public License 3.0. Es baut auf ReNeo von Robert Heedt auf.
 settings-source = Quellcode auf GitHub
 settings-neo-website = Neo-Tastaturbelegungen
 settings-runtime-missing =
@@ -179,7 +182,7 @@ flyout-osk = Bildschirmtastatur
 flyout-one-handed = Einhandmodus
 flyout-back = Zurück
 flyout-settings = Einstellungen
-flyout-quit = ReNeo beenden
+flyout-quit = Keykind beenden
 flyout-mod4-lock-off = Mod4-Lock aus
 flyout-standalone = { $layout } · Standalone
 flyout-extension = { $layout } · Erweiterung
@@ -193,34 +196,34 @@ osk-larger = Bildschirmtastatur vergrößern
 osk-interactive = Klickbar
 settings-hotkey-osk-evade = Bildschirmtastatur ausweichen lassen
 osk-evade = Ausweichen
-driver-intro = Mit Windows-Treiber wird ein Layout zu einem echten Windows-Layout: es funktioniert dann auch auf dem Anmeldebildschirm, in Spielen und in Programmen mit Administratorrechten. ReNeo ergänzt, was der Treiber nicht kann. Treiber aus dem Neo-Projekt (GPL-3.0).
+driver-intro = Mit Windows-Treiber wird ein Layout zu einem echten Windows-Layout: es funktioniert dann auch auf dem Anmeldebildschirm, in Spielen und in Programmen mit Administratorrechten. Keykind ergänzt, was der Treiber nicht kann. Treiber aus dem Neo-Projekt (GPL-3.0).
 driver-current = gerade gewählt
 layout-own = eigenes Layout
 driver-file = Treiber { $file }
-driver-none-available = Läuft nur über ReNeo, für dieses Layout gibt es keinen Windows-Treiber
+driver-none-available = Läuft nur über Keykind, für dieses Layout gibt es keinen Windows-Treiber
 driver-state-active = Treiber aktiv
 driver-state-installed = Treiber installiert
 driver-state-none = ohne Treiber
 driver-state-unavailable = kein Treiber verfügbar
-driver-state-other = nicht von ReNeo installiert
+driver-state-other = nicht von Keykind installiert
 driver-state-leftover = Reste einer früheren Installation
 driver-state-problem = Problem gefunden
 driver-install = Treiber installieren
-driver-replace = Durch ReNeos Version ersetzen
+driver-replace = Durch Keykinds Version ersetzen
 driver-remove = Entfernen
 driver-check-files = Dateien
 driver-check-registered = In Windows registriert
 driver-check-list = In deiner Sprachliste
 driver-check-active = Gerade aktiv
 driver-files-ok = 64 und 32 Bit
-driver-files-other = eine andere Version als ReNeos
+driver-files-other = eine andere Version als Keykinds
 driver-files-missing32 = 32-Bit-Datei fehlt: ältere Programme tippen QWERTZ
 driver-files-missing = Treiberdatei fehlt
 driver-registered-as = als „{ $name }“
 driver-not-registered = nicht registriert
 driver-in-list = Win+Leertaste
 driver-not-in-list = nicht in der Liste
-driver-active = ReNeo ergänzt den Treiber
+driver-active = Keykind ergänzt den Treiber
 driver-not-active = nicht eingestellt
 driver-fix-files = Dateien ergänzen
 driver-fix-register = Registrieren
@@ -229,9 +232,9 @@ driver-installed = Installiert. Damit Programme, die schon laufen, den Treiber s
 driver-removed = Entfernt. Nach dem nächsten Abmelden ist der Treiber ganz weg.
 driver-failed = Das hat nicht geklappt
 driver-unknown = Der Treiberstatus konnte nicht gelesen werden
-onb-title = ReNeo einrichten
+onb-title = Keykind einrichten
 onb-step = Schritt { $step } von { $count }
-onb-welcome = Willkommen bei ReNeo
+onb-welcome = Willkommen bei Keykind
 onb-welcome-text = Welches Layout möchtest du tippen? Du kannst es später jederzeit ändern.
 onb-neo = In der heutigen Form seit 2010
 onb-bone = Neo-Familie, andere Buchstabenbelegung
@@ -242,15 +245,15 @@ onb-how = Wie soll Neo laufen?
 onb-with-driver = Mit Windows-Treiber (empfohlen)
 onb-with-driver-text = Neo funktioniert überall: auf dem Anmeldebildschirm, in Spielen und in Programmen mit Administratorrechten.
 onb-with-driver-note = Fragt einmal nach Administratorrechten. Danach einmal abmelden.
-onb-only-reneo = Nur ReNeo
-onb-only-reneo-text = Sofort startklar, ohne Neustart. Auf dem Anmeldebildschirm tippst du weiter QWERTZ.
-onb-only-reneo-note = Den Treiber kannst du später in den Einstellungen nachinstallieren.
-onb-setup = ReNeo wird eingerichtet
+onb-only-keykind = Nur Keykind
+onb-only-keykind-text = Sofort startklar, ohne Neustart. Auf dem Anmeldebildschirm tippst du weiter QWERTZ.
+onb-only-keykind-note = Den Treiber kannst du später in den Einstellungen nachinstallieren.
+onb-setup = Keykind wird eingerichtet
 onb-setup-text = Das dauert nur einen Moment.
 onb-saved = Layout gespeichert
 onb-driver-running = Treiber wird installiert, Windows fragt nach Administratorrechten …
 onb-driver-done = Treiber installiert und zur Sprachliste hinzugefügt
-onb-applied = ReNeo übernimmt die Einstellungen
+onb-applied = Keykind übernimmt die Einstellungen
 onb-retry = Nochmal versuchen
 onb-without-driver = Ohne Treiber weiter
 onb-try = Probier es aus
@@ -262,20 +265,20 @@ onb-sign-out-now = Jetzt abmelden
 onb-next = Weiter
 onb-back = Zurück
 onb-done = Fertig
-update-available = ReNeo { $version } ist da
-update-ready = Das Update ist bereit. ReNeo startet zum Installieren neu. Klicke hier, um es jetzt zu installieren.
+update-available = Keykind { $version } ist da
+update-ready = Das Update ist bereit. Keykind startet zum Installieren neu. Klicke hier, um es jetzt zu installieren.
 update-see-news = Klicke hier, um zu sehen, was neu ist.
 update-at-next-start = Das Update wird beim nächsten Start installiert.
 update-failed = Das Update konnte nicht installiert werden: { $error }
 nav-updates = Updates
 settings-update-check = Nach Updates suchen
-settings-update-check-note = ReNeo fragt dafür nur GitHub nach der neuesten Version. Über dich wird nichts gesendet.
+settings-update-check-note = Keykind fragt dafür nur GitHub nach der neuesten Version. Über dich wird nichts gesendet.
 settings-check-never = Nie
 settings-check-daily = Täglich
 settings-check-weekly = Wöchentlich
 settings-check-monthly = Monatlich
 settings-update-action = Neue Versionen
-settings-update-action-note = Es werden nur Updates des ReNeo-Projekts angenommen, geprüft mit ihrer Prüfsumme
+settings-update-action-note = Es werden nur Updates des Keykind-Projekts angenommen, geprüft mit ihrer Prüfsumme
 settings-action-notify = Nur Bescheid sagen
 settings-action-download = Herunterladen und vorher fragen
 settings-action-next-start = Beim nächsten Start installieren
@@ -293,14 +296,14 @@ update-last-check =
     }
 update-never-checked = noch nicht nachgesehen
 update-install-now = Jetzt installieren
-flyout-update = ReNeo { $version } ist bereit
+flyout-update = Keykind { $version } ist bereit
 settings-reload = config.json neu laden
 settings-osk-opacity = Deckkraft
 settings-osk-opacity-note = Wie stark die Bildschirmtastatur verdeckt, was hinter ihr liegt. Funktioniert auch, wenn die Transparenzeffekte von Windows ausgeschaltet sind.
 osk-click-through = Durchklicken
 osk-click-through-hint = Strg halten zum Verschieben
-driver-files-older = eine ältere Version von ReNeo
+driver-files-older = eine ältere Version von Keykind
 driver-update-files = Aktualisieren
 settings-key-record = Tastenverlauf
-settings-key-record-note = ReNeo merkt sich die Tastenanschläge der letzten Minuten, ohne Buchstaben: nur Sondertasten, Zeitpunkte und die aktive Ebene. Das hilft bei Fehlern wie einer Ebene, die hängen bleibt. Gespeichert wird nur, wenn du hier klickst.
+settings-key-record-note = Keykind merkt sich die Tastenanschläge der letzten Minuten, ohne Buchstaben: nur Sondertasten, Zeitpunkte und die aktive Ebene. Das hilft bei Fehlern wie einer Ebene, die hängen bleibt. Gespeichert wird nur, wenn du hier klickst.
 settings-key-record-save = Speichern und öffnen

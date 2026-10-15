@@ -1,0 +1,13 @@
+//! Links the program icon (res/settings.rc, the same tile as keykind.exe). The compiled res/settings.res is tracked,
+//! so no resource compiler is needed to build.
+
+use std::path::Path;
+
+fn main() {
+    let res = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../res/settings.res");
+    println!("cargo:rerun-if-changed={}", res.display());
+    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+        // link.exe takes .res files as input
+        println!("cargo:rustc-link-arg-bins={}", res.display());
+    }
+}

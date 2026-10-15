@@ -1,4 +1,4 @@
-# ReNeo – English texts
+# Keykind – English texts
 #
 # Format: https://projectfluent.org/fluent/guide/
 # Each line is "id = text". Placeholders like { $hotkey } are filled in by the program and
@@ -8,7 +8,7 @@
 ## Tray menu
 
 menu-osk = &On-Screen Keyboard
-menu-development-version = ReNeo (development build)
+menu-development-version = Keykind (development build)
 
 ## Tray icon tooltip
 
@@ -52,9 +52,9 @@ key-tab = Tab
 
 ## Debug version log
 
-log-consent-title = ReNeo debug version
+log-consent-title = Keykind debug version
 log-consent =
-    This is the debug version of ReNeo. It can write a diagnostic log for bug reports to:
+    This is the debug version of Keykind. It can write a diagnostic log for bug reports to:
     { $folder }
 
     The log is meant to be safe to share: keys that produce text, typed characters, compose input and window titles are replaced by placeholders. It still shows when and how many keys you pressed, and which modifiers and special keys you used.
@@ -68,14 +68,14 @@ log-consent =
 
 ## Security
 
-warning-security = ReNeo security warning
+warning-security = Keykind security warning
 warning-unprotected-installation =
-    ReNeo runs with administrator rights, but its files can be changed without administrator rights:
+    Keykind runs with administrator rights, but its files can be changed without administrator rights:
     { $path }
 
-    Any program you run could replace ReNeo's files or layouts and gain administrator rights at your next logon.
+    Any program you run could replace Keykind's files or layouts and gain administrator rights at your next logon.
 
-    Move ReNeo to a folder that only administrators can change, e.g. C:\Program Files\ReNeo. Your settings are then stored in %APPDATA%\ReNeo.
+    Move Keykind to a folder that only administrators can change, e.g. C:\Program Files\Keykind. Your settings are then stored in %APPDATA%\Keykind.
 
     If you accept the risk, set "warnUnprotectedInstallation" to false in config.json.
 
@@ -89,16 +89,19 @@ error-invalid-blacklist-pattern =
     { $error }
 error-invalid-setting = The setting "{ $setting }" in config.json has an invalid value.
 error-occurred-while-starting =
-    ReNeo couldn't start:
+    Keykind couldn't start:
     { $error }
-error-while-initializing = ReNeo couldn't start
+error-while-initializing = Keykind couldn't start
+reneo-still-running =
+    ReNeo is still running. Keykind is ReNeo's new name and replaces it.
+    Quit ReNeo in its tray menu, then start Keykind again.
 error-path-does-not-exist = { $path } wasn't found.
 error-while-parsing =
     { $file } couldn't be read.
     { $error }
 
 ## Settings window
-settings-title = ReNeo settings
+settings-title = Keykind settings
 nav-general = General
 nav-layouts = Layouts
 nav-osk = On-screen keyboard
@@ -110,9 +113,9 @@ nav-about = About
 settings-load-failed = The settings could not be loaded
 settings-refused = Not saved
 settings-applied = Saved and active right away.
-settings-saved-not-running = Saved. ReNeo isn't running right now, the change applies from its next start.
+settings-saved-not-running = Saved. Keykind isn't running right now, the change applies from its next start.
 settings-mode = Mode
-settings-mode-standalone = Standalone: ReNeo replaces the Windows layout (e.g. QWERTZ)
+settings-mode-standalone = Standalone: Keykind replaces the Windows layout (e.g. QWERTZ)
 settings-mode-extension = Extension: only together with a Neo driver like kbdneo
 settings-layout = Keyboard layout
 settings-layout-note = In standalone mode, also in the tray menu
@@ -124,7 +127,7 @@ settings-auto-numlock = Turn on NumLock automatically
 settings-auto-numlock-note = Turn off on laptops with a numpad inside the letter keys
 settings-filter-neo = Hide Mod3 and Mod4 from programs
 settings-filter-neo-note = Helps when Qt or GTK programs get the wrong characters
-settings-layouts-intro = ReNeo knows these layouts. You can add your own in layouts.json in the program folder.
+settings-layouts-intro = Keykind knows these layouts. You can add your own in layouts.json in the program folder.
 settings-layout-driver = Extension for the Windows driver { $driver }
 settings-layout-no-driver = Standalone mode only
 settings-appearance = Appearance
@@ -151,20 +154,20 @@ settings-hotkeys-intro = Leave empty if you don't want a shortcut. Examples: Shi
 settings-hotkey-activation = Activate and deactivate
 settings-hotkey-osk = On-screen keyboard
 settings-hotkey-one-handed = One-handed mode
-settings-blacklist-intro = ReNeo switches off in windows whose title matches one of these patterns. The patterns are regular expressions.
+settings-blacklist-intro = Keykind switches off in windows whose title matches one of these patterns. The patterns are regular expressions.
 settings-blacklist-placeholder = e.g. ^Remote Desktop
 settings-blacklist-add = Add
 settings-blacklist-remove = Remove
 settings-blacklist-empty = No entries
 settings-one-handed-intro = Hold the space bar to mirror the keyboard, so one hand reaches all keys. Switch it on and off with Mod3+F10 or in the tray menu. The mirror key and the mapping are in config.json under "oneHandedMode".
 settings-warn-unprotected = Warn about an unprotected installation
-settings-warn-unprotected-note = Warns when ReNeo runs with administrator rights from a folder any program can change
+settings-warn-unprotected-note = Warns when Keykind runs with administrator rights from a folder any program can change
 settings-log-retention = Keep logs (days)
 settings-log-retention-note = Only the debug version writes logs, and only after asking
 settings-open-config = Open config.json in an editor
 settings-open-log-folder = Open log folder
 settings-version = Version { $version }
-settings-license = ReNeo is free software under the GNU General Public License 3.0.
+settings-license = Keykind is free software under the GNU General Public License 3.0. It builds on ReNeo by Robert Heedt.
 settings-source = Source code on GitHub
 settings-neo-website = Neo keyboard layouts
 settings-runtime-missing =
@@ -179,7 +182,7 @@ flyout-osk = On-screen keyboard
 flyout-one-handed = One-handed mode
 flyout-back = Back
 flyout-settings = Settings
-flyout-quit = Quit ReNeo
+flyout-quit = Quit Keykind
 flyout-mod4-lock-off = Mod4 lock off
 flyout-standalone = { $layout } · Standalone
 flyout-extension = { $layout } · Extension
@@ -193,34 +196,34 @@ osk-larger = Make the on-screen keyboard larger
 osk-interactive = Tap to type
 settings-hotkey-osk-evade = On-screen keyboard moves away
 osk-evade = Move away
-driver-intro = With its Windows driver, a layout becomes a real Windows layout: it then also works on the sign-in screen, in games and in programs running as administrator. ReNeo adds what the driver can't do. Drivers from the Neo project (GPL-3.0).
+driver-intro = With its Windows driver, a layout becomes a real Windows layout: it then also works on the sign-in screen, in games and in programs running as administrator. Keykind adds what the driver can't do. Drivers from the Neo project (GPL-3.0).
 driver-current = selected
 layout-own = your own layout
 driver-file = Driver { $file }
-driver-none-available = Runs through ReNeo only, there is no Windows driver for this layout
+driver-none-available = Runs through Keykind only, there is no Windows driver for this layout
 driver-state-active = Driver active
 driver-state-installed = Driver installed
 driver-state-none = no driver
 driver-state-unavailable = no driver available
-driver-state-other = not installed by ReNeo
+driver-state-other = not installed by Keykind
 driver-state-leftover = leftovers of an earlier install
 driver-state-problem = problem found
 driver-install = Install driver
-driver-replace = Replace with ReNeo's version
+driver-replace = Replace with Keykind's version
 driver-remove = Remove
 driver-check-files = Files
 driver-check-registered = Registered in Windows
 driver-check-list = In your language list
 driver-check-active = Active now
 driver-files-ok = 64 and 32 bit
-driver-files-other = a different version than ReNeo's
+driver-files-other = a different version than Keykind's
 driver-files-missing32 = 32-bit file missing: older programs type QWERTZ
 driver-files-missing = driver file missing
 driver-registered-as = as “{ $name }”
 driver-not-registered = not registered
 driver-in-list = Win+Space
 driver-not-in-list = not in the list
-driver-active = ReNeo complements the driver
+driver-active = Keykind complements the driver
 driver-not-active = not selected
 driver-fix-files = Restore files
 driver-fix-register = Register
@@ -229,9 +232,9 @@ driver-installed = Installed. Sign out once so programs that are already running
 driver-removed = Removed. After you next sign out, the driver is gone completely.
 driver-failed = That didn't work
 driver-unknown = The driver status couldn't be read
-onb-title = Set up ReNeo
+onb-title = Set up Keykind
 onb-step = Step { $step } of { $count }
-onb-welcome = Welcome to ReNeo
+onb-welcome = Welcome to Keykind
 onb-welcome-text = Which layout do you want to type? You can change it any time later.
 onb-neo = In its current form since 2010
 onb-bone = Neo family, different letter positions
@@ -242,15 +245,15 @@ onb-how = How should Neo run?
 onb-with-driver = With the Windows driver (recommended)
 onb-with-driver-text = Neo works everywhere: on the sign-in screen, in games and in programs running as administrator.
 onb-with-driver-note = Asks for administrator rights once. Sign out once afterwards.
-onb-only-reneo = ReNeo only
-onb-only-reneo-text = Ready right away, no restart. On the sign-in screen you keep typing QWERTZ.
-onb-only-reneo-note = You can install the driver later in the settings.
-onb-setup = Setting up ReNeo
+onb-only-keykind = Keykind only
+onb-only-keykind-text = Ready right away, no restart. On the sign-in screen you keep typing QWERTZ.
+onb-only-keykind-note = You can install the driver later in the settings.
+onb-setup = Setting up Keykind
 onb-setup-text = This only takes a moment.
 onb-saved = Layout saved
 onb-driver-running = Installing the driver, Windows asks for administrator rights …
 onb-driver-done = Driver installed and added to the language list
-onb-applied = ReNeo applies the settings
+onb-applied = Keykind applies the settings
 onb-retry = Try again
 onb-without-driver = Continue without driver
 onb-try = Try it out
@@ -262,20 +265,20 @@ onb-sign-out-now = Sign out now
 onb-next = Next
 onb-back = Back
 onb-done = Done
-update-available = ReNeo { $version } is here
-update-ready = The update is ready. ReNeo restarts to install it. Click here to install it now.
+update-available = Keykind { $version } is here
+update-ready = The update is ready. Keykind restarts to install it. Click here to install it now.
 update-see-news = Click here to see what's new.
-update-at-next-start = The update is installed the next time ReNeo starts.
+update-at-next-start = The update is installed the next time Keykind starts.
 update-failed = The update couldn't be installed: { $error }
 nav-updates = Updates
 settings-update-check = Look for updates
-settings-update-check-note = ReNeo only asks GitHub for the newest version. Nothing about you is sent.
+settings-update-check-note = Keykind only asks GitHub for the newest version. Nothing about you is sent.
 settings-check-never = Never
 settings-check-daily = Daily
 settings-check-weekly = Weekly
 settings-check-monthly = Monthly
 settings-update-action = New versions
-settings-update-action-note = Only updates from the ReNeo project are accepted, checked against their checksum
+settings-update-action-note = Only updates from the Keykind project are accepted, checked against their checksum
 settings-action-notify = Just let me know
 settings-action-download = Download and ask first
 settings-action-next-start = Install at the next start
@@ -293,14 +296,14 @@ update-last-check =
     }
 update-never-checked = not checked yet
 update-install-now = Install now
-flyout-update = ReNeo { $version } is ready
+flyout-update = Keykind { $version } is ready
 settings-reload = Reload config.json
 settings-osk-opacity = Opacity
 settings-osk-opacity-note = How much the on-screen keyboard covers what's behind it. Works even with Windows' transparency effects turned off.
 osk-click-through = Click-through
 osk-click-through-hint = Hold Ctrl to move
-driver-files-older = an older version from ReNeo
+driver-files-older = an older version from Keykind
 driver-update-files = Update
 settings-key-record = Key record
-settings-key-record-note = ReNeo keeps the key presses of the last few minutes in memory, without letters: only special keys, timing and the active layer. It helps with glitches like a layer that stays on. It's only saved when you click here.
+settings-key-record-note = Keykind keeps the key presses of the last few minutes in memory, without letters: only special keys, timing and the active layer. It helps with glitches like a layer that stays on. It's only saved when you click here.
 settings-key-record-save = Save and open

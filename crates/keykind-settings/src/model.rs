@@ -1,0 +1,228 @@
+//! The settings shown in the window, read from and written to config.json.
+//!
+//! Plain Rust without WinUI, so it can be tested and later shared with the macOS settings window. Like Keykind itself,
+//! it works on config.default.json with the user's config.json merged on top, and writes the combination back. Every
+//! change is checked with Keykind's own rules first ([`Config::from_json`]), so the window never writes a config.json
+//! that Keykind would refuse.
+
+use std::path::{Path, PathBuf};
+
+use keykind_core::config::{self, Config};
+use keykind_core::localization::Language;
+use keykind_core::user_layouts;
+use serde_json::Value;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LayoutInfo {
+    pub name: String,
+    /// Driver of the native Neo layout, for extension mode
+    pub dll_name: Option<String>,
+    /// From the user's user-layouts.json (an imported layout), not shipped with Keykind
+    pub own: bool,
+}
+
+pub struct Settings {
+    /// The combined settings as written to config.json
+    json: Value,
+    config: Config,
+    path: PathBuf,
+    pub layouts: Vec<LayoutInfo>,
+}
+
+impl Settings {
+    /// Loads the settings like Keykind does: defaults from `data_dir`, the user's config.json from the config folder
+    pub fn load(data_dir: &Path, appdata: Option<&Path>) -> Result<Settings, String> {
+        let dir = config::config_dir(data_dir, appdata).map_err(|e| e.to_string())?;
+        let path = dir.join("config.json");
+        let mut json = config::read_json(&data_dir.join("config.default.json"), Language::default())?;
+        if path.is_file() {
+            config::merge(&config::read_json(&path, Language::default())?, &mut json);
+        }
+        let config = Config::from_json(&json)?;
+        let layouts_json = config::read_json(&data_dir.join("layouts.json"), config.language)?;
+        let info = |layout: &Value, own: bool| {
+            let name = layout["name"].as_str()?.to_string();
+            Some(LayoutInfo { name, dll_name: layout["dllName"].as_str().map(str::to_string), own })
+        };
+        let mut layouts: Vec<LayoutInfo> =
+            layouts_json["layouts"].as_array().map(|layouts| layouts.iter().filter_map(|layout| info(layout, false)).collect()).unwrap_or_default();
+        // The user's own layouts, named like Keykind names them. A broken file is left to Keykind to report.
+        if let Ok(Some(text)) = user_layouts::read(&dir) {
+            if let Ok(own) = user_layouts::own_entries(&user_layouts::names(&layouts_json), &text) {
+                layouts.extend(own.iter().filter_map(|layout| info(layout, true)));
+            }
+        }
+        Ok(Settings { json, config, path, layouts })
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// The settings as Keykind reads them
+    pub fn config(&self) -> &Config {
+        &self.config
+    }
+
+    pub fn language(&self) -> Language {
+        self.config.language
+    }
+
+    /// The raw value at a JSON pointer like "/osk/numpad"
+    pub fn value(&self, pointer: &str) -> &Value {
+        self.json.pointer(pointer).unwrap_or(&Value::Null)
+    }
+
+    pub fn flag(&self, pointer: &str) -> bool {
+        self.value(pointer).as_bool().unwrap_or(false)
+    }
+
+    pub fn string(&self, pointer: &str) -> &str {
+        self.value(pointer).as_str().unwrap_or_default()
+    }
+
+    pub fn standalone_layout(&self) -> Option<usize> {
+        self.layouts.iter().position(|layout| layout.name == self.config.standalone_layout)
+    }
+
+    /// Sets the value at a JSON pointer and saves, if Keykind accepts the result. Returns whether anything changed:
+    /// controls report their initial state as a change too, which must not write anything. Errors are for the user.
+    pub fn set(&mut self, pointer: &str, value: Value) -> Result<bool, String> {
+        let mut candidate = self.json.clone();
+        set_pointer(&mut candidate, pointer, value);
+        if candidate == self.json {
+            return Ok(false);
+        }
+        let config = Config::from_json(&candidate)?;
+        config::write_json(&self.path, &candidate).map_err(|e| format!("{}: {e}", self.path.display()))?;
+        self.json = candidate;
+        self.config = config;
+        Ok(true)
+    }
+
+    pub fn set_standalone_layout(&mut self, index: usize) -> Result<bool, String> {
+        let name = self.layouts.get(index).ok_or("unknown layout")?.name.clone();
+        self.set("/standaloneLayout", Value::String(name))
+    }
+
+    /// Window title patterns of the blacklist
+    pub fn blacklist(&self) -> Vec<String> {
+        self.value("/blacklist")
+            .as_array()
+            .map(|entries| entries.iter().filter_map(|e| e["windowTitle"].as_str().map(str::to_string)).collect())
+            .unwrap_or_default()
+    }
+
+    pub fn add_to_blacklist(&mut self, pattern: &str) -> Result<bool, String> {
+        let mut entries = self.value("/blacklist").as_array().cloned().unwrap_or_default();
+        entries.push(serde_json::json!({ "windowTitle": pattern }));
+        self.set("/blacklist", Value::Array(entries))
+    }
+
+    pub fn remove_from_blacklist(&mut self, index: usize) -> Result<bool, String> {
+        let mut entries = self.value("/blacklist").as_array().cloned().unwrap_or_default();
+        if index < entries.len() {
+            entries.remove(index);
+        }
+        self.set("/blacklist", Value::Array(entries))
+    }
+}
+
+/// Sets a value at a JSON pointer, creating objects on the way
+fn set_pointer(json: &mut Value, pointer: &str, value: Value) {
+    let mut target = json;
+    let keys: Vec<&str> = pointer.split('/').skip(1).collect();
+    for (i, key) in keys.iter().enumerate() {
+        if !target.is_object() {
+            *target = Value::Object(Default::default());
+        }
+        let object = target.as_object_mut().expect("just made an object");
+        if i == keys.len() - 1 {
+            object.insert((*key).to_string(), value);
+            return;
+        }
+        target = object.entry((*key).to_string()).or_insert(Value::Object(Default::default()));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    fn program_folder(name: &str) -> PathBuf {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let dir = std::env::temp_dir().join(format!("keykind_settings_test_{name}_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        for file in ["config.default.json", "layouts.json"] {
+            fs::copy(repo.join(file), dir.join(file)).unwrap();
+        }
+        dir
+    }
+
+    #[test]
+    fn changes_are_written_to_config_json() {
+        let dir = program_folder("write");
+        fs::write(dir.join("config.json"), r#"{ "standaloneLayout": "Bone" }"#).unwrap();
+
+        let mut settings = Settings::load(&dir, None).unwrap();
+        assert!(settings.layouts.iter().any(|layout| layout.name == "Noted" && layout.dll_name.as_deref() == Some("kbdnoted.dll")));
+        assert_eq!(settings.standalone_layout().map(|i| settings.layouts[i].name.as_str()), Some("Bone"));
+        assert!(settings.flag("/autoNumlock"));
+
+        // Setting the current value changes nothing and writes nothing
+        let before = fs::read_to_string(dir.join("config.json")).unwrap();
+        assert!(!settings.set("/autoNumlock", Value::Bool(true)).unwrap());
+        assert_eq!(fs::read_to_string(dir.join("config.json")).unwrap(), before);
+        assert!(settings.set("/autoNumlock", Value::Bool(false)).unwrap());
+        settings.set("/osk/homeMark", Value::String("ring".into())).unwrap();
+        settings.set("/hotkeys/toggleOSK", Value::String("Ctrl+Alt+F12".into())).unwrap();
+        settings.add_to_blacklist("^Remote Desktop").unwrap();
+        let neo = settings.layouts.iter().position(|layout| layout.name == "Neo").unwrap();
+        settings.set_standalone_layout(neo).unwrap();
+
+        // What Keykind reads at its next start or reload
+        let config = config::load(&dir, None).unwrap().config;
+        assert!(!config.auto_numlock);
+        assert_eq!(config.standalone_layout, "Neo");
+        assert_eq!(config.osk.options.home_mark, keykind_core::osk::HomeMark::Ring);
+        assert_eq!(config.hotkeys.toggle_osk.map(|h| h.vk), Some(0x7B));
+        assert!(config.blacklist[0].is_match("Remote Desktop Connection"));
+
+        settings.remove_from_blacklist(0).unwrap();
+        assert!(settings.blacklist().is_empty());
+        assert!(settings.set_standalone_layout(999).is_err());
+
+        // The user's own layouts are listed after the shipped ones and marked
+        fs::write(dir.join(user_layouts::LAYOUTS_FILE), r#"{ "layouts": [{ "name": "Neo" }, { "name": "Tiny Own" }] }"#).unwrap();
+        let settings = Settings::load(&dir, None).unwrap();
+        let own: Vec<&str> = settings.layouts.iter().filter(|layout| layout.own).map(|layout| layout.name.as_str()).collect();
+        assert_eq!(own, ["Neo (2)", "Tiny Own"]);
+        assert!(!settings.layouts[0].own);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn invalid_changes_are_refused_and_not_saved() {
+        let dir = program_folder("refuse");
+        let mut settings = Settings::load(&dir, None).unwrap();
+        let before = fs::read_to_string(dir.join("config.default.json")).unwrap();
+
+        assert!(settings.set("/hotkeys/toggleOSK", Value::String("Hyper+F1".into())).unwrap_err().contains("Hyper"));
+        assert!(settings.add_to_blacklist("(").is_err());
+        // Nothing was written, and the settings in memory are unchanged
+        assert!(!dir.join("config.json").exists());
+        assert!(settings.blacklist().is_empty());
+        assert_eq!(fs::read_to_string(dir.join("config.default.json")).unwrap(), before);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn invalid_settings_are_not_shown() {
+        let dir = program_folder("invalid");
+        fs::write(dir.join("config.json"), r#"{ "autoNumlock": "yes" }"#).unwrap();
+        assert!(Settings::load(&dir, None).err().unwrap().contains("autoNumlock"));
+        fs::remove_dir_all(dir).unwrap();
+    }
+}

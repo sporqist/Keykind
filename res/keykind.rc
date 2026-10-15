@@ -1,0 +1,6 @@
+IDI_APPLICATION ICON "keykind.ico"
+trayactive   ICON "keykind.ico"
+traypaused   ICON "tray_paused.ico"
+traybypassed ICON "tray_bypassed.ico"
+traylock     ICON "tray_lock.ico"
+1 24 "keykind.exe.manifest"

@@ -1,4 +1,4 @@
-"""Generates the icons in res/ (design option A: tile with monogram): reneo.ico (the program icon, also the tray
+"""Generates the icons in res/ (design option A: tile with monogram): keykind.ico (the program icon, also the tray
 icon's active state), the other tray states, and the setup's small wizard image.
 
 Every size is drawn on its own (8x supersampled) instead of scaling one image, so the small tray sizes stay crisp.
@@ -66,7 +66,7 @@ def draw_icon(size, state):
 
 
 def main():
-    for state, name in [("active", "reneo"), ("paused", "tray_paused"),
+    for state, name in [("active", "keykind"), ("paused", "tray_paused"),
                         ("bypassed", "tray_bypassed"), ("lock", "tray_lock")]:
         images = [draw_icon(size, state) for size in SIZES]
         largest = images[-1]

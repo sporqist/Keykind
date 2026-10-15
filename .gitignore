@@ -8,6 +8,7 @@
 /*.dll
 config.json
 *.pdb
+# Test build of the old ReNeo D version (dub.json)
 /reneo-test*
 /target/
 
