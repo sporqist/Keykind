@@ -12,6 +12,8 @@ mod drivers;
 #[cfg(windows)]
 mod onboarding;
 #[cfg(windows)]
+mod reveal;
+#[cfg(windows)]
 mod updates;
 
 #[cfg(not(windows))]
@@ -50,6 +52,7 @@ mod window {
             Ok(dir) => dir,
             Err(e) => return message_box(Language::default(), &e),
         };
+        crate::reveal::install();
         // First start: ReNeo opens the onboarding instead of the settings
         let result = if std::env::args().any(|arg| arg == "--onboarding") {
             App::run_component::<crate::onboarding::Onboarding>(data_dir.clone())

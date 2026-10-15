@@ -17,5 +17,7 @@ serde_json = { workspace = true }
 [target.'cfg(target_os = "windows")'.dependencies]
 # Microsoft's declarative WinUI 3 library (MIT OR Apache-2.0), a preview: pinned to the exact version
 windows-reactor = "=0.100.0"
-# Telling the running ReNeo to apply the settings, opening files and folders
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Registry", "Win32_System_Shutdown", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+# Telling the running ReNeo to apply the settings, opening files and folders, showing the window once it's drawn
+windows = { version = "0.62", features = ["Foundation", "Win32_Foundation", "Win32_Graphics_Dwm", "Win32_System_Registry", "Win32_System_Shutdown", "Win32_System_Threading", "Win32_System_WinRT", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+# Its interface macro, for the one WinUI interface ReNeo calls itself (src/reveal.rs)
+windows-core = "0.62"
