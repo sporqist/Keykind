@@ -99,7 +99,81 @@ pub fn parse_layouts(json: &str, keysyms: &Keysyms) -> Result<Vec<Layout>, Strin
         .get("layouts")
         .and_then(Value::as_array)
         .ok_or("layouts.json: \"layouts\" must be an array")?;
-    array.iter().map(|layout| parse_layout(layout, keysyms)).collect()
+    let mut layouts: Vec<Layout> = Vec::with_capacity(array.len());
+    for json in array {
+        let layout = if json.get("layersFrom").is_some() { parse_module(json, &layouts)? } else { parse_layout(json, keysyms)? };
+        layouts.push(layout);
+    }
+    Ok(layouts)
+}
+
+/// A layer module: the letters (layers 1 and 2) of one layout with the other layers and the modifiers of another,
+/// e.g. Colemak letters with Neo's layers 3 and 4.
+///
+/// ```json
+/// { "name": "Colemak + Neo-Ebenen", "letters": "Colemak", "layersFrom": "Neo", "byLetter": [5, 6] }
+/// ```
+///
+/// Layers listed in `byLetter` follow the letter (Neo's Greek layers: ξ stays on x), all others the key position
+/// (Neo's symbol and navigation layers). Both layouts must come earlier in the file.
+fn parse_module(json: &Value, earlier: &[Layout]) -> Result<Layout, String> {
+    let name = json.get("name").and_then(Value::as_str).ok_or("Every layout needs a \"name\"")?.to_string();
+    parse_module_content(json, earlier, name.clone()).map_err(|e| format!("Layout '{name}': {e}"))
+}
+
+fn parse_module_content(json: &Value, earlier: &[Layout], name: String) -> Result<Layout, String> {
+    let find = |field: &str| -> Result<&Layout, String> {
+        let wanted = json.get(field).and_then(Value::as_str).ok_or_else(|| format!("\"{field}\" must name a layout"))?;
+        earlier.iter().find(|layout| layout.name == wanted).ok_or_else(|| format!("\"{field}\": no layout '{wanted}' before this one"))
+    };
+    let letters = find("letters")?;
+    let module = find("layersFrom")?;
+    let mut by_letter = Vec::new();
+    if let Some(list) = json.get("byLetter") {
+        for layer in list.as_array().ok_or("\"byLetter\" must be an array")? {
+            match layer.as_u64() {
+                Some(layer @ 3..) if (layer as usize) <= module.layers.len() => by_letter.push(layer as usize),
+                _ => return Err(format!("\"byLetter\" takes layer numbers from 3 to {}", module.layers.len())),
+            }
+        }
+    }
+    let shortcuts = match json.get("shortcuts") {
+        None => letters.shortcuts,
+        Some(value) => value.as_str().and_then(Shortcuts::parse).ok_or("\"shortcuts\" must be \"letter\" or \"position\"")?,
+    };
+
+    // The module's key with the same letter on layer 1, for the layers that follow the letter. The same position
+    // wins, for keys that exist twice (Tab on the main block and on the numpad).
+    let same_letter = |scan: Scancode, key: &NeoKey| {
+        let has_letter = |entry: &&MapEntry| entry.layers.first().is_some_and(|first| first.keysym == key.keysym);
+        module.map.get(&scan).filter(has_letter).or_else(|| module.map.values().find(has_letter))
+    };
+
+    let mut map = HashMap::new();
+    for (&scan, entry) in &module.map {
+        map.insert(scan, entry.clone());
+    }
+    for (&scan, entry) in &letters.map {
+        // The module's modifiers win: Caps Lock and the ISO keys become Mod3 and Mod4
+        if module.modifiers.contains_key(&scan) {
+            continue;
+        }
+        let Some(first) = entry.layers.first() else { continue };
+        let lettered = same_letter(scan, first);
+        let positional = module.map.get(&scan);
+        let layers = (1..=module.layers.len())
+            .map(|layer| match layer {
+                1 | 2 => entry.layers.get(layer - 1).cloned().unwrap_or_else(NeoKey::void),
+                _ => {
+                    let source = if by_letter.contains(&layer) { lettered } else { positional };
+                    source.and_then(|e| e.layers.get(layer - 1)).cloned().unwrap_or_else(NeoKey::void)
+                }
+            })
+            .collect();
+        map.insert(scan, MapEntry { layers, capslockable: entry.capslockable });
+    }
+
+    Ok(Layout { name, dll_name: None, shortcuts, modifiers: module.modifiers.clone(), layers: module.layers.clone(), map })
 }
 
 fn parse_layout(json: &Value, keysyms: &Keysyms) -> Result<Layout, String> {
