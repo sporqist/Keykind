@@ -14,13 +14,16 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
+use std::time::Instant;
 
 use reneo_core::engine::{Engine, Input, KeyEvent, Notice, Output};
-use reneo_core::keys::{vk, Scancode};
+use reneo_core::keys::{vk, Modifier, Scancode, Side};
+use reneo_core::recorder::{self, Event, Key, KeyEntry, Outcome, Recorder};
 use reneo_core::osk::PressedKeys;
 use regex::Regex;
 use windows::core::{s, w, BOOL};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::System::SystemInformation::GetTickCount;
 use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32};
 use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
 use windows::Win32::UI::Input::KeyboardAndMouse::{MapVirtualKeyExW, MAPVK_VSC_TO_VK_EX};
@@ -88,6 +91,8 @@ pub enum Command {
     Reload(Box<Engine>, HookConfig),
     /// A key pressed or released on the interactive on-screen keyboard, handled like a physical key
     VirtualKey(Scancode, bool),
+    /// Sends the key record as text: header first, LowLevelHooksTimeout if set
+    KeyRecord { header: String, timeout: Option<u32>, reply: Sender<String> },
     Quit,
 }
 
@@ -234,6 +239,25 @@ const NOTIFY_FOR_THIS_SESSION: u32 = 0;
 thread_local! {
     static STATE: RefCell<Option<HookState>> = const { RefCell::new(None) };
     static HOOK: Cell<Option<HHOOK>> = const { Cell::new(None) };
+    /// Outside the state, so it also records the events that pass while the state is busy
+    static RECORDER: RefCell<Recorder> = RefCell::new(Recorder::default());
+    /// Scancodes of the active layout's modifiers: named in the record even for events ReNeo missed
+    static MODIFIER_SCANS: RefCell<Vec<Scancode>> = const { RefCell::new(Vec::new()) };
+    static STARTED: Instant = Instant::now();
+}
+
+/// Adds an event to the key record
+fn record(event: Event) {
+    let at_ms = STARTED.with(|started| started.elapsed().as_millis() as u64);
+    RECORDER.with(|recorder| {
+        if let Ok(mut recorder) = recorder.try_borrow_mut() {
+            recorder.record(at_ms, event);
+        }
+    });
+}
+
+fn note(text: &str) {
+    record(Event::Note(text.to_string()));
 }
 
 /// Set by the foreground window hook, the layout is checked again on the next key event
@@ -347,12 +371,35 @@ unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARA
         // SAFETY: for WH_KEYBOARD_LL, lparam points to a KBDLLHOOKSTRUCT
         let info = unsafe { &*(lparam.0 as *const KBDLLHOOKSTRUCT) };
         let down = matches!(wparam.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
-        if with_state(|s| s.on_key(info, down)).unwrap_or(false) {
-            return LRESULT(1);
+        let entered = Instant::now();
+        // Both are milliseconds since Windows started
+        // SAFETY: plain FFI call
+        let waited_ms = unsafe { GetTickCount() }.wrapping_sub(info.time);
+        match with_state(|s| s.on_key(info, down, entered, waited_ms)) {
+            Some(true) => return LRESULT(1),
+            Some(false) => {}
+            // The state is in use further up the stack: this event passes without ReNeo
+            None => record_missed(info, down, entered, waited_ms),
         }
     }
     // SAFETY: passes the unchanged arguments on
     unsafe { CallNextHookEx(None, code, wparam, lparam) }
+}
+
+fn record_missed(info: &KBDLLHOOKSTRUCT, down: bool, entered: Instant, waited_ms: u32) {
+    let scan = Scancode::new(info.scanCode as u16, info.flags.contains(LLKHF_EXTENDED));
+    let vk_code = info.vkCode as u16;
+    let named = MODIFIER_SCANS.with(|scans| scans.borrow().contains(&scan)) || matches!(vk_code, vk::SHIFT..=vk::CAPITAL | vk::LSHIFT..=vk::RMENU);
+    record(Event::Key(KeyEntry {
+        key: if named { Key::Named { vk: vk_code, scan } } else { Key::Letter },
+        down,
+        injected: info.flags.contains(LLKHF_INJECTED),
+        outcome: Outcome::Missed,
+        waited_ms,
+        took_us: entered.elapsed().as_micros() as u32,
+        held: 0,
+        layer: 0,
+    }));
 }
 
 unsafe extern "system" fn foreground_proc(_: HWINEVENTHOOK, _: u32, hwnd: HWND, _: i32, _: i32, _: u32, _: u32) {
@@ -430,7 +477,37 @@ impl HookState {
     }
 
     /// Called for every key event. Returns whether the original event is swallowed.
-    fn on_key(&mut self, info: &KBDLLHOOKSTRUCT, down: bool) -> bool {
+    fn on_key(&mut self, info: &KBDLLHOOKSTRUCT, down: bool, entered: Instant, waited_ms: u32) -> bool {
+        let eat = self.handle_key(info, down);
+        let scan = Scancode::new(info.scanCode as u16, info.flags.contains(LLKHF_EXTENDED));
+        let vk_code = info.vkCode as u16;
+        let remapping = self.should_remap();
+        record(Event::Key(KeyEntry {
+            key: if self.engine.is_non_text_key(vk_code, scan) { Key::Named { vk: vk_code, scan } } else { Key::Letter },
+            down,
+            injected: info.flags.contains(LLKHF_INJECTED),
+            outcome: match (remapping, eat) {
+                (false, _) => Outcome::Off,
+                (true, true) => Outcome::Eaten,
+                (true, false) => Outcome::Passed,
+            },
+            waited_ms,
+            took_us: entered.elapsed().as_micros() as u32,
+            held: self.held_modifiers(),
+            layer: if remapping { self.engine.osk_layer() as u8 } else { 0 },
+        }));
+        eat
+    }
+
+    /// Modifiers the engine believes held, as bits for the key record
+    fn held_modifiers(&self) -> u8 {
+        recorder::SHOWN_MODIFIERS.iter().enumerate().fold(0, |bits, (i, &(kind, _))| {
+            let held = [Side::Left, Side::Right].into_iter().any(|side| self.engine.is_modifier_held(Modifier { kind, side }));
+            bits | (u8::from(held) << i)
+        })
+    }
+
+    fn handle_key(&mut self, info: &KBDLLHOOKSTRUCT, down: bool) -> bool {
         // The native layout can change without a foreground window change (Win+Space, Alt+Shift, #111). Comparing the
         // input locale on key down is cheap, the lookup only happens when something changed.
         if BLACKLIST_PENDING.swap(false, Ordering::Relaxed) {
@@ -548,6 +625,9 @@ impl HookState {
                 self.bypass_no_layout = false;
                 if self.engine.set_active_layout(Some(layout)) {
                     debug_log!("Changing keyboard layout to {}", self.engine.layouts()[layout].name);
+                    note(&format!("layout {}", self.engine.layouts()[layout].name));
+                    let scans = self.engine.layouts()[layout].modifiers.keys().copied().collect();
+                    MODIFIER_SCANS.with(|cell| *cell.borrow_mut() = scans);
                 }
             }
             None => {
@@ -564,6 +644,7 @@ impl HookState {
     fn on_state_update(&mut self) {
         let remap = self.should_remap();
         if remap && !self.remapping {
+            note("remapping on, modifier state reset");
             debug_log!("Keyboard hook active");
             self.numlock_before = toggled(vk::NUMLOCK);
             if self.config.auto_numlock && !self.numlock_before {
@@ -575,6 +656,7 @@ impl HookState {
             self.engine.reset_states(&mut platform, &mut self.out);
             self.flush();
         } else if !remap && self.remapping {
+            note(if self.bypass_blacklist { "remapping off: window on the blacklist" } else { "remapping off" });
             debug_log!("Keyboard hook inactive");
             if toggled(vk::NUMLOCK) != self.numlock_before {
                 self.toggle_numlock();
@@ -685,6 +767,7 @@ impl HookState {
     /// Key events might have been lost (secure desktop, sleep, removed hook): make sure the hook is registered,
     /// release everything believed to be held and look at the layout again
     fn recover(&mut self) {
+        note("recovering: hook registered again, all keys released");
         self.reinstall_hook();
         if self.remapping {
             debug_log!("Releasing all held keys");
@@ -719,6 +802,10 @@ impl HookState {
                 }
                 Command::Reload(engine, config) => self.reload(*engine, config),
                 Command::VirtualKey(scan, down) => self.virtual_key(scan, down),
+                Command::KeyRecord { header, timeout, reply } => {
+                    let text = RECORDER.with(|recorder| recorder.borrow().format(&header, timeout));
+                    let _ = reply.send(text);
+                }
                 Command::Quit => {
                     self.set_enabled(false);
                     // SAFETY: our own window; WM_DESTROY ends the message loop
@@ -730,6 +817,7 @@ impl HookState {
     }
 
     fn reload(&mut self, mut engine: Engine, config: HookConfig) {
+        note("settings reloaded, all keys released");
         if self.remapping {
             self.out.clear();
             let mut platform = NativePlatform { table: self.locale.map(|i| &self.native.get(i).table) };

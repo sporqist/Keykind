@@ -90,6 +90,13 @@ pub fn run(data_dir: PathBuf, setup: Setup, log_dir: PathBuf) -> Result<(), Box<
         let _ = ChangeWindowMessageFilterEx(hwnd, message, MSGFLT_ALLOW, None);
         message
     };
+    // The settings window asks to save the key record; the same applies
+    // SAFETY: plain FFI calls with our own window
+    let save_key_record = unsafe {
+        let message = RegisterWindowMessageW(w!("ReNeoSaveKeyRecord"));
+        let _ = ChangeWindowMessageFilterEx(hwnd, message, MSGFLT_ALLOW, None);
+        message
+    };
 
     let Setup { config, config_dir, engine, hook, first_start } = setup;
     let layouts = layout_names(&engine);
@@ -119,6 +126,7 @@ pub fn run(data_dir: PathBuf, setup: Setup, log_dir: PathBuf) -> Result<(), Box<
         icons,
         taskbar_created,
         reload_settings,
+        save_key_record,
         quitting: false,
         updates: std::sync::mpsc::channel(),
         notification: None,
@@ -276,6 +284,10 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
         }
         _ => {
             // When Explorer restarts, the shell broadcasts TaskbarCreated and tray icons must be added again
+            if with_app(|app| msg == app.save_key_record).unwrap_or(false) {
+                with_app(App::save_key_record);
+                return LRESULT(0);
+            }
             if with_app(|app| msg == app.reload_settings).unwrap_or(false) {
                 with_app(|app| {
                     app.reload();
@@ -313,6 +325,7 @@ struct App {
     icons: Option<TrayIcons>,
     taskbar_created: u32,
     reload_settings: u32,
+    save_key_record: u32,
     quitting: bool,
     /// A finished update check, from its background thread
     updates: (std::sync::mpsc::Sender<UpdateResult>, std::sync::mpsc::Receiver<UpdateResult>),
@@ -374,6 +387,25 @@ impl App {
         let tip = tooltip(self.language(), &status, &self.layouts, activation.as_deref(), logging_active());
         self.tray.set_tip(&tip);
         flyout::update(self.flyout_data());
+    }
+
+    /// Writes the hook's key record to the log folder and opens it
+    fn save_key_record(&mut self) {
+        let Some(hook) = &self.hook else { return };
+        let (reply, answer) = std::sync::mpsc::channel();
+        let version = option_env!("RENEO_VERSION").filter(|v| !v.is_empty()).unwrap_or("development build");
+        let header = format!("ReNeo key record ({version}), saved {}", local_time(false));
+        hook.send(Command::KeyRecord { header, timeout: hooks_timeout(), reply });
+        let Ok(record) = answer.recv_timeout(std::time::Duration::from_secs(2)) else {
+            debug_log!("The hook thread didn't send the key record");
+            return;
+        };
+        let path = self.log_dir.join(format!("key-record_{}.txt", local_time(true)));
+        let written = std::fs::create_dir_all(&self.log_dir).and_then(|()| std::fs::write(&path, record));
+        match written {
+            Ok(()) => open_in_shell(self.hwnd, &path, true),
+            Err(e) => debug_log!("Could not save the key record: {e}"),
+        }
     }
 
     /// What the flyout shows
@@ -627,6 +659,36 @@ fn logging_active() -> bool {
 }
 
 /// Opens a file with its associated program, or a folder in Explorer
+/// Local time as "2026-10-15 14:03:59", or with `file_name` as "2026-10-15_140359"
+fn local_time(file_name: bool) -> String {
+    // SAFETY: plain FFI call
+    let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+    if file_name {
+        format!("{:04}-{:02}-{:02}_{:02}{:02}{:02}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond)
+    } else {
+        format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond)
+    }
+}
+
+/// Windows' LowLevelHooksTimeout in milliseconds, if the user or a program set it
+fn hooks_timeout() -> Option<u32> {
+    use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RRF_RT_REG_SZ};
+    let key = w!("Control Panel\\Desktop");
+    let name = w!("LowLevelHooksTimeout");
+    let mut value = 0u32;
+    let mut size = 4u32;
+    // SAFETY: the buffer is a DWORD of the given size
+    if unsafe { RegGetValueW(HKEY_CURRENT_USER, key, name, RRF_RT_REG_DWORD, None, Some((&raw mut value).cast()), Some(&mut size)) }.is_ok() {
+        return Some(value);
+    }
+    let mut buffer = [0u16; 16];
+    let mut size = (buffer.len() * 2) as u32;
+    // SAFETY: the buffer and its size match
+    unsafe { RegGetValueW(HKEY_CURRENT_USER, key, name, RRF_RT_REG_SZ, None, Some(buffer.as_mut_ptr().cast()), Some(&mut size)) }.ok().ok()?;
+    let length = buffer.iter().position(|c| *c == 0).unwrap_or(buffer.len());
+    String::from_utf16_lossy(&buffer[..length]).trim().parse().ok()
+}
+
 fn open_in_shell(hwnd: HWND, path: &Path, is_file: bool) {
     // SAFETY: plain FFI calls with valid strings
     unsafe {

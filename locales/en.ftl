@@ -300,3 +300,6 @@ osk-click-through = Click-through
 osk-click-through-hint = Hold Ctrl to move
 driver-files-older = an older version from ReNeo
 driver-update-files = Update
+settings-key-record = Key record
+settings-key-record-note = ReNeo keeps the key presses of the last few minutes in memory, without letters: only special keys, timing and the active layer. It helps with glitches like a layer that stays on. It's only saved when you click here.
+settings-key-record-save = Save and open

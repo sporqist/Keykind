@@ -300,3 +300,6 @@ osk-click-through = Durchklicken
 osk-click-through-hint = Strg halten zum Verschieben
 driver-files-older = eine ältere Version von ReNeo
 driver-update-files = Aktualisieren
+settings-key-record = Tastenverlauf
+settings-key-record-note = ReNeo merkt sich die Tastenanschläge der letzten Minuten, ohne Buchstaben: nur Sondertasten, Zeitpunkte und die aktive Ebene. Das hilft bei Fehlern wie einer Ebene, die hängen bleibt. Gespeichert wird nur, wenn du hier klickst.
+settings-key-record-save = Speichern und öffnen

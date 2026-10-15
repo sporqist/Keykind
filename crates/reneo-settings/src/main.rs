@@ -111,6 +111,18 @@ mod window {
         }
     }
 
+    /// Asks a running ReNeo to save its key record to the log folder and open it. False if none runs.
+    fn save_key_record_in_reneo() -> bool {
+        // SAFETY: plain FFI calls; the tray window lets exactly this message through
+        unsafe {
+            let message = RegisterWindowMessageW(w!("ReNeoSaveKeyRecord"));
+            match FindWindowW(w!("ReNeo"), w!("ReNeo")) {
+                Ok(window) => PostMessageW(Some(window), message, Default::default(), Default::default()).is_ok(),
+                Err(_) => false,
+            }
+        }
+    }
+
     // ─── Component ─────────────────────────────────────────────────────────────
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -195,6 +207,7 @@ mod window {
         /// config.json was edited by hand: read it again here and in ReNeo
         ReloadConfig,
         OpenLogFolder,
+        SaveKeyRecord,
         OpenWebsite(&'static str),
         /// A button on a layout card: install, remove or add a native driver
         Driver(Action),
@@ -393,6 +406,9 @@ mod window {
                     }
                 }
                 Message::OpenWebsite(url) => open(Path::new(url), false),
+                Message::SaveKeyRecord => {
+                    save_key_record_in_reneo();
+                }
                 Message::OpenLogFolder => {
                     if let Some(local) = std::env::var_os("LOCALAPPDATA") {
                         let dir = PathBuf::from(local).join("ReNeo").join("logs");
@@ -791,6 +807,14 @@ mod window {
                 ("warn".into(), self.toggle(context, settings, "/warnUnprotectedInstallation", Text::SettingsWarnUnprotected, Text::SettingsWarnUnprotectedNote)),
                 ("days".into(), setting_row(&self.t(Text::SettingsLogRetention), &self.t(Text::SettingsLogRetentionNote), days)),
                 ("logs".into(), HyperlinkButton::new().on_click(context.message(Message::OpenLogFolder)).content(self.t(Text::SettingsOpenLogFolder))),
+                (
+                    "record".into(),
+                    setting_row(
+                        &self.t(Text::SettingsKeyRecord),
+                        &self.t(Text::SettingsKeyRecordNote),
+                        Button::new().on_click(context.message(Message::SaveKeyRecord)).content(self.t(Text::SettingsKeyRecordSave)),
+                    ),
+                ),
             ]
         }
 
