@@ -40,7 +40,7 @@ Voraussetzung ist Windows 10 oder 11. Das Einstellungsfenster braucht die Window
 **Bildschirmtastatur** (`M3+F1` oder über das Schnellmenü):
 
 - zeigt die aktive Ebene und gedrückte Tasten, Fingerzonen in Farbe, hell oder dunkel passend zu Windows
-- **Antippen**: mit Maus, Finger oder Stift tippen, auch mit mehreren Fingern gleichzeitig
+- **Klickbar**: mit Maus, Finger oder Stift tippen, auch mit mehreren Fingern gleichzeitig
 - **Ausweichen** (`M3+F2`): weicht dem Mauszeiger aus, damit sie nichts verdeckt
 - **Click-through**: Klicks gehen durch die Tastatur hindurch an das Fenster darunter. Zum Verschieben `Strg` gedrückt halten.
 - Deckkraft einstellbar, auch wenn die Transparenzeffekte von Windows aus sind

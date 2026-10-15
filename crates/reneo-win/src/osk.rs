@@ -1304,7 +1304,7 @@ unsafe fn draw_status(
         let larger = D2D_RECT_F { left: close.left - gap - width, right: close.left - gap, ..rect };
         let smaller = D2D_RECT_F { left: larger.left - width, right: larger.left, ..rect };
         let pill = D2D_RECT_F { left: smaller.left, right: larger.right, ..rect };
-        // "Antippen": typing by clicking and touching the keys, accent while on
+        // "Klickbar": typing by clicking and touching the keys, accent while on
         let toggle_text = text(language, Text::OskInteractive, &[]);
         let toggle_width = measure(dwrite, format, &toggle_text)? + height * 0.9;
         let toggle = D2D_RECT_F { left: smaller.left - gap - toggle_width, right: smaller.left - gap, ..rect };

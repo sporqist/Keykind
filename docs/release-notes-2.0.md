@@ -40,7 +40,7 @@ vieles drumherum.
 - **Bildschirmtastatur**, komplett neu:
   - Fingerzonen in Farbe, Markierung der Tasten e und n, hell und dunkel passend zu Windows
   - zeigt gedrückte Tasten, eine Trennlinie zwischen den Händen und den Einhandmodus
-  - **Antippen**: mit Maus, Finger oder Stift tippen, auch mit mehreren Fingern gleichzeitig
+  - **Klickbar**: mit Maus, Finger oder Stift tippen, auch mit mehreren Fingern gleichzeitig
   - **Ausweichen** (`M3+F2`): weicht dem Mauszeiger aus, damit sie nichts verdeckt; der Knopf zeigt sein
     Tastenkürzel
   - **Click-through**: Klicks gehen durch die Tastatur an das Fenster darunter; mit gedrückter `Strg`-Taste
