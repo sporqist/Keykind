@@ -129,6 +129,12 @@ mod startup {
 
     pub fn run() -> Result<(), Box<dyn Error>> {
         debug_log!("Starting ReNeo");
+        // Two running copies would both remap every key, each with its own idea of which modifiers are held: layers
+        // switch on their own and Capslock toggles. The handle is kept until the process ends.
+        let Some(_instance) = single_instance(windows::core::w!("Local\\ReNeo-single-instance")) else {
+            debug_log!("ReNeo is already running");
+            return Ok(());
+        };
         let dir = data_dir()?;
         let setup = match setup::load(&dir) {
             Ok(setup) => setup,
@@ -142,6 +148,23 @@ mod startup {
         let log_dir = set_up_log_file(&setup.config, &dir);
         warn_about_unprotected_installation(&setup.config, &dir);
         app::run(dir, setup, log_dir)
+    }
+
+    /// A mutex for the session, `None` if another ReNeo holds it. An elevated ReNeo's mutex can't even be opened
+    /// without administrator rights (access denied), which counts as running too.
+    fn single_instance(name: windows::core::PCWSTR) -> Option<windows::Win32::Foundation::HANDLE> {
+        use windows::Win32::Foundation::{GetLastError, ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS};
+        use windows::Win32::System::Threading::CreateMutexW;
+        // SAFETY: plain FFI calls with a valid name
+        unsafe {
+            match CreateMutexW(None, false, name) {
+                Ok(handle) if GetLastError() != ERROR_ALREADY_EXISTS => Some(handle),
+                Ok(_) => None,
+                Err(e) if e.code() == ERROR_ACCESS_DENIED.to_hresult() => None,
+                // Something else went wrong: better run than not start at all
+                Err(_) => Some(windows::Win32::Foundation::HANDLE::default()),
+            }
+        }
     }
 
     /// Shows the on-screen keyboard for 10 seconds with the configured layout on the given layer, optionally switching
@@ -330,5 +353,17 @@ mod startup {
             .into_iter()
             .find(|dir| dir.join("layouts.json").is_file())
             .ok_or_else(|| "layouts.json not found next to the executable or in the working directory".into())
+    }
+
+    #[cfg(test)]
+    mod tests {
+        #[test]
+        fn a_second_instance_is_turned_away() {
+            // Not ReNeo's own name, so the test also passes while ReNeo runs
+            let name = windows::core::w!("Local\\ReNeo-single-instance-test");
+            let first = super::single_instance(name);
+            assert!(first.is_some());
+            assert!(super::single_instance(name).is_none());
+        }
     }
 }
