@@ -54,6 +54,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, ReleaseCapture, S
 use windows::Win32::UI::Input::Pointer::GetPointerType;
 use windows::Win32::UI::WindowsAndMessaging::{POINTER_INPUT_TYPE, PT_MOUSE};
 use windows::Win32::UI::WindowsAndMessaging::{
+    LoadCursorW, IDC_ARROW,
     CreateWindowExW, DefWindowProcW, GetClientRect, GetCursorPos, GetWindowRect, KillTimer, RegisterClassW, SetTimer, SetWindowPos,
     ShowWindow, SystemParametersInfoW, SPI_GETCLIENTAREAANIMATION, SPI_GETKEYBOARDDELAY, SPI_GETKEYBOARDSPEED, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WM_TIMER,
     HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTCAPTION, HTCLIENT, HTLEFT, HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT,
@@ -421,7 +422,7 @@ impl Osk {
         // SAFETY: the class is registered with a valid window procedure before the window is created
         let hwnd = unsafe {
             let instance = GetModuleHandleW(None)?;
-            let class = WNDCLASSW { lpfnWndProc: Some(window_proc), hInstance: instance.into(), lpszClassName: w!("ReNeoOsk"), ..Default::default() };
+            let class = WNDCLASSW { lpfnWndProc: Some(window_proc), hInstance: instance.into(), lpszClassName: w!("ReNeoOsk"), hCursor: LoadCursorW(None, IDC_ARROW)?, ..Default::default() };
             RegisterClassW(&class);
             let title = HSTRING::from(window_title(setup.language));
             CreateWindowExW(

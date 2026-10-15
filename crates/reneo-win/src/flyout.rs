@@ -42,6 +42,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     VK_SPACE, VK_TAB, VK_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
+    LoadCursorW, IDC_ARROW,
     CreateWindowExW, DefWindowProcW, GetClientRect, PostMessageW, RegisterClassW, SetForegroundWindow, SetWindowPos,
     ShowWindow, HWND_TOPMOST, SWP_SHOWWINDOW, SW_HIDE, WA_INACTIVE, WM_ACTIVATE, WM_APP, WM_CLOSE,
     WM_GETOBJECT, WM_KEYDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_PAINT, WM_SETTINGCHANGE, WNDCLASSW,
@@ -364,7 +365,7 @@ impl Flyout {
         // SAFETY: the class is registered with a valid window procedure before the window is created
         let hwnd = unsafe {
             let instance = GetModuleHandleW(None)?;
-            let class = WNDCLASSW { lpfnWndProc: Some(window_proc), hInstance: instance.into(), lpszClassName: w!("ReNeoFlyout"), ..Default::default() };
+            let class = WNDCLASSW { lpfnWndProc: Some(window_proc), hInstance: instance.into(), lpszClassName: w!("ReNeoFlyout"), hCursor: LoadCursorW(None, IDC_ARROW)?, ..Default::default() };
             RegisterClassW(&class);
             CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST, w!("ReNeoFlyout"), w!("ReNeo"), WS_POPUP, 0, 0, 10, 10, Some(owner), None, Some(instance.into()), None)?
         };
