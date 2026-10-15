@@ -116,10 +116,11 @@ pub fn check(fetch: Fetch, current: Option<Version>, action: UpdateAction, downl
 }
 
 /// After an update: forgets an available version that isn't newer than this one and deletes its setup. True if the
-/// state changed.
+/// state changed. Development builds never update, so they forget any version (a test release left over from an
+/// earlier install would otherwise be offered, and installed, over the development build).
 pub fn forget_installed(state: &mut State, current: Option<Version>) -> bool {
     let Some(available) = &state.available else { return false };
-    if current.is_none() || Some(available.version) > current {
+    if current.is_some_and(|current| available.version > current) {
         return false;
     }
     if let Some((setup, _)) = &available.setup {
@@ -343,12 +344,15 @@ mod tests {
         // Still newer: kept
         assert!(!forget_installed(&mut state, Some(Version(2, 0, 0))));
         assert!(setup.is_file());
-        // Development builds don't touch it
-        assert!(!forget_installed(&mut state, None));
         // Installed: forgotten and deleted
         assert!(forget_installed(&mut state, Some(Version(2, 1, 0))));
         assert!(state.available.is_none() && !setup.exists());
         assert!(!forget_installed(&mut state, Some(Version(2, 1, 0))));
+        // Development builds forget any version
+        fs::write(&setup, b"the setup").unwrap();
+        state.available = Some(Available { version: Version(2, 1, 0), tag: "v2.1.0".into(), page: String::new(), setup: Some((setup.clone(), "hash".into())) });
+        assert!(forget_installed(&mut state, None));
+        assert!(state.available.is_none() && !setup.exists());
     }
 
     #[test]
