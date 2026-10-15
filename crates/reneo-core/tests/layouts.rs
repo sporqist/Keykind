@@ -30,9 +30,9 @@ fn shipped_layouts_load() {
         names,
         [
             "Neo", "Bone", "NeoQwertz", "AdNW", "Mine", "KOY", "VOU", "3l", "Noted",
-            "Colemak", "Colemak-DH", "Colemak-DH ISO", "Dvorak", "Graphite",
+            "Colemak", "Colemak-DH", "Colemak-DH ISO", "Dvorak", "Graphite", "Canary", "APTv3", "Ergo-L",
             "Colemak + Neo-Ebenen", "Colemak-DH + Neo-Ebenen", "Dvorak + Neo-Ebenen", "Graphite + Neo-Ebenen",
-            "Colemak-DH ISO + Neo-Ebenen (Mod4 rechts)",
+            "Canary + Neo-Ebenen", "APTv3 + Neo-Ebenen", "Colemak-DH ISO + Neo-Ebenen (Mod4 rechts)",
         ]
     );
 
@@ -137,17 +137,26 @@ fn alternative_layouts_put_letters_where_their_authors_do() {
     assert_eq!(typed(find(&layouts, "Colemak-DH ISO"), 1, &home), "arstgmneio");
     assert_eq!(typed(find(&layouts, "Dvorak"), 1, &home), "aoeuidhtns");
     assert_eq!(typed(find(&layouts, "Graphite"), 1, &home), "nrtsgyhaei");
+    assert_eq!(typed(find(&layouts, "Canary"), 1, &home), "crstbfneia");
+    assert_eq!(typed(find(&layouts, "APTv3"), 1, &home), "rsthkjneai");
+    assert_eq!(typed(find(&layouts, "Ergo-L"), 1, &home), "asenflrtiu");
 
     // The same physical keystrokes type different words
     assert_eq!(typed(find(&layouts, "Colemak"), 1, &QWERTY_HELLO), "hfiiy");
     assert_eq!(typed(find(&layouts, "Dvorak"), 1, &QWERTY_HELLO), "d.nnr");
     assert_eq!(typed(find(&layouts, "Colemak"), 2, &QWERTY_WORLD), "WYPIS");
+    assert_eq!(typed(find(&layouts, "Canary"), 1, &[0x32, 0x25, 0x11, 0x11, 0x17]), "hello");
+    assert_eq!(typed(find(&layouts, "APTv3"), 1, &[0x21, 0x25, 0x16, 0x16, 0x18]), "hello");
+    assert_eq!(typed(find(&layouts, "Ergo-L"), 1, &[0x30, 0x12, 0x21, 0x15, 0x12, 0x27, 0x24]), "bonjour");
 
     // Colemak-DH moves the bottom row (angle mod): ANSI puts z on the B key, ISO on the extra key left of it
     let dh = find(&layouts, "Colemak-DH");
     let dh_iso = find(&layouts, "Colemak-DH ISO");
     assert_eq!(typed(dh, 1, &[0x2C, 0x2D, 0x2E, 0x2F, 0x30]), "xcdvz");
     assert_eq!(typed(dh_iso, 1, &[0x56, 0x2C, 0x2D, 0x2E, 0x2F]), "zxcdv");
+    // Canary has the angle mod built in (ANSI: j on the Z key, q on the B key), APTv3 doesn't
+    assert_eq!(typed(find(&layouts, "Canary"), 1, &[0x2C, 0x2D, 0x2E, 0x2F, 0x30]), "jvdgq");
+    assert_eq!(typed(find(&layouts, "APTv3"), 1, &[0x2C, 0x2D, 0x2E, 0x2F, 0x30]), "xcmpv");
 
     // Letters are capslockable, punctuation isn't; shortcuts follow the letter where the convention is clear
     let colemak = find(&layouts, "Colemak");
@@ -307,6 +316,64 @@ fn colemak_dead_key_through_the_engine() {
     key(0x25, false, true);
     key(0x25, false, false);
     assert_eq!(typed, "é");
+}
+
+/// Ergo-L's AltGr layer: symbols for programming, dead keys on AltGr+Shift. Its own dead key (1DK, where QWERTY has
+/// o) has no X11 counterpart and stays empty; é comes from the dead acute instead.
+#[test]
+fn ergo_l_symbols_and_dead_keys() {
+    use reneo_core::engine::{Engine, EngineConfig, Input, KeyEvent, Output};
+    let keysyms = keysyms();
+    let layouts = shipped();
+    let ergol = find(&layouts, "Ergo-L");
+    assert_eq!(typed(ergol, 3, &[0x1E, 0x1F, 0x20, 0x21, 0x22]), "{()}=");
+    assert_eq!(typed(ergol, 2, &[0x2E, 0x31, 0x34]), "?:;");
+    assert_eq!(ergol.key(Scancode::new(0x18, false), 1).unwrap().keysym, KEYSYM_VOID);
+    assert_eq!(ergol.key(Scancode::new(0x18, false), 4).unwrap().keysym, keysyms.parse_keysym("dead_acute"));
+    assert_eq!(ergol.key(Scancode::new(0x33, false), 4).unwrap().keysym, keysyms.parse_keysym("dead_cedilla"));
+    assert_eq!(ergol.key(Scancode::new(0x56, false), 1).unwrap().action, KeyAction::Char('<'));
+
+    let index = layouts.iter().position(|layout| layout.name == "Ergo-L").unwrap();
+    let compose = reneo_core::compose::Compose::load(&repo_file("compose"), &keysyms).unwrap();
+    let mut engine = Engine::new(layouts, keysyms, compose, EngineConfig::default());
+    engine.set_active_layout(Some(index));
+    engine.set_standalone(true);
+    let mut out = Output::default();
+    let mut text = String::new();
+    let mut key = |code: u16, extended: bool, down: bool| {
+        out.clear();
+        engine.handle(&KeyEvent { vk: 0, scan: Scancode::new(code, extended), down, injected: false }, &mut NoNativeKeys, &mut out);
+        for input in &out.inputs {
+            if let Input::Unicode { unit, down: true } = input {
+                text.extend(char::from_u32(u32::from(*unit)));
+            }
+        }
+    };
+    // AltGr+Shift+(o key) = dead acute, then e; AltGr+Shift+(, key) = dead cedilla, then c
+    for (dead, letter) in [(0x18, 0x20), (0x33, 0x11)] {
+        key(0x38, true, true);
+        key(0x2A, false, true);
+        key(dead, false, true);
+        key(dead, false, false);
+        key(0x2A, false, false);
+        key(0x38, true, false);
+        key(letter, false, true);
+        key(letter, false, false);
+    }
+    assert_eq!(text, "éç");
+}
+
+#[test]
+fn canary_and_apt_with_neo_layers() {
+    let layouts = shipped();
+    let neo = find(&layouts, "Neo");
+    for (name, home) in [("Canary + Neo-Ebenen", "crstbfneia"), ("APTv3 + Neo-Ebenen", "rsthkjneai")] {
+        let module = find(&layouts, name);
+        assert_eq!(typed(module, 1, &(0x1E..=0x27).collect::<Vec<_>>()), home, "{name}");
+        assert_eq!(module.modifiers, neo.modifiers, "{name}");
+        let scan = Scancode::new(0x20, false);
+        assert_eq!(module.key(scan, 3), neo.key(scan, 3), "{name}");
+    }
 }
 
 #[test]
