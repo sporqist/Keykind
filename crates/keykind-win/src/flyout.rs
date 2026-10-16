@@ -35,7 +35,7 @@ use windows::Win32::Graphics::DirectWrite::{
     DWRITE_TRIMMING, DWRITE_TRIMMING_GRANULARITY_CHARACTER, DWRITE_WORD_WRAPPING_NO_WRAP,
 };
 use windows::Win32::Graphics::Dwm::{
-    DwmExtendFrameIntoClientArea, DwmSetWindowAttribute, DWMSBT_TRANSIENTWINDOW, DWMWA_CLOAK, DWMWA_SYSTEMBACKDROP_TYPE,
+    DwmExtendFrameIntoClientArea, DwmSetWindowAttribute, DWMSBT_TRANSIENTWINDOW, DWMWA_BORDER_COLOR, DWMWA_CLOAK, DWMWA_SYSTEMBACKDROP_TYPE,
     DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
 };
 use windows::Win32::Graphics::Gdi::{
@@ -363,6 +363,8 @@ impl Control {
 #[derive(Clone, Copy, Debug)]
 struct Press {
     y: f32,
+    /// The control under the press, drawn pressed while the pointer stays on it
+    index: Option<usize>,
     /// The group whose list is under the press, and its scroll position then
     group: Option<usize>,
     scroll: f32,
@@ -371,6 +373,7 @@ struct Press {
 
 /// Not exported by the windows crate
 const WM_MOUSELEAVE: u32 = 0x02A3;
+const WM_DWMCOLORIZATIONCOLORCHANGED: u32 = 0x0320;
 
 /// Measurements in pixels at 96 DPI, from the Windows 11 quick settings
 const WIDTH: f32 = 360.0;
@@ -435,63 +438,186 @@ fn group_index(group: LayoutGroup) -> usize {
     GROUPS.iter().position(|(g, _)| *g == group).unwrap_or(1)
 }
 
+/// The flyout's colours as named tokens. The neutrals are the WinUI 3 theme resources of the same names (Windows'
+/// own flyouts use them), written as OKLCH: white or black with the resource's alpha, greys by their lightness. The
+/// accent comes from the user's Windows accent colour (see [`crate::theme::accent_palette`]).
 struct Palette {
-    /// Painted when transparency effects are off
+    /// Laid over the system backdrop: the transient-window backdrop is WinUI's lighter "Default" Acrylic, Windows'
+    /// quick settings use the darker "Base" Acrylic (dark tint #202020, light tint #F3F3F3)
+    tint: Rgba,
+    /// Painted instead of Acrylic when transparency effects are off: SolidBackgroundFillColorQuarternary (dark
+    /// #2C2C2C) or SolidBackgroundFillColorTertiary (light #F9F9F9)
     panel: Rgba,
-    /// The footer band when transparency effects are off
+    /// The footer band without transparency: SolidBackgroundFillColorBase (#202020) or …Secondary (#EEEEEE)
     footer: Rgba,
-    /// The footer band over Acrylic: darkens the panel about as much
+    /// The footer band over Acrylic: as much darker than the panel as in Windows' quick settings
     footer_tint: Rgba,
+    /// The 1 px window border DWM draws: SurfaceStrokeColorDefault over the panel (dark), SurfaceStrokeColorFlyout
+    /// over the panel (light)
+    border: Rgba,
+    /// TextFillColorPrimary, TextFillColorSecondary
     text: Rgba,
-    dim: Rgba,
-    fill: Rgba,
-    fill_border: Rgba,
-    /// Laid over a control under the mouse
-    hover: Rgba,
-    /// Petrol, the tiles that are on and the switch
-    accent: Rgba,
-    on_accent: Rgba,
+    text_secondary: Rgba,
+    /// ControlFillColorDefault, …Secondary (hover), …Tertiary (pressed): tiles and the search field
+    control_fill: Rgba,
+    control_fill_hover: Rgba,
+    control_fill_pressed: Rgba,
+    /// ControlFillColorInputActive: the search field with the focus
+    input_active: Rgba,
+    /// ControlStrokeColorDefault: the tiles' and the search field's border
+    control_stroke: Rgba,
+    /// ControlStrongStrokeColorDefault: the search field's underline, the switch's border when off
+    strong_stroke: Rgba,
+    /// ControlStrongFillColorDefault: the switch's knob when off, the scroll thumb
+    strong_fill: Rgba,
+    /// SubtleFillColorSecondary (hover, the current layout), SubtleFillColorTertiary (pressed): footer buttons,
+    /// group headers, layouts, back
+    subtle_hover: Rgba,
+    subtle_pressed: Rgba,
+    /// DividerStrokeColorDefault
     divider: Rgba,
-    /// The search field
-    input: Rgba,
-    /// The scroll position of a group's list
-    thumb: Rgba,
+    /// AccentFillColorDefault, …Secondary (hover), …Tertiary (pressed), TextOnAccentFillColorPrimary
+    accent: Rgba,
+    accent_hover: Rgba,
+    accent_pressed: Rgba,
+    on_accent: Rgba,
 }
 
-/// The design's colours (Schnellmenü wie Windows 11, variant B; Layout wählen im Schnellmenü)
-fn palette(dark: bool) -> Palette {
+fn palette(dark: bool, accent: &AccentShades) -> Palette {
+    let (white, black) = (Rgba::oklch(1.0, 0.0, 0.0), Rgba::oklch(0.0, 0.0, 0.0));
+    // Dark themes fill with a light shade of the accent, light themes with a dark one, as Windows does
+    let fill = if dark { accent.light2 } else { accent.dark1 };
+    let on_accent = if contrast(fill, black) >= contrast(fill, white) { black } else { white };
+    let accent_tokens = (fill, fill.with_alpha(0.9), fill.with_alpha(0.8), on_accent);
     if dark {
         Palette {
-            panel: Rgba::oklch(0.275, 0.0, 0.0),
-            footer: Rgba::oklch(0.235, 0.0, 0.0),
-            footer_tint: Rgba::oklch(0.0, 0.0, 0.0).with_alpha(0.25),
-            text: Rgba::oklch(0.97, 0.0, 0.0),
-            dim: Rgba::oklch(0.80, 0.0, 0.0),
-            fill: Rgba::oklch(1.0, 0.0, 0.0).with_alpha(0.06),
-            fill_border: Rgba::oklch(1.0, 0.0, 0.0).with_alpha(0.07),
-            hover: Rgba::oklch(1.0, 0.0, 0.0).with_alpha(0.08),
-            accent: Rgba::oklch(0.72, 0.11, 205.0),
-            on_accent: Rgba::oklch(0.20, 0.03, 215.0),
-            divider: Rgba::oklch(1.0, 0.0, 0.0).with_alpha(0.08),
-            input: Rgba::oklch(1.0, 0.0, 0.0).with_alpha(0.05),
-            thumb: Rgba::oklch(1.0, 0.0, 0.0).with_alpha(0.40),
+            tint: Rgba::oklch(0.2434, 0.0, 0.0).with_alpha(0.5),
+            panel: Rgba::oklch(0.2929, 0.0, 0.0),
+            footer: Rgba::oklch(0.2434, 0.0, 0.0),
+            footer_tint: black.with_alpha(0.25),
+            border: Rgba::oklch(0.405, 0.0, 0.0),
+            text: white,
+            text_secondary: white.with_alpha(0.786),
+            control_fill: white.with_alpha(0.0605),
+            control_fill_hover: white.with_alpha(0.0837),
+            control_fill_pressed: white.with_alpha(0.0326),
+            input_active: Rgba::oklch(0.2350, 0.0, 0.0).with_alpha(0.70),
+            control_stroke: white.with_alpha(0.0698),
+            strong_stroke: white.with_alpha(0.5442),
+            strong_fill: white.with_alpha(0.5442),
+            subtle_hover: white.with_alpha(0.0605),
+            subtle_pressed: white.with_alpha(0.0419),
+            divider: white.with_alpha(0.0837),
+            accent: accent_tokens.0,
+            accent_hover: accent_tokens.1,
+            accent_pressed: accent_tokens.2,
+            on_accent: accent_tokens.3,
         }
     } else {
         Palette {
-            panel: Rgba::oklch(0.962, 0.0, 0.0),
-            footer: Rgba::oklch(0.93, 0.0, 0.0),
-            footer_tint: Rgba::oklch(0.0, 0.0, 0.0).with_alpha(0.045),
-            text: Rgba::oklch(0.20, 0.0, 0.0),
-            dim: Rgba::oklch(0.45, 0.0, 0.0),
-            fill: Rgba::oklch(0.995, 0.0, 0.0),
-            fill_border: Rgba::oklch(0.0, 0.0, 0.0).with_alpha(0.07),
-            hover: Rgba::oklch(0.0, 0.0, 0.0).with_alpha(0.05),
-            accent: Rgba::oklch(0.48, 0.10, 212.0),
-            on_accent: Rgba::oklch(1.0, 0.0, 0.0),
-            divider: Rgba::oklch(0.0, 0.0, 0.0).with_alpha(0.07),
-            input: Rgba::oklch(1.0, 0.0, 0.0),
-            thumb: Rgba::oklch(0.0, 0.0, 0.0).with_alpha(0.35),
+            tint: Rgba::oklch(0.9642, 0.0, 0.0).with_alpha(0.4),
+            panel: Rgba::oklch(0.9821, 0.0, 0.0),
+            footer: Rgba::oklch(0.9491, 0.0, 0.0),
+            footer_tint: black.with_alpha(0.045),
+            border: Rgba::oklch(0.9189, 0.0, 0.0),
+            text: black.with_alpha(0.8956),
+            text_secondary: black.with_alpha(0.6196),
+            control_fill: white.with_alpha(0.70),
+            control_fill_hover: Rgba::oklch(0.9821, 0.0, 0.0).with_alpha(0.50),
+            control_fill_pressed: Rgba::oklch(0.9821, 0.0, 0.0).with_alpha(0.30),
+            input_active: white,
+            control_stroke: black.with_alpha(0.0578),
+            strong_stroke: black.with_alpha(0.4458),
+            strong_fill: black.with_alpha(0.4458),
+            subtle_hover: black.with_alpha(0.0373),
+            subtle_pressed: black.with_alpha(0.0241),
+            divider: black.with_alpha(0.0803),
+            accent: accent_tokens.0,
+            accent_hover: accent_tokens.1,
+            accent_pressed: accent_tokens.2,
+            on_accent: accent_tokens.3,
         }
+    }
+}
+
+/// The shades of the Windows accent colour, as in Windows' AccentPalette
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AccentShades {
+    pub light3: Rgba,
+    pub light2: Rgba,
+    pub light1: Rgba,
+    pub accent: Rgba,
+    pub dark1: Rgba,
+    pub dark2: Rgba,
+    pub dark3: Rgba,
+}
+
+impl AccentShades {
+    /// Keykind's Petrol, for when Windows' accent can't be read
+    fn petrol() -> AccentShades {
+        AccentShades::from_oklch(0.48, 0.10, 212.0)
+    }
+
+    /// Shades around one colour, for the preview's `accent=#RRGGBB` and Petrol: same chroma and hue, the lightness
+    /// steps of Windows' default blue palette (#99EBFF … #001A68)
+    fn from_oklch(lightness: f32, chroma: f32, hue: f32) -> AccentShades {
+        let shade = |l: f32| Rgba::oklch(l, chroma, hue);
+        AccentShades {
+            light3: shade(0.90),
+            light2: shade(0.79),
+            light1: shade(0.66),
+            accent: shade(lightness),
+            dark1: shade(0.50),
+            dark2: shade(0.38),
+            dark3: shade(0.28),
+        }
+    }
+
+    fn from_rgb(c: Rgba) -> AccentShades {
+        let (l, chroma, hue) = to_oklch(c);
+        AccentShades::from_oklch(l, chroma, hue)
+    }
+}
+
+/// sRGB to OKLCH (lightness 0 to 1, chroma, hue in degrees), the inverse of [`Rgba::oklch`]
+fn to_oklch(c: Rgba) -> (f32, f32, f32) {
+    let linear = |v: f32| if v <= 0.040_45 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
+    let (r, g, b) = (linear(c.r), linear(c.g), linear(c.b));
+    let l = (0.412_221_47 * r + 0.536_332_55 * g + 0.051_445_99 * b).cbrt();
+    let m = (0.211_903_5 * r + 0.680_699_5 * g + 0.107_396_96 * b).cbrt();
+    let s = (0.088_302_46 * r + 0.281_718_85 * g + 0.629_978_7 * b).cbrt();
+    let lightness = 0.210_454_26 * l + 0.793_617_8 * m - 0.004_072_047 * s;
+    let a = 1.977_998_5 * l - 2.428_592_2 * m + 0.450_593_7 * s;
+    let bb = 0.025_904_037 * l + 0.782_771_77 * m - 0.808_675_77 * s;
+    (lightness, a.hypot(bb), bb.atan2(a).to_degrees().rem_euclid(360.0))
+}
+
+/// WCAG contrast ratio of two opaque colours
+fn contrast(a: Rgba, b: Rgba) -> f32 {
+    let luminance = |c: Rgba| {
+        let linear = |v: f32| if v <= 0.040_45 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
+        0.2126 * linear(c.r) + 0.7152 * linear(c.g) + 0.0722 * linear(c.b)
+    };
+    let (x, y) = (luminance(a), luminance(b));
+    (x.max(y) + 0.05) / (x.min(y) + 0.05)
+}
+
+thread_local! {
+    /// The preview's `accent=#RRGGBB`
+    static ACCENT_OVERRIDE: std::cell::Cell<Option<Rgba>> = const { std::cell::Cell::new(None) };
+}
+
+/// For the preview: shades around this colour instead of the Windows accent
+#[cfg(debug_assertions)]
+pub fn debug_set_accent(c: Rgba) {
+    ACCENT_OVERRIDE.with(|cell| cell.set(Some(c)));
+}
+
+/// The accent shades to draw with: the preview's, Windows', or Petrol
+fn current_accent() -> AccentShades {
+    match ACCENT_OVERRIDE.with(std::cell::Cell::get) {
+        Some(c) => AccentShades::from_rgb(c),
+        None => crate::theme::accent_palette().unwrap_or_else(AccentShades::petrol),
     }
 }
 
@@ -573,6 +699,8 @@ struct Flyout {
     tools: Vec<(usize, RECT, String)>,
     /// Scale of the monitor of the last placing
     dpi_scale: Option<f32>,
+    /// The Windows accent's shades, read again when Windows' colours change
+    accent: AccentShades,
     /// The layout page's search text and the caret in it (a byte index)
     search: String,
     caret: usize,
@@ -652,6 +780,7 @@ impl Flyout {
             tooltip,
             tools: Vec::new(),
             dpi_scale: None,
+            accent: current_accent(),
             search: String::new(),
             caret: 0,
             pending_surrogate: None,
@@ -674,8 +803,22 @@ impl Flyout {
 
     fn apply_appearance(&self) {
         let dark: BOOL = self.data.dark.into();
-        // SAFETY: plain FFI call, the value is a BOOL
-        let _ = unsafe { DwmSetWindowAttribute(self.hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, (&raw const dark).cast(), 4) };
+        // The border as Windows' quick settings have it, not the accent border windows get when "Show accent colour on
+        // title bars and window borders" is on
+        let border = palette(self.data.dark, &self.accent).border;
+        let colorref = u32::from((border.r * 255.0).round() as u8) | u32::from((border.g * 255.0).round() as u8) << 8 | u32::from((border.b * 255.0).round() as u8) << 16;
+        // SAFETY: plain FFI calls, the values are a BOOL and a COLORREF
+        unsafe {
+            let _ = DwmSetWindowAttribute(self.hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, (&raw const dark).cast(), 4);
+            let _ = DwmSetWindowAttribute(self.hwnd, DWMWA_BORDER_COLOR, (&raw const colorref).cast(), 4);
+        }
+    }
+
+    /// Windows' colours changed (accent, light or dark): read the accent again
+    fn colors_changed(&mut self) {
+        self.accent = current_accent();
+        self.apply_appearance();
+        self.redraw();
     }
 
     fn show(&mut self, anchor: POINT) {
@@ -684,6 +827,8 @@ impl Flyout {
         self.press = None;
         self.page = Page::Main;
         self.anchor = anchor;
+        self.accent = current_accent();
+        self.apply_appearance();
         // Hidden from the screen until it's drawn, so it never shows up as an empty grey box
         self.cloak(true);
         self.place();
@@ -1069,7 +1214,7 @@ impl Flyout {
                 target
             }
         };
-        let colors = palette(self.data.dark);
+        let colors = palette(self.data.dark, &self.accent);
         let formats = self.formats.as_ref().expect("created above");
         let painter = Painter {
             rt: &target,
@@ -1093,6 +1238,10 @@ impl Flyout {
             let acrylic = crate::theme::transparency_enabled();
             target.Clear(Some(&color(if acrylic { Rgba { r: 0.0, g: 0.0, b: 0.0, a: 0.0 } } else { colors.panel })));
             let rt: &ID2D1RenderTarget = &target;
+            if acrylic {
+                let all = D2D_RECT_F { left: 0.0, top: 0.0, right: width, bottom: height };
+                rt.FillRectangle(&all, &rt.CreateSolidColorBrush(&color(colors.tint), None)?);
+            }
 
             // Footer band with a divider above it
             let footer_top = height - FOOTER * s;
@@ -1108,13 +1257,13 @@ impl Flyout {
                     let top = (PADDING_TOP + 1.0) * s;
                     label(rt, &formats.title, "Keykind", D2D_RECT_F { left: pad, top, right, bottom: top + 20.0 * s }, colors.text)?;
                     let line = D2D_RECT_F { left: pad, top: top + 22.0 * s, right, bottom: top + 38.0 * s };
-                    label(rt, &formats.small, &self.status_line(), line, colors.dim)?;
+                    label(rt, &formats.small, &self.status_line(), line, colors.text_secondary)?;
                 }
                 Page::Layouts => {
                     let title = D2D_RECT_F { left: (PAGE_PADDING + 40.0) * s, top: PAGE_PADDING * s, right: width - pad, bottom: (PAGE_PADDING + 40.0) * s };
                     label(rt, &formats.title, &self.t(Text::FlyoutLayout), title, colors.text)?;
                     if let Some(hint) = self.hint {
-                        label(rt, &formats.small, &self.t(Text::FlyoutNoMatch), hint, colors.dim)?;
+                        label(rt, &formats.small, &self.t(Text::FlyoutNoMatch), hint, colors.text_secondary)?;
                     }
                 }
             }
@@ -1127,7 +1276,9 @@ impl Flyout {
                     rt.PushAxisAlignedClip(&clip, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
                 }
                 let focused = self.focus == Some(i);
-                painter.control(control, self.hover == Some(i), focused)?;
+                let hovered = self.hover == Some(i);
+                let pressed = hovered && self.press.is_some_and(|press| !press.dragging && press.index == Some(i));
+                painter.control(control, hovered, pressed, focused)?;
                 // The search field shows its focus with its accent underline
                 if focused && control.kind != Kind::Search {
                     let r = control.rect;
@@ -1152,7 +1303,7 @@ impl Flyout {
                     let thumb = (track * view_height / content).max(24.0 * s).min(track);
                     let top = view.top + 4.0 * s + (track - thumb) * self.group_scroll[g] / (content - view_height);
                     let bar = D2D_RECT_F { left: view.right - 5.0 * s, top, right: view.right - 2.0 * s, bottom: top + thumb };
-                    rounded(rt, bar, 1.5 * s, colors.thumb, None)?;
+                    rounded(rt, bar, 1.5 * s, colors.strong_fill, None)?;
                 }
             }
             target.EndDraw(None, None)
@@ -1466,7 +1617,8 @@ impl Flyout {
 
     fn pointer_down(&mut self, x: f32, y: f32) {
         let group = self.boxes.iter().find(|(_, view, content)| x >= view.left && x < view.right && y >= view.top && y < view.bottom && *content > view.bottom - view.top).map(|(g, _, _)| *g);
-        self.press = Some(Press { y, group, scroll: group.map_or(0.0, |g| self.group_scroll[g]), dragging: false });
+        self.press = Some(Press { y, index: self.hit(x, y), group, scroll: group.map_or(0.0, |g| self.group_scroll[g]), dragging: false });
+        self.redraw();
     }
 
     /// Drags a group's list once the press moved a few pixels
@@ -1709,11 +1861,11 @@ impl Painter<'_> {
     }
 
     /// The hover overlay of one part of the split tile, rounded where the part meets the tile's corners
-    unsafe fn part_hover(&self, control: &Control) -> windows::core::Result<()> {
+    unsafe fn part_hover(&self, control: &Control, fill: Rgba) -> windows::core::Result<()> {
         // SAFETY: valid render target inside BeginDraw; the clip is popped again
         unsafe {
             self.rt.PushAxisAlignedClip(&control.rect, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-            let result = rounded(self.rt, control.frame, RADIUS * self.s, self.colors.hover, None);
+            let result = rounded(self.rt, control.frame, RADIUS * self.s, fill, None);
             self.rt.PopAxisAlignedClip();
             result
         }
@@ -1747,21 +1899,19 @@ impl Painter<'_> {
         let (r, s, colors) = (control.rect, self.s, self.colors);
         // SAFETY: valid factory, format and render target inside BeginDraw; the clip is popped again
         unsafe {
-            rounded(self.rt, r, RADIUS * s, colors.input, Some(colors.fill_border))?;
-            if hovered && !focused {
-                rounded(self.rt, r, RADIUS * s, colors.hover, None)?;
-            }
-            // The underline: 2 accent pixels with the focus, 1 dim pixel without
-            let (thickness, underline) = if focused { (2.0 * s, colors.accent) } else { (1.0 * s, colors.dim) };
+            let fill = if focused { colors.input_active } else if hovered { colors.control_fill_hover } else { colors.control_fill };
+            rounded(self.rt, r, RADIUS * s, fill, Some(colors.control_stroke))?;
+            // The underline: 2 accent pixels with the focus, 1 strong stroke pixel without
+            let (thickness, underline) = if focused { (2.0 * s, colors.accent) } else { (1.0 * s, colors.strong_stroke) };
             self.rt.PushAxisAlignedClip(&r, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
             let bottom = D2D_RECT_F { top: r.bottom - thickness, ..r };
             self.rt.FillRectangle(&bottom, &self.rt.CreateSolidColorBrush(&color(underline), None)?);
             self.rt.PopAxisAlignedClip();
             let symbol = D2D_RECT_F { left: r.left + 10.0 * s, right: r.left + 26.0 * s, ..r };
-            self.icon(control.icon.unwrap_or(ICON_SEARCH), symbol, 16.0 * s, colors.dim)?;
+            self.icon(control.icon.unwrap_or(ICON_SEARCH), symbol, 16.0 * s, colors.text_secondary)?;
             let area = D2D_RECT_F { left: r.left + 34.0 * s, right: r.right - 10.0 * s, ..r };
             if self.search.is_empty() {
-                label(self.rt, &self.formats.body, &control.caption, area, colors.dim)?;
+                label(self.rt, &self.formats.body, &control.caption, area, colors.text_secondary)?;
             }
             let caret_x = measure(self.dwrite, &self.formats.body, &self.search[..self.caret])?;
             let shift = (caret_x - (area.right - area.left) + 2.0 * s).max(0.0);
@@ -1781,9 +1931,11 @@ impl Painter<'_> {
         Ok(())
     }
 
-    unsafe fn control(&self, control: &Control, hovered: bool, focused: bool) -> windows::core::Result<()> {
+    unsafe fn control(&self, control: &Control, hovered: bool, pressed: bool, focused: bool) -> windows::core::Result<()> {
         let (r, s, colors, formats) = (control.rect, self.s, self.colors, self.formats);
         let icon = control.icon.unwrap_or(ICON_CHEVRON);
+        // Subtle controls (no fill of their own) under the pointer
+        let subtle = if pressed { colors.subtle_pressed } else { colors.subtle_hover };
         // SAFETY: valid render target inside BeginDraw
         unsafe {
             match control.kind {
@@ -1794,18 +1946,18 @@ impl Painter<'_> {
                     let caption = D2D_RECT_F { left: r.left, right: track.left - 10.0 * s, ..r };
                     label(self.rt, &formats.body_right, &control.detail, caption, colors.text)?;
                     let knob_x = if control.on {
-                        rounded(self.rt, track, 10.0 * s, if hovered { colors.accent.with_alpha(0.9) } else { colors.accent }, None)?;
+                        rounded(self.rt, track, 10.0 * s, if pressed { colors.accent_pressed } else if hovered { colors.accent_hover } else { colors.accent }, None)?;
                         track.right - 10.0 * s
                     } else {
-                        rounded(self.rt, track, 10.0 * s, if hovered { colors.hover } else { Rgba { a: 0.0, ..colors.panel } }, Some(colors.dim))?;
+                        rounded(self.rt, track, 10.0 * s, if hovered { colors.control_fill_hover } else { colors.control_fill }, Some(colors.strong_stroke))?;
                         track.left + 10.0 * s
                     };
                     let knob = D2D1_ELLIPSE { point: Vector2 { X: knob_x, Y: middle }, radiusX: 6.0 * s, radiusY: 6.0 * s };
-                    self.rt.FillEllipse(&knob, &self.rt.CreateSolidColorBrush(&color(if control.on { colors.on_accent } else { colors.dim }), None)?);
+                    self.rt.FillEllipse(&knob, &self.rt.CreateSolidColorBrush(&color(if control.on { colors.on_accent } else { colors.strong_fill }), None)?);
                 }
                 Kind::Banner => {
                     // Calm accent tint: information, not a warning
-                    rounded(self.rt, r, RADIUS * s, colors.accent.with_alpha(if hovered { 0.30 } else { 0.20 }), Some(colors.accent.with_alpha(0.5)))?;
+                    rounded(self.rt, r, RADIUS * s, colors.accent.with_alpha(if pressed { 0.15 } else if hovered { 0.30 } else { 0.20 }), Some(colors.accent.with_alpha(0.5)))?;
                     let caption = D2D_RECT_F { left: r.left + 12.0 * s, right: r.right - 34.0 * s, ..r };
                     label(self.rt, &formats.small, &control.caption, caption, colors.text)?;
                     label(self.rt, &formats.body_right, &control.detail, caption, colors.text)?;
@@ -1814,38 +1966,37 @@ impl Painter<'_> {
                 }
                 Kind::SplitMain => {
                     // The whole tile, then this part
-                    rounded(self.rt, control.frame, RADIUS * s, colors.fill, Some(colors.fill_border))?;
+                    rounded(self.rt, control.frame, RADIUS * s, colors.control_fill, Some(colors.control_stroke))?;
                     if hovered {
-                        self.part_hover(control)?;
+                        self.part_hover(control, subtle)?;
                     }
                     self.icon(icon, r, 16.0 * s, colors.text)?;
                     self.tile_label(control)?;
                 }
                 Kind::SplitArrow => {
                     if hovered {
-                        self.part_hover(control)?;
+                        self.part_hover(control, subtle)?;
                     }
                     let line = D2D_RECT_F { left: r.left - 1.0 * s, top: r.top + 12.0 * s, right: r.left, bottom: r.bottom - 12.0 * s };
                     self.rt.FillRectangle(&line, &self.rt.CreateSolidColorBrush(&color(colors.divider), None)?);
                     self.icon(icon, r, 14.0 * s, colors.text)?;
                 }
                 Kind::Tile => {
-                    let (fill, border, fg) = if control.on {
-                        let fill = if hovered { colors.accent.with_alpha(0.9) } else { colors.accent };
-                        (fill, fill, colors.on_accent)
-                    } else {
-                        (colors.fill, colors.fill_border, colors.text)
+                    let (fill, border, fg) = match (control.on, pressed, hovered) {
+                        (true, true, _) => (colors.accent_pressed, colors.accent_pressed, colors.on_accent),
+                        (true, false, true) => (colors.accent_hover, colors.accent_hover, colors.on_accent),
+                        (true, false, false) => (colors.accent, colors.accent, colors.on_accent),
+                        (false, true, _) => (colors.control_fill_pressed, colors.control_stroke, colors.text_secondary),
+                        (false, false, true) => (colors.control_fill_hover, colors.control_stroke, colors.text),
+                        (false, false, false) => (colors.control_fill, colors.control_stroke, colors.text),
                     };
                     rounded(self.rt, r, RADIUS * s, fill, Some(border))?;
-                    if hovered && !control.on {
-                        rounded(self.rt, r, RADIUS * s, colors.hover, None)?;
-                    }
                     self.icon(icon, r, 16.0 * s, fg)?;
                     self.tile_label(control)?;
                 }
                 Kind::Button => {
                     if hovered {
-                        rounded(self.rt, r, RADIUS * s, colors.hover, None)?;
+                        rounded(self.rt, r, RADIUS * s, subtle, None)?;
                     }
                     let symbol = D2D_RECT_F { left: r.left + 8.0 * s, right: r.left + 24.0 * s, ..r };
                     self.icon(icon, symbol, 16.0 * s, colors.text)?;
@@ -1854,7 +2005,7 @@ impl Painter<'_> {
                 }
                 Kind::Back => {
                     if hovered {
-                        rounded(self.rt, r, RADIUS * s, colors.hover, None)?;
+                        rounded(self.rt, r, RADIUS * s, subtle, None)?;
                     }
                     self.icon(icon, r, 16.0 * s, colors.text)?;
                 }
@@ -1862,24 +2013,24 @@ impl Painter<'_> {
                 Kind::Group => {
                     // Chevron, name in semibold, the number of layouts at the right
                     if hovered {
-                        rounded(self.rt, r, RADIUS * s, colors.hover, None)?;
+                        rounded(self.rt, r, RADIUS * s, subtle, None)?;
                     }
                     let chevron = D2D_RECT_F { left: r.left + 8.0 * s, right: r.left + 20.0 * s, ..r };
                     self.icon(icon, chevron, 12.0 * s, colors.text)?;
                     let caption = D2D_RECT_F { left: r.left + 28.0 * s, right: r.right - 12.0 * s, ..r };
-                    label(self.rt, &formats.small_right, &control.detail, caption, colors.dim)?;
+                    label(self.rt, &formats.small_right, &control.detail, caption, colors.text_secondary)?;
                     label(self.rt, &formats.small_bold, &control.caption, D2D_RECT_F { right: caption.right - 32.0 * s, ..caption }, colors.text)?;
                 }
                 Kind::Item => {
                     // The current layout: a hover tint and an accent bar at its left
                     if control.on {
-                        rounded(self.rt, r, RADIUS * s, colors.hover, None)?;
+                        rounded(self.rt, r, RADIUS * s, colors.subtle_hover, None)?;
                         let middle = (r.top + r.bottom) / 2.0;
                         let bar = D2D_RECT_F { left: r.left, top: middle - 8.0 * s, right: r.left + 3.0 * s, bottom: middle + 8.0 * s };
                         rounded(self.rt, bar, 1.5 * s, colors.accent, None)?;
                     }
                     if hovered {
-                        rounded(self.rt, r, RADIUS * s, colors.hover, None)?;
+                        rounded(self.rt, r, RADIUS * s, subtle, None)?;
                     }
                     let caption = D2D_RECT_F { left: r.left + 15.0 * s, right: r.right - 12.0 * s, ..r };
                     self.highlighted(&control.caption, caption, colors.text)?;
@@ -2006,9 +2157,9 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
                 return unsafe { UiaReturnRawElementProvider(hwnd, wparam, lparam, &root) };
             }
         }
-        WM_SETTINGCHANGE => {
-            // Transparency effects may have changed
-            with_flyout(|flyout| flyout.redraw());
+        // Transparency effects, light or dark, or the accent colour may have changed
+        WM_SETTINGCHANGE | WM_DWMCOLORIZATIONCOLORCHANGED => {
+            with_flyout(Flyout::colors_changed);
         }
         WM_CLOSE => {
             with_flyout(Flyout::hide);
@@ -2056,6 +2207,43 @@ mod tests {
         assert_eq!(find_ignoring_case("Neo", ""), None);
         // UTF-16 positions after characters outside the basic plane
         assert_eq!(find_ignoring_case("𝄞 Mine", "mine"), Some((3, 4)));
+    }
+
+    #[test]
+    fn accent_text_has_contrast() {
+        // Windows' default blue: a light shade with dark text in dark mode, a dark shade with white text in light mode
+        let blue = AccentShades {
+            light3: Rgba::rgb(0x99, 0xEB, 0xFF),
+            light2: Rgba::rgb(0x4C, 0xC2, 0xFF),
+            light1: Rgba::rgb(0x00, 0x91, 0xF8),
+            accent: Rgba::rgb(0x00, 0x78, 0xD4),
+            dark1: Rgba::rgb(0x00, 0x5F, 0xB8),
+            dark2: Rgba::rgb(0x00, 0x42, 0x75),
+            dark3: Rgba::rgb(0x00, 0x1A, 0x68),
+        };
+        let dark = palette(true, &blue);
+        assert_eq!(dark.accent, blue.light2);
+        assert_eq!(dark.on_accent, Rgba::oklch(0.0, 0.0, 0.0));
+        let light = palette(false, &blue);
+        assert_eq!(light.accent, blue.dark1);
+        assert_eq!(light.on_accent, Rgba::oklch(1.0, 0.0, 0.0));
+        for colors in [dark, light] {
+            assert!(contrast(colors.accent, colors.on_accent) >= 4.5);
+        }
+        // Simulated and fallback accents too
+        for shades in [AccentShades::petrol(), AccentShades::from_rgb(Rgba::rgb(0xE8, 0x11, 0x23)), AccentShades::from_rgb(Rgba::rgb(0xFF, 0xB9, 0x00))] {
+            for dark in [true, false] {
+                let colors = palette(dark, &shades);
+                assert!(contrast(colors.accent, colors.on_accent) >= 4.5, "{shades:?} {dark}");
+            }
+        }
+    }
+
+    #[test]
+    fn oklch_round_trip() {
+        // Inside the sRGB gamut, so nothing is clipped
+        let (l, c, h) = to_oklch(Rgba::oklch(0.62, 0.08, 205.0));
+        assert!((l - 0.62).abs() < 0.002 && (c - 0.08).abs() < 0.002 && (h - 205.0).abs() < 0.5, "{l} {c} {h}");
     }
 
     #[test]

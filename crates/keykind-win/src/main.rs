@@ -336,6 +336,14 @@ mod startup {
         // "paused" shows the paused state, "list" the layout list page, "update" the update banner
         let option = |name: &str| std::env::args().any(|arg| arg == name);
         let data = preview_flyout_data(&setup.config, layouts, setup.hook.standalone_layout, option);
+        // "accent=#RRGGBB" simulates another Windows accent colour; without it the real one is used
+        let accent = std::env::args().find_map(|arg| arg.strip_prefix("accent=").map(|hex| hex.trim_start_matches('#').to_string()));
+        if let Some(hex) = accent {
+            match u32::from_str_radix(&hex, 16) {
+                Ok(rgb) if hex.len() == 6 => crate::flyout::debug_set_accent(keykind_core::osk::Rgba::rgb((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8)),
+                _ => eprintln!("accent=#RRGGBB expected, got {hex}"),
+            }
+        }
         // SAFETY: a hidden owner window, a thread timer and a standard message loop
         unsafe {
             unsafe extern "system" fn owner_proc(hwnd: windows::Win32::Foundation::HWND, msg: u32, wparam: windows::Win32::Foundation::WPARAM, lparam: windows::Win32::Foundation::LPARAM) -> windows::Win32::Foundation::LRESULT {
