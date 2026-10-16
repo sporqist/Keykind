@@ -11,7 +11,6 @@ use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Graphics::DirectWrite::{
     DWriteCreateFactory, IDWriteFactory, IDWriteTextFormat, DWRITE_FACTORY_TYPE_SHARED, DWRITE_MEASURING_MODE_NATURAL,
 };
-use windows_numerics::Vector2;
 
 thread_local! {
     static RENDERER: std::cell::Cell<Renderer> = const { std::cell::Cell::new(Renderer::Software) };
@@ -120,30 +119,4 @@ pub unsafe fn measure(dwrite: &IDWriteFactory, format: &IDWriteTextFormat, text:
         layout.GetMetrics(&mut metrics)?;
         Ok(metrics.widthIncludingTrailingWhitespace)
     }
-}
-
-/// How far the ink of `text` sits below the middle of a box of `height` (negative: above), e.g. for "H" the middle of
-/// the capitals, which is where text looks centred
-pub unsafe fn ink_offset(dwrite: &IDWriteFactory, format: &IDWriteTextFormat, text: &str, height: f32) -> windows::core::Result<f32> {
-    // SAFETY: valid factory and format
-    unsafe {
-        let layout = dwrite.CreateTextLayout(&wide(text), format, 10_000.0, height)?;
-        // Overhangs are how far the ink reaches beyond the box at the top and bottom
-        let overhang = layout.GetOverhangMetrics()?;
-        Ok((overhang.bottom - overhang.top) / 2.0)
-    }
-}
-
-/// Draws an icon glyph with its ink centred vertically in `rect`, moved by `offset` (see [`ink_offset`]). Icon fonts
-/// don't sit in the middle of their line box, so centring the line (as `label` does) leaves them off next to text.
-pub unsafe fn draw_icon(rt: &ID2D1RenderTarget, dwrite: &IDWriteFactory, format: &IDWriteTextFormat, glyph: &str, rect: D2D_RECT_F, offset: f32, c: Rgba) -> windows::core::Result<()> {
-    // SAFETY: valid factory, format and render target inside BeginDraw
-    unsafe {
-        let height = rect.bottom - rect.top;
-        let shift = offset - ink_offset(dwrite, format, glyph, height)?;
-        let layout = dwrite.CreateTextLayout(&wide(glyph), format, rect.right - rect.left, height)?;
-        let brush = rt.CreateSolidColorBrush(&color(c), None)?;
-        rt.DrawTextLayout(Vector2 { X: rect.left, Y: rect.top + shift }, &layout, &brush, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
-    }
-    Ok(())
 }

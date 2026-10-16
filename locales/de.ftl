@@ -176,19 +176,22 @@ settings-runtime-missing =
     { $error }
 
 ## Flyout
-flyout-active = Aktiv
 flyout-layout = Tastaturlayout
 flyout-osk = Bildschirmtastatur
 flyout-one-handed = Einhandmodus
 flyout-back = Zurück
 flyout-settings = Einstellungen
-flyout-quit = Keykind beenden
+flyout-quit = Beenden
 flyout-mod4-lock-off = Mod4-Lock aus
-flyout-standalone = { $layout } · Standalone
-flyout-extension = { $layout } · Erweiterung
 flyout-on = an
 flyout-off = aus
 flyout-selected = ausgewählt
+flyout-switch-on = An
+flyout-switch-off = Aus
+flyout-toggle-hint = Ein/Aus: { $hotkey }
+flyout-next-layout = Zum nächsten Layout wechseln
+flyout-choose-layout = Tastaturlayout wählen
+flyout-mod4-lock-on = Mod4-Lock an
 settings-ortholinear = Ortholinear
 settings-ortholinear-note = Tasten in geraden Spalten statt versetzt, wie auf ortholinearen Tastaturen
 osk-smaller = Bildschirmtastatur verkleinern

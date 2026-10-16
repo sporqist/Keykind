@@ -431,10 +431,10 @@ impl App {
         let status = self.status();
         let language = self.language();
         let layout = status.layout.and_then(|i| self.layouts.get(i)).map(|(name, _)| name.clone());
-        let subtitle = match (tray_state(&status), layout) {
-            (TrayState::Paused, _) => text(language, Text::TrayPaused, &[]),
-            (TrayState::Bypassed, _) | (_, None) => text(language, Text::TrayBypassed, &[]),
-            (_, Some(name)) => text(language, if status.standalone { Text::FlyoutStandalone } else { Text::FlyoutExtension }, &[&name]),
+        let notice = match (tray_state(&status), &layout) {
+            (TrayState::Paused, _) => Some(text(language, Text::TrayPaused, &[])),
+            (TrayState::Bypassed, _) | (_, None) => Some(text(language, Text::TrayBypassed, &[])),
+            _ => None,
         };
         let layouts = if self.config.standalone_mode { self.layouts.iter().map(|(name, _)| name.clone()).collect() } else { Vec::new() };
         FlyoutData {
@@ -444,7 +444,8 @@ impl App {
             activation_hotkey: self.config.hotkeys.toggle_activation.map(|h| h.label(language)).unwrap_or_default(),
             osk_hotkey: self.config.hotkeys.toggle_osk.map_or_else(|| BUILTIN_OSK_HOTKEY.to_string(), |h| h.label(language)),
             one_handed_hotkey: self.config.hotkeys.toggle_one_handed_mode.map_or_else(|| BUILTIN_ONE_HANDED_HOTKEY.to_string(), |h| h.label(language)),
-            subtitle,
+            layout: layout.unwrap_or_default(),
+            notice,
             selected_layout: self.layouts.iter().position(|(name, _)| *name == self.config.standalone_layout),
             layouts,
             osk_visible: osk::is_visible(),
