@@ -473,7 +473,7 @@ const GRAB_TIMER: usize = 4;
 const GRAB_INTERVAL_MS: u32 = 50;
 
 /// Is "Animation effects" on in Windows' accessibility settings?
-fn animations_enabled() -> bool {
+pub(crate) fn animations_enabled() -> bool {
     let mut enabled = BOOL(1);
     // SAFETY: the buffer is a BOOL, as SPI_GETCLIENTAREAANIMATION expects
     let ok = unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some((&raw mut enabled).cast()), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)) };

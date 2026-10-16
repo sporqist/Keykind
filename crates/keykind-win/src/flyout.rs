@@ -10,7 +10,8 @@
 //! search field. Actions are posted to the tray window, which handles them like its menu commands. Lives on the UI
 //! thread.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use keykind_core::layout::LayoutGroup;
@@ -35,7 +36,7 @@ use windows::Win32::Graphics::DirectWrite::{
     DWRITE_TRIMMING, DWRITE_TRIMMING_GRANULARITY_CHARACTER, DWRITE_WORD_WRAPPING_NO_WRAP,
 };
 use windows::Win32::Graphics::Dwm::{
-    DwmExtendFrameIntoClientArea, DwmSetWindowAttribute, DWMSBT_TRANSIENTWINDOW, DWMWA_BORDER_COLOR, DWMWA_CLOAK, DWMWA_SYSTEMBACKDROP_TYPE,
+    DwmExtendFrameIntoClientArea, DwmFlush, DwmSetWindowAttribute, DWMSBT_TRANSIENTWINDOW, DWMWA_BORDER_COLOR, DWMWA_CLOAK, DWMWA_SYSTEMBACKDROP_TYPE,
     DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
 };
 use windows::Win32::Graphics::Gdi::{
@@ -56,12 +57,12 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::Input::Pointer::GetPointerType;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, GetClientRect, LoadCursorW, PostMessageW, RegisterClassW, SendMessageW, SetForegroundWindow,
-    SetWindowPos, ShowWindow, CW_USEDEFAULT, HWND_TOPMOST, IDC_ARROW, POINTER_INPUT_TYPE, PT_PEN, PT_TOUCH, SWP_SHOWWINDOW,
+    SetWindowPos, ShowWindow, CW_USEDEFAULT, HWND_TOPMOST, IDC_ARROW, POINTER_INPUT_TYPE, PT_PEN, PT_TOUCH, SWP_NOACTIVATE, SWP_SHOWWINDOW,
     SW_HIDE, WA_INACTIVE, WINDOW_STYLE, WM_ACTIVATE, WM_APP, WM_CHAR, WM_CLOSE, WM_GETOBJECT, WM_KEYDOWN, WM_LBUTTONDOWN,
     WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_POINTERDOWN, WM_POINTERUP, WM_POINTERUPDATE, WM_SETTINGCHANGE,
     WNDCLASSW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
-use windows_numerics::Vector2;
+use windows_numerics::{Matrix3x2, Vector2};
 
 use crate::paint::{color, label, measure, rounded, wide};
 use crate::uia::{self, AccessibleKey, AccessibleState};
@@ -74,6 +75,9 @@ pub const WM_FLYOUT_ACTION: u32 = WM_APP + 17;
 /// Posted to the flyout itself: tell screen readers that the focus moved to the control `WPARAM`, once the flyout's
 /// state isn't borrowed any more (UI Automation may ask for it while the event is raised)
 const WM_FOCUS_EVENT: u32 = WM_APP + 18;
+
+/// Posted to the flyout by the frame clock once per screen refresh while it slides
+const WM_FRAME: u32 = WM_APP + 19;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FlyoutAction {
@@ -146,6 +150,12 @@ thread_local! {
     static FLYOUT: RefCell<Option<Flyout>> = const { RefCell::new(None) };
 }
 
+thread_local! {
+    /// Where the panel's top-left corner is in the client area while the window shows only part of it (sliding out of
+    /// a taskbar at the top or left); mouse positions are moved by it
+    static SHIFT: Cell<(f32, f32)> = const { Cell::new((0.0, 0.0)) };
+}
+
 fn with_flyout<R>(f: impl FnOnce(&mut Flyout) -> R) -> Option<R> {
     FLYOUT.with(|cell| cell.try_borrow_mut().ok().and_then(|mut flyout| flyout.as_mut().map(f)))
 }
@@ -210,10 +220,26 @@ pub fn debug_state() -> String {
             let _ = windows::Win32::UI::WindowsAndMessaging::GetWindowRect(flyout.hwnd, &mut rect);
             let visible = windows::Win32::UI::WindowsAndMessaging::IsWindowVisible(flyout.hwnd).as_bool();
             let window = windows::Win32::UI::WindowsAndMessaging::IsWindow(Some(flyout.hwnd)).as_bool();
-            format!("hwnd {:?} exists {window} visible {visible} (flag {}) rect {},{} {}x{}", flyout.hwnd.0, flyout.visible, rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top)
+            let (frames, slowest) = flyout.frames;
+            format!(
+                "hwnd {:?} exists {window} visible {visible} (flag {}) rect {},{} {}x{}, {frames} slide frames, slowest {:.1} ms",
+                flyout.hwnd.0,
+                flyout.visible,
+                rect.left,
+                rect.top,
+                rect.right - rect.left,
+                rect.bottom - rect.top,
+                slowest.as_secs_f32() * 1000.0
+            )
         }
     })
     .unwrap_or_else(|| "no flyout".to_string())
+}
+
+/// For the debug preview: closes the flyout the way a click elsewhere does
+#[cfg(debug_assertions)]
+pub fn debug_hide() {
+    with_flyout(Flyout::hide);
 }
 
 /// For the memory report: drops the drawing surface (`false`) or draws again while hidden (`true`)
@@ -263,6 +289,125 @@ pub fn update(data: FlyoutData) {
             flyout.redraw();
         }
     });
+}
+
+// ─── Motion ────────────────────────────────────────────────────────────────────
+
+// Windows 11's taskbar flyouts slide out of the taskbar. Durations and curves are Fluent's, from "Timing and easing"
+// (learn.microsoft.com/windows/apps/design/motion/timing-and-easing): WinUI's ControlNormalAnimationDuration and the
+// "Fast Out, Slow In" curve for entering, ControlFastAnimationDuration and "Slow Out, Fast In" for leaving.
+const OPEN_DURATION: Duration = Duration::from_millis(250);
+const OPEN_EASING: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
+const CLOSE_DURATION: Duration = Duration::from_millis(167);
+const CLOSE_EASING: [f32; 4] = [1.0, 0.0, 1.0, 1.0];
+
+/// The edge of the monitor the taskbar is on, which the flyout slides out of
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Edge {
+    Bottom,
+    Top,
+    Left,
+    Right,
+}
+
+/// The side the taskbar takes from the work area; with an auto-hiding taskbar (nothing taken) the monitor edge nearest
+/// the tray icon. Ties go to the first side.
+fn taskbar_edge(monitor: RECT, work: RECT, anchor: POINT) -> Edge {
+    let best = |sides: [(Edge, i32); 4], better: fn(i32, i32) -> bool| sides.into_iter().reduce(|a, b| if better(b.1, a.1) { b } else { a }).expect("four sides");
+    let insets = [(Edge::Bottom, monitor.bottom - work.bottom), (Edge::Top, work.top - monitor.top), (Edge::Left, work.left - monitor.left), (Edge::Right, monitor.right - work.right)];
+    let (edge, inset) = best(insets, |b, a| b > a);
+    if inset > 0 {
+        return edge;
+    }
+    let distances = [(Edge::Bottom, monitor.bottom - anchor.y), (Edge::Top, anchor.y - monitor.top), (Edge::Left, anchor.x - monitor.left), (Edge::Right, monitor.right - anchor.x)];
+    best(distances, |b, a| b < a).0
+}
+
+/// How far the open window at `open` must move into the taskbar at `edge` to be hidden behind the work area's edge
+fn travel(open: RECT, work: RECT, edge: Edge) -> i32 {
+    match edge {
+        Edge::Bottom => work.bottom - open.top,
+        Edge::Top => open.bottom - work.top,
+        Edge::Left => open.right - work.left,
+        Edge::Right => work.right - open.left,
+    }
+    .max(0)
+}
+
+/// The window's rectangle when the flyout is moved `offset` pixels into the taskbar, cut off at the work area's edge
+/// (it never covers the taskbar), and where the panel's top-left corner is in that window
+fn visible_part(open: RECT, work: RECT, edge: Edge, offset: i32) -> (RECT, (i32, i32)) {
+    let mut panel = open;
+    match edge {
+        Edge::Bottom => (panel.top, panel.bottom) = (open.top + offset, open.bottom + offset),
+        Edge::Top => (panel.top, panel.bottom) = (open.top - offset, open.bottom - offset),
+        Edge::Left => (panel.left, panel.right) = (open.left - offset, open.right - offset),
+        Edge::Right => (panel.left, panel.right) = (open.left + offset, open.right + offset),
+    }
+    let mut window = panel;
+    match edge {
+        Edge::Bottom => window.bottom = window.bottom.min(work.bottom),
+        Edge::Top => window.top = window.top.max(work.top),
+        Edge::Left => window.left = window.left.max(work.left),
+        Edge::Right => window.right = window.right.min(work.right),
+    }
+    (window, (panel.left - window.left, panel.top - window.top))
+}
+
+/// The CSS `cubic-bezier(x1, y1, x2, y2)` curve at the time `t` (0 to 1)
+fn cubic_bezier([x1, y1, x2, y2]: [f32; 4], t: f32) -> f32 {
+    let curve = |a: f32, b: f32, u: f32| 3.0 * (1.0 - u) * (1.0 - u) * u * a + 3.0 * (1.0 - u) * u * u * b + u * u * u;
+    // x grows with u for control points between 0 and 1, so halving finds the u for t
+    let (mut low, mut high) = (0.0f32, 1.0f32);
+    for _ in 0..32 {
+        let mid = (low + high) / 2.0;
+        if curve(x1, x2, mid) < t {
+            low = mid;
+        } else {
+            high = mid;
+        }
+    }
+    curve(y1, y2, (low + high) / 2.0)
+}
+
+/// A slide in progress: opening (out of the taskbar) or closing (back into it), from `from` pixels inside it
+#[derive(Clone, Copy)]
+struct Motion {
+    closing: bool,
+    from: f32,
+    start: Instant,
+}
+
+static TICKING: AtomicBool = AtomicBool::new(false);
+static FRAME_POSTED: AtomicBool = AtomicBool::new(false);
+
+/// Starts the frame clock: a thread that waits for each composition of the screen (DwmFlush, so frames follow the
+/// display's refresh instead of the coarse timer) and posts WM_FRAME, one at a time. `false` if no thread started.
+fn start_frame_clock(hwnd: HWND) -> bool {
+    if TICKING.swap(true, Ordering::AcqRel) {
+        return true;
+    }
+    let window = hwnd.0 as isize;
+    let clock = std::thread::Builder::new().name("flyout frames".to_string()).spawn(move || {
+        while TICKING.load(Ordering::Acquire) {
+            let before = Instant::now();
+            // SAFETY: plain FFI call. Without composition it returns at once, so the clock sleeps instead.
+            if unsafe { DwmFlush() }.is_err() || before.elapsed() < Duration::from_millis(1) {
+                std::thread::sleep(Duration::from_millis(8));
+            }
+            if !FRAME_POSTED.swap(true, Ordering::AcqRel) {
+                // SAFETY: posting to a window handle; one that's gone just fails
+                if unsafe { PostMessageW(Some(HWND(window as *mut _)), WM_FRAME, WPARAM(0), LPARAM(0)) }.is_err() {
+                    FRAME_POSTED.store(false, Ordering::Release);
+                    TICKING.store(false, Ordering::Release);
+                }
+            }
+        }
+    });
+    if clock.is_err() {
+        TICKING.store(false, Ordering::Release);
+    }
+    clock.is_ok()
 }
 
 // ─── Controls ──────────────────────────────────────────────────────────────────
@@ -716,6 +861,16 @@ struct Flyout {
     /// Where "No layout found" goes
     hint: Option<D2D_RECT_F>,
     press: Option<Press>,
+    /// Where the window is when fully open, the work area, and the taskbar edge it slides out of
+    open_rect: RECT,
+    work: RECT,
+    edge: Edge,
+    /// How far it is moved into the taskbar: 0 when open
+    offset: f32,
+    motion: Option<Motion>,
+    cloaked: bool,
+    /// Frames the slides drew and the slowest one, for the preview
+    frames: (u32, Duration),
 }
 
 impl Flyout {
@@ -790,6 +945,13 @@ impl Flyout {
             boxes: Vec::new(),
             hint: None,
             press: None,
+            open_rect: RECT::default(),
+            work: RECT::default(),
+            edge: Edge::Bottom,
+            offset: 0.0,
+            motion: None,
+            cloaked: false,
+            frames: (0, Duration::ZERO),
         };
         flyout.apply_appearance();
         Ok(flyout)
@@ -829,31 +991,56 @@ impl Flyout {
         self.anchor = anchor;
         self.accent = current_accent();
         self.apply_appearance();
+        let animate = crate::osk::animations_enabled();
+        // Opened again while sliding back: it turns around where it is
+        let turning = animate && self.motion.is_some_and(|m| m.closing);
+        self.motion = None;
         // Hidden from the screen until it's drawn, so it never shows up as an empty grey box
-        self.cloak(true);
-        self.place();
+        if !turning {
+            self.cloak(true);
+            self.offset = if animate { f32::MAX } else { 0.0 };
+        }
+        let showing = self.place();
+        let r = self.open_rect;
+        debug_log!("Flyout at {},{} {}x{} (anchor {},{}, work area {:?}, taskbar {:?}, scale {})", r.left, r.top, r.right - r.left, r.bottom - r.top, anchor.x, anchor.y, self.work, self.edge, self.scale());
         if let Err(e) = self.paint() {
             debug_log!("Could not draw the flyout: {e}");
         }
         // SAFETY: our own window; it was just drawn. Activated before it appears: the acrylic background only shows on
-        // the active window, an inactive one first appears in plain grey.
+        // the active window, an inactive one first appears in plain grey. It has the keyboard focus (and answers
+        // screen readers) from here on, while it slides.
         unsafe {
             let _ = ValidateRect(Some(self.hwnd), None);
             let _ = SetForegroundWindow(self.hwnd);
         }
-        self.cloak(false);
+        if self.offset > 0.0 {
+            self.motion = Some(Motion { closing: false, from: self.offset, start: Instant::now() });
+            if !start_frame_clock(self.hwnd) {
+                self.motion = None;
+                self.move_to(0.0);
+                let _ = self.paint();
+            }
+        }
+        if showing || self.motion.is_none() {
+            self.cloak(false);
+        }
         self.visible = true;
     }
 
-    fn cloak(&self, cloak: bool) {
+    fn cloak(&mut self, cloak: bool) {
+        if self.cloaked == cloak {
+            return;
+        }
+        self.cloaked = cloak;
         let value: BOOL = cloak.into();
         // SAFETY: plain FFI call, the value is a BOOL
         let _ = unsafe { DwmSetWindowAttribute(self.hwnd, DWMWA_CLOAK, (&raw const value).cast(), 4) };
     }
 
-    /// Sizes the window to the page and puts it at the right edge of the work area, 12 pixels from the edge and the
-    /// taskbar, like Windows' quick settings
-    fn place(&mut self) {
+    /// Sizes the window to the page and puts it in the work area's corner at the taskbar's end, 12 pixels from the
+    /// edge and the taskbar, like Windows' quick settings; moved into the taskbar by `offset`. Whether any of it is on
+    /// screen.
+    fn place(&mut self) -> bool {
         let anchor = self.anchor;
         let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
         // SAFETY: plain FFI calls with valid pointers
@@ -867,6 +1054,10 @@ impl Flyout {
             }
         }
         let scale = self.scale();
+        // Some sizes come from the text formats: made for this monitor's DPI before measuring
+        if let Err(e) = self.formats(scale) {
+            debug_log!("Could not make the flyout's fonts: {e}");
+        }
         let work = info.rcWork;
         let gap = (12.0 * scale) as i32;
         self.max_height = ((work.bottom - work.top - 2 * gap).max(1)) as f32;
@@ -874,27 +1065,85 @@ impl Flyout {
         // Never taller or wider than the work area with its gaps, never above or left of it
         let width = ((WIDTH * scale) as i32).min(work.right - work.left - 2 * gap).max(1);
         let height = (self.height.ceil() as i32).min(work.bottom - work.top - 2 * gap).max(1);
-        let x = (work.right - width - gap).max(work.left + gap);
-        // Above the anchor if the taskbar is at the bottom, below it if it's at the top
-        let y = if anchor.y > (work.top + work.bottom) / 2 { work.bottom - height - gap } else { work.top + gap };
-        let y = y.max(work.top + gap);
-        // SAFETY: our own window
-        let _ = unsafe { SetWindowPos(self.hwnd, Some(HWND_TOPMOST), x, y, width, height, SWP_SHOWWINDOW) };
+        // The taskbar's edge comes from the work area, not from the anchor's height
+        let edge = taskbar_edge(info.rcMonitor, work, anchor);
+        let x = if edge == Edge::Left { work.left + gap } else { (work.right - width - gap).max(work.left + gap) };
+        let y = if edge == Edge::Top { work.top + gap } else { (work.bottom - height - gap).max(work.top + gap) };
+        (self.open_rect, self.work, self.edge) = (RECT { left: x, top: y, right: x + width, bottom: y + height }, work, edge);
+        self.move_to(self.offset)
     }
 
+    /// Moves the window `offset` pixels into the taskbar, the part beyond the work area cut off. Whether any of it is
+    /// on screen; if not, it's cloaked.
+    fn move_to(&mut self, offset: f32) -> bool {
+        self.offset = offset.clamp(0.0, travel(self.open_rect, self.work, self.edge) as f32);
+        let (mut rect, shift) = visible_part(self.open_rect, self.work, self.edge, self.offset.round() as i32);
+        let showing = rect.right > rect.left && rect.bottom > rect.top;
+        SHIFT.with(|cell| cell.set((shift.0 as f32, shift.1 as f32)));
+        if !showing {
+            self.cloak(true);
+            // Still shown (cloaked), so it can take the focus
+            rect.right = rect.right.max(rect.left + 1);
+            rect.bottom = rect.bottom.max(rect.top + 1);
+        }
+        // SAFETY: our own window
+        let _ = unsafe { SetWindowPos(self.hwnd, Some(HWND_TOPMOST), rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top, SWP_SHOWWINDOW | SWP_NOACTIVATE) };
+        showing
+    }
+
+    /// One frame of the slide; whether it goes on
+    fn step(&mut self) -> bool {
+        let Some(motion) = self.motion else { return false };
+        let began = Instant::now();
+        let (duration, easing) = if motion.closing { (CLOSE_DURATION, CLOSE_EASING) } else { (OPEN_DURATION, OPEN_EASING) };
+        let progress = (motion.start.elapsed().as_secs_f32() / duration.as_secs_f32()).min(1.0);
+        let to = if motion.closing { travel(self.open_rect, self.work, self.edge) as f32 } else { 0.0 };
+        let showing = self.move_to(motion.from + (to - motion.from) * cubic_bezier(easing, progress));
+        if progress >= 1.0 {
+            self.motion = None;
+            if motion.closing {
+                self.finish_hiding();
+                return false;
+            }
+        }
+        if showing {
+            if let Err(e) = self.paint() {
+                debug_log!("Could not draw the flyout: {e}");
+            }
+            // SAFETY: our own window, just drawn
+            let _ = unsafe { ValidateRect(Some(self.hwnd), None) };
+            self.cloak(false);
+        }
+        self.frames = (self.frames.0 + 1, self.frames.1.max(began.elapsed()));
+        self.motion.is_some()
+    }
+
+    /// Closes it: slides back into the taskbar, unless animations are off in Windows
     fn hide(&mut self) {
         if self.visible {
             self.visible = false;
             self.hidden_at = Instant::now();
             self.press = None;
-            // SAFETY: our own windows
-            unsafe {
-                if let Some(tooltip) = self.tooltip {
-                    SendMessageW(tooltip, TTM_POP, None, None);
-                }
-                let _ = ShowWindow(self.hwnd, SW_HIDE);
+            if let Some(tooltip) = self.tooltip {
+                // SAFETY: our own tooltip window
+                unsafe { SendMessageW(tooltip, TTM_POP, None, None) };
             }
+            if crate::osk::animations_enabled() && !self.cloaked {
+                self.motion = Some(Motion { closing: true, from: self.offset, start: Instant::now() });
+                if start_frame_clock(self.hwnd) {
+                    return;
+                }
+            }
+            self.finish_hiding();
         }
+    }
+
+    fn finish_hiding(&mut self) {
+        self.motion = None;
+        self.offset = 0.0;
+        SHIFT.with(|cell| cell.set((0.0, 0.0)));
+        // SAFETY: our own window
+        let _ = unsafe { ShowWindow(self.hwnd, SW_HIDE) };
     }
 
     fn redraw(&self) {
@@ -1230,7 +1479,10 @@ impl Flyout {
         };
         let (pad, width) = (PADDING * s, WIDTH * s);
         // The window may be shorter than the page (a small work area): the footer stays at the bottom
-        let height = self.height.min(size.height as f32);
+        // While it slides only part of the window is on screen: the page keeps the height of the open window
+        let room = if self.offset > 0.0 { (self.open_rect.bottom - self.open_rect.top) as f32 } else { size.height as f32 };
+        let height = self.height.min(room);
+        let shift = SHIFT.with(Cell::get);
 
         // SAFETY: drawing between BeginDraw and EndDraw on a valid target
         let result = unsafe {
@@ -1238,6 +1490,7 @@ impl Flyout {
             let acrylic = crate::theme::transparency_enabled();
             target.Clear(Some(&color(if acrylic { Rgba { r: 0.0, g: 0.0, b: 0.0, a: 0.0 } } else { colors.panel })));
             let rt: &ID2D1RenderTarget = &target;
+            rt.SetTransform(&Matrix3x2::translation(shift.0, shift.1));
             if acrylic {
                 let all = D2D_RECT_F { left: 0.0, top: 0.0, right: width, bottom: height };
                 rt.FillRectangle(&all, &rt.CreateSolidColorBrush(&color(colors.tint), None)?);
@@ -2045,7 +2298,8 @@ impl Painter<'_> {
 
 /// Client coordinates of a mouse message
 fn client_point(lparam: LPARAM) -> (f32, f32) {
-    (f32::from(lparam.0 as u16 as i16), f32::from((lparam.0 >> 16) as u16 as i16))
+    let shift = SHIFT.with(Cell::get);
+    (f32::from(lparam.0 as u16 as i16) - shift.0, f32::from((lparam.0 >> 16) as u16 as i16) - shift.1)
 }
 
 /// Client coordinates of a message with screen coordinates (wheel, pointer)
@@ -2053,7 +2307,8 @@ fn screen_point(hwnd: HWND, lparam: LPARAM) -> (f32, f32) {
     let mut point = POINT { x: i32::from(lparam.0 as u16 as i16), y: i32::from((lparam.0 >> 16) as u16 as i16) };
     // SAFETY: our own window
     let _ = unsafe { ScreenToClient(hwnd, &mut point) };
-    (point.x as f32, point.y as f32)
+    let shift = SHIFT.with(Cell::get);
+    (point.x as f32 - shift.0, point.y as f32 - shift.1)
 }
 
 unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
@@ -2069,6 +2324,15 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
                     }
                 });
                 let _ = EndPaint(hwnd, &paint);
+            }
+            return LRESULT(0);
+        }
+        WM_FRAME => {
+            FRAME_POSTED.store(false, Ordering::Release);
+            // Busy flyout state (a message during one of its calls): the next frame catches up
+            let running = FLYOUT.with(|cell| cell.try_borrow_mut().map_or(true, |mut flyout| flyout.as_mut().is_some_and(Flyout::step)));
+            if !running {
+                TICKING.store(false, Ordering::Release);
             }
             return LRESULT(0);
         }
@@ -2103,7 +2367,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
         }
         WM_LBUTTONDOWN => {
             let (x, y) = client_point(lparam);
-            with_flyout(|flyout| flyout.pointer_down(x, y));
+            with_flyout(|flyout| flyout.visible.then(|| flyout.pointer_down(x, y)));
             // SAFETY: our own window; the capture keeps a drag going outside it
             unsafe { SetCapture(hwnd) };
             return LRESULT(0);
@@ -2138,12 +2402,13 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
         }
         WM_KEYDOWN => {
             let key = wparam.0 as u16;
-            with_flyout(|flyout| flyout.key_down(key));
+            // Not while it slides away
+            with_flyout(|flyout| flyout.visible.then(|| flyout.key_down(key)));
             return LRESULT(0);
         }
         WM_CHAR => {
             let unit = wparam.0 as u16;
-            with_flyout(|flyout| flyout.char_typed(unit));
+            with_flyout(|flyout| flyout.visible.then(|| flyout.char_typed(unit)));
             return LRESULT(0);
         }
         WM_FOCUS_EVENT => {
@@ -2174,6 +2439,53 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn rect(left: i32, top: i32, right: i32, bottom: i32) -> RECT {
+        RECT { left, top, right, bottom }
+    }
+
+    #[test]
+    fn taskbar_edge_from_the_work_area() {
+        let monitor = rect(0, 0, 1920, 1080);
+        let anchor = POINT { x: 1800, y: 1050 };
+        assert_eq!(taskbar_edge(monitor, rect(0, 0, 1920, 1020), anchor), Edge::Bottom);
+        assert_eq!(taskbar_edge(monitor, rect(0, 60, 1920, 1080), anchor), Edge::Top);
+        assert_eq!(taskbar_edge(monitor, rect(60, 0, 1920, 1080), anchor), Edge::Left);
+        assert_eq!(taskbar_edge(monitor, rect(0, 0, 1860, 1080), anchor), Edge::Right);
+        // Auto-hiding: the edge nearest the icon
+        assert_eq!(taskbar_edge(monitor, monitor, anchor), Edge::Bottom);
+        assert_eq!(taskbar_edge(monitor, monitor, POINT { x: 1900, y: 500 }), Edge::Right);
+    }
+
+    #[test]
+    fn slides_behind_the_work_area_edge() {
+        // 1920×1080 at 125 %: the preview's 1455,475 450×530
+        let (work, open) = (rect(0, 0, 1920, 1020), rect(1455, 475, 1905, 1005));
+        assert_eq!(travel(open, work, Edge::Bottom), 545);
+        assert_eq!(visible_part(open, work, Edge::Bottom, 0), (open, (0, 0)));
+        assert_eq!(visible_part(open, work, Edge::Bottom, 100), (rect(1455, 575, 1905, 1020), (0, 0)));
+        let (window, _) = visible_part(open, work, Edge::Bottom, 545);
+        assert_eq!(window.bottom - window.top, 0);
+        // At the top the panel's lower part shows, shifted up in the window
+        let (work, open) = (rect(0, 60, 1920, 1080), rect(1455, 75, 1905, 605));
+        assert_eq!(visible_part(open, work, Edge::Top, 100), (rect(1455, 60, 1905, 505), (0, -85)));
+        let (work, open) = (rect(60, 0, 1920, 1080), rect(75, 535, 525, 1065));
+        assert_eq!(visible_part(open, work, Edge::Left, 100), (rect(60, 535, 425, 1065), (-85, 0)));
+    }
+
+    #[test]
+    fn fluent_curves() {
+        for easing in [OPEN_EASING, CLOSE_EASING, [0.1, 0.9, 0.2, 1.0]] {
+            assert!(cubic_bezier(easing, 0.0).abs() < 1e-3);
+            assert!((cubic_bezier(easing, 1.0) - 1.0).abs() < 1e-3);
+        }
+        // Decelerating: over half the way in the first fifth of the time; accelerating: hardly moved at half time
+        assert!(cubic_bezier(OPEN_EASING, 0.2) > 0.6);
+        assert!(cubic_bezier(CLOSE_EASING, 0.5) < 0.15);
+        // cubic-bezier(0, 0, 0, 1) is y = 3(1-u)u² + u³ at x = u³
+        let u: f32 = 0.5;
+        assert!((cubic_bezier(OPEN_EASING, u * u * u) - (3.0 * (1.0 - u) * u * u + u * u * u)).abs() < 1e-3);
+    }
 
     #[test]
     fn icon_paths_parse_completely() {

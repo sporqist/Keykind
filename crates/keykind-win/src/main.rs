@@ -316,8 +316,8 @@ mod startup {
         Ok(())
     }
 
-    /// Shows the tray flyout for 10 seconds with sample data, above the bottom centre of the screen. Options: `hardware`
-    /// or `software`, `light` or `dark`, and the words below. No hook.
+    /// Shows the tray flyout for 6 seconds with sample data, sliding in and out, anchored at the bottom centre of the
+    /// screen. Options: `hardware` or `software`, `light` or `dark`, and the words below. No hook.
     #[cfg(debug_assertions)]
     pub fn flyout_preview() -> Result<(), Box<dyn Error>> {
         use windows::core::w;
@@ -370,13 +370,20 @@ mod startup {
                 crate::flyout::debug_open_layouts();
                 crate::flyout::debug_search(&query);
             }
-            let end = SetTimer(None, 0, 10_000, None);
+            // It slides open, closes after 6 s the way a click elsewhere closes it, and the preview ends after that
+            let end = SetTimer(None, 0, 7_000, None);
+            let close = SetTimer(None, 0, 6_000, None);
             let report = SetTimer(None, 0, 3_000, None);
             let mut msg = MSG::default();
             while GetMessageW(&mut msg, None, 0, 0).as_bool() {
                 if msg.message == WM_TIMER && msg.hwnd.is_invalid() {
                     if msg.wParam.0 == report {
                         eprintln!("after 3 s: {}", crate::flyout::debug_state());
+                        continue;
+                    }
+                    if msg.wParam.0 == close {
+                        crate::flyout::debug_hide();
+                        let _ = windows::Win32::UI::WindowsAndMessaging::KillTimer(None, close);
                         continue;
                     }
                     if msg.wParam.0 == end {
