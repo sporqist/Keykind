@@ -128,6 +128,8 @@ mod tests {
             modifiers: HashMap::new(),
             layers: Vec::new(),
             map: HashMap::new(),
+            layers_from: None,
+            own: false,
         }
     }
 

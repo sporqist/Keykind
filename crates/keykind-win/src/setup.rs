@@ -116,6 +116,7 @@ mod tests {
         fs::write(dir.join(user_layouts::LAYOUTS_FILE), own).unwrap();
         let setup = load(&dir).unwrap();
         assert_eq!(setup.engine.layouts().last().unwrap().name, "Bone (2)");
+        assert_eq!(setup.engine.layouts().last().unwrap().group(), keykind_core::layout::LayoutGroup::Own);
         assert_eq!(setup.hook.standalone_layout, bone);
         // A broken file of the user's doesn't stop Keykind
         fs::write(dir.join(user_layouts::LAYOUTS_FILE), "{").unwrap();

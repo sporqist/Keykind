@@ -5,7 +5,7 @@ mod common;
 use common::{keysyms, repo_file};
 use keykind_core::keys::{Modifier, Scancode};
 use keykind_core::keysym::KEYSYM_VOID;
-use keykind_core::layout::{parse_layouts, KeyAction, Layout, Shortcuts};
+use keykind_core::layout::{parse_layouts, KeyAction, Layout, LayoutGroup, Shortcuts};
 
 // ─── Keysyms ───────────────────────────────────────────────────────────────────
 
@@ -35,6 +35,11 @@ fn shipped_layouts_load() {
             "Canary + Neo-Ebenen", "APTv3 + Neo-Ebenen", "Colemak-DH ISO + Neo-Ebenen (Mod4 rechts)",
         ]
     );
+
+    // The quick menu's groups: Neo's own layer scheme first, then the rest
+    let family: Vec<_> = layouts.iter().filter(|l| l.group() == LayoutGroup::NeoFamily).map(|l| l.name.as_str()).collect();
+    assert_eq!(family, names[..9]);
+    assert!(layouts[9..].iter().all(|l| l.group() == LayoutGroup::Other));
 
     for layout in &layouts {
         for entry in layout.map.values() {

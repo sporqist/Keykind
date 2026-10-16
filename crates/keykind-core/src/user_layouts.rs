@@ -54,11 +54,14 @@ pub fn parse(shipped: &str, user: Option<&str>, keysyms: &Keysyms) -> Result<Loa
     };
     let mut root: Value = serde_json::from_str(shipped).map_err(|e| format!("layouts.json: {e}"))?;
     let merged = own_entries(&names(&root), user).and_then(|own| {
-        let own_names = own.iter().filter_map(|entry| entry["name"].as_str().map(str::to_string)).collect();
+        let own_names: Vec<String> = own.iter().filter_map(|entry| entry["name"].as_str().map(str::to_string)).collect();
         if let Some(Value::Array(layouts)) = root.get_mut("layouts") {
             layouts.extend(own);
         }
-        let layouts = parse_layouts(&root.to_string(), keysyms).map_err(|e| format!("{LAYOUTS_FILE}: {e}"))?;
+        let mut layouts = parse_layouts(&root.to_string(), keysyms).map_err(|e| format!("{LAYOUTS_FILE}: {e}"))?;
+        for layout in &mut layouts {
+            layout.own = own_names.contains(&layout.name);
+        }
         Ok((layouts, own_names))
     });
     match merged {

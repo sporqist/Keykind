@@ -2,15 +2,18 @@
 //!
 //! A small Direct2D window with Acrylic behind it, like Windows' own quick settings: a slim header with the name, the
 //! active layout, layer and Mod4 lock, and the on/off switch (its hotkey in the tooltip); tiles below it, the keyboard
-//! layout as a split tile whose arrow opens the layout list (standalone mode only), the on-screen keyboard and
-//! one-handed mode; a footer band with the settings and quitting. Unlike the OSK it takes the focus, so it works with
-//! the keyboard (Tab, arrows, Enter, Space, Esc), and it closes when it loses the focus. Screen readers can read and
-//! press every control. Actions are posted to the tray window, which handles them like its menu commands. Lives on the
-//! UI thread.
+//! layout as a split tile whose arrow opens the layout page (standalone mode only), the on-screen keyboard and
+//! one-handed mode; a footer band with the settings and quitting. The layout page (approved design "Layout wählen",
+//! variant B with a search field) has a search field and the layouts in collapsible groups that scroll on their own.
+//! Unlike the OSK it takes the focus, so it works with the keyboard (Tab, arrows, Enter, Space, Esc, typing to
+//! search), and it closes when it loses the focus. Screen readers can read and press every control and type into the
+//! search field. Actions are posted to the tray window, which handles them like its menu commands. Lives on the UI
+//! thread.
 
 use std::cell::RefCell;
 use std::time::{Duration, Instant};
 
+use keykind_core::layout::LayoutGroup;
 use keykind_core::localization::{text, Language, Text};
 use keykind_core::osk::Rgba;
 use windows::core::{w, BOOL, PCWSTR, PWSTR};
@@ -20,23 +23,24 @@ use windows::Win32::Graphics::Direct2D::Common::{
 };
 use windows::Win32::Graphics::Direct2D::{
     ID2D1Factory, ID2D1HwndRenderTarget, ID2D1PathGeometry, ID2D1RenderTarget, ID2D1StrokeStyle, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
-    D2D1_ARC_SEGMENT, D2D1_ARC_SIZE_LARGE, D2D1_ARC_SIZE_SMALL, D2D1_CAP_STYLE_ROUND, D2D1_DASH_STYLE_SOLID, D2D1_ELLIPSE,
-    D2D1_HWND_RENDER_TARGET_PROPERTIES, D2D1_LINE_JOIN_ROUND, D2D1_PRESENT_OPTIONS_NONE, D2D1_ROUNDED_RECT,
-    D2D1_STROKE_STYLE_PROPERTIES, D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE,
+    D2D1_ARC_SEGMENT, D2D1_ARC_SIZE_LARGE, D2D1_ARC_SIZE_SMALL, D2D1_CAP_STYLE_ROUND, D2D1_DASH_STYLE_SOLID,
+    D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT, D2D1_ELLIPSE, D2D1_HWND_RENDER_TARGET_PROPERTIES, D2D1_LINE_JOIN_ROUND,
+    D2D1_PRESENT_OPTIONS_NONE, D2D1_ROUNDED_RECT, D2D1_STROKE_STYLE_PROPERTIES, D2D1_SWEEP_DIRECTION_CLOCKWISE,
+    D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE,
 };
 use windows::Win32::Graphics::DirectWrite::{
     IDWriteFactory, IDWriteTextFormat, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT,
     DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT,
-    DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_TRIMMING,
-    DWRITE_TRIMMING_GRANULARITY_CHARACTER, DWRITE_WORD_WRAPPING_NO_WRAP,
+    DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_TEXT_RANGE,
+    DWRITE_TRIMMING, DWRITE_TRIMMING_GRANULARITY_CHARACTER, DWRITE_WORD_WRAPPING_NO_WRAP,
 };
 use windows::Win32::Graphics::Dwm::{
     DwmExtendFrameIntoClientArea, DwmSetWindowAttribute, DWMSBT_TRANSIENTWINDOW, DWMWA_CLOAK, DWMWA_SYSTEMBACKDROP_TYPE,
     DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
 };
 use windows::Win32::Graphics::Gdi::{
-    BeginPaint, EndPaint, GetMonitorInfoW, InvalidateRect, MonitorFromPoint, ValidateRect, MONITORINFO, MONITOR_DEFAULTTONEAREST,
-    PAINTSTRUCT,
+    BeginPaint, EndPaint, GetMonitorInfoW, InvalidateRect, MonitorFromPoint, ScreenToClient, ValidateRect, MONITORINFO,
+    MONITOR_DEFAULTTONEAREST, PAINTSTRUCT,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Accessibility::{IRawElementProviderSimple, UiaReturnRawElementProvider, UiaRootObjectId};
@@ -46,24 +50,30 @@ use windows::Win32::UI::Controls::{
 };
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetKeyState, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT, VK_BACK, VK_DOWN, VK_ESCAPE, VK_LEFT, VK_RETURN, VK_RIGHT, VK_SHIFT,
-    VK_SPACE, VK_TAB, VK_UP,
+    GetKeyState, ReleaseCapture, SetCapture, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT, VK_BACK, VK_DELETE, VK_DOWN, VK_END,
+    VK_ESCAPE, VK_HOME, VK_LEFT, VK_NEXT, VK_PRIOR, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
 };
+use windows::Win32::UI::Input::Pointer::GetPointerType;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, GetClientRect, LoadCursorW, PostMessageW, RegisterClassW, SendMessageW, SetForegroundWindow,
-    SetWindowPos, ShowWindow, CW_USEDEFAULT, HWND_TOPMOST, IDC_ARROW, SWP_SHOWWINDOW, SW_HIDE, WA_INACTIVE, WINDOW_STYLE,
-    WM_ACTIVATE, WM_APP, WM_CLOSE, WM_GETOBJECT, WM_KEYDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_PAINT, WM_SETTINGCHANGE, WNDCLASSW,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    SetWindowPos, ShowWindow, CW_USEDEFAULT, HWND_TOPMOST, IDC_ARROW, POINTER_INPUT_TYPE, PT_PEN, PT_TOUCH, SWP_SHOWWINDOW,
+    SW_HIDE, WA_INACTIVE, WINDOW_STYLE, WM_ACTIVATE, WM_APP, WM_CHAR, WM_CLOSE, WM_GETOBJECT, WM_KEYDOWN, WM_LBUTTONDOWN,
+    WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_POINTERDOWN, WM_POINTERUP, WM_POINTERUPDATE, WM_SETTINGCHANGE,
+    WNDCLASSW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 use windows_numerics::Vector2;
 
-use crate::paint::{color, label, measure, rounded};
+use crate::paint::{color, label, measure, rounded, wide};
 use crate::uia::{self, AccessibleKey, AccessibleState};
 
 // ─── Interface ─────────────────────────────────────────────────────────────────
 
 /// Posted to the tray window, `WPARAM` is a [`FlyoutAction::code`]
 pub const WM_FLYOUT_ACTION: u32 = WM_APP + 17;
+
+/// Posted to the flyout itself: tell screen readers that the focus moved to the control `WPARAM`, once the flyout's
+/// state isn't borrowed any more (UI Automation may ask for it while the event is raised)
+const WM_FOCUS_EVENT: u32 = WM_APP + 18;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FlyoutAction {
@@ -120,8 +130,9 @@ pub struct FlyoutData {
     pub layout: String,
     /// Why Keykind isn't working right now (paused, bypassed); shown instead of the layer
     pub notice: Option<String>,
-    /// Standalone layouts to choose from; empty when the layout is chosen in Windows
-    pub layouts: Vec<String>,
+    /// Standalone layouts to choose from, with their group on the layout page; empty when the layout is chosen in
+    /// Windows
+    pub layouts: Vec<(String, LayoutGroup)>,
     pub selected_layout: Option<usize>,
     pub osk_visible: bool,
     pub one_handed: bool,
@@ -223,10 +234,23 @@ pub fn debug_drop() {
     FLYOUT.with(|cell| cell.borrow_mut().take());
 }
 
-/// For the debug preview: shows the layout list page
+/// For the debug preview: shows the layout page
 #[cfg(debug_assertions)]
 pub fn debug_open_layouts() {
-    with_flyout(|flyout| flyout.open_page(Page::Layouts));
+    with_flyout(|flyout| {
+        if flyout.page != Page::Layouts {
+            flyout.open_page(Page::Layouts);
+        }
+    });
+}
+
+/// For the debug preview: types into the layout page's search field
+#[cfg(debug_assertions)]
+pub fn debug_search(query: &str) {
+    with_flyout(|flyout| {
+        flyout.focus_search();
+        flyout.set_search(query.to_string(), query.len());
+    });
 }
 
 /// New state while the flyout is open (e.g. after one of its actions)
@@ -249,13 +273,17 @@ enum Kind {
     Switch,
     /// Main part of the keyboard layout tile: switches to the next layout
     SplitMain,
-    /// Arrow part of the keyboard layout tile: opens the layout list
+    /// Arrow part of the keyboard layout tile: opens the layout page
     SplitArrow,
     Tile,
     /// Text button in the footer band
     Button,
     Back,
-    /// Entry of a list page, checked when it's the current choice
+    /// The layout page's search field
+    Search,
+    /// Header of a layout group: opens and closes it
+    Group,
+    /// A layout in its group; the current one has an accent bar
     Item,
     /// Informative line below the header, e.g. a waiting update
     Banner,
@@ -267,6 +295,10 @@ enum Command {
     Action(FlyoutAction),
     OpenLayouts,
     Back,
+    /// Takes the keyboard focus (the search field)
+    Focus,
+    /// Opens or closes the group with this index
+    ToggleGroup(usize),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -283,9 +315,13 @@ struct Control {
     rect: D2D_RECT_F,
     /// The whole tile around the parts of the split tile; `rect` for everything else
     frame: D2D_RECT_F,
+    /// The scrolling box of a layout group; only the part inside it is drawn and reacts
+    clip: Option<D2D_RECT_F>,
+    /// Index of the layout group of a group header or layout
+    group: Option<usize>,
     /// Name for screen readers, and the visible label where there is one
     caption: String,
-    /// Secondary visible text: "On"/"Off" next to the switch, "Install now" on the banner
+    /// Secondary visible text: "On"/"Off" next to the switch, "Install now" on the banner, a group's count
     detail: String,
     /// Shown on mouse hover and read as the description, e.g. the hotkey
     tooltip: String,
@@ -293,6 +329,44 @@ struct Control {
     on: bool,
     /// Spoken by screen readers
     status: String,
+}
+
+impl Control {
+    fn new(kind: Kind, command: Command, rect: D2D_RECT_F, caption: String) -> Control {
+        Control {
+            kind,
+            command,
+            rect,
+            frame: rect,
+            clip: None,
+            group: None,
+            caption,
+            detail: String::new(),
+            tooltip: String::new(),
+            icon: None,
+            on: false,
+            status: String::new(),
+        }
+    }
+
+    /// Identifies the control across layouts, to keep the focus on it
+    fn key(&self) -> (Kind, Command) {
+        (self.kind, self.command)
+    }
+
+    fn in_list(&self) -> bool {
+        matches!(self.kind, Kind::Group | Kind::Item)
+    }
+}
+
+/// A press that may become a drag of a group's list (mouse, touch or pen)
+#[derive(Clone, Copy, Debug)]
+struct Press {
+    y: f32,
+    /// The group whose list is under the press, and its scroll position then
+    group: Option<usize>,
+    scroll: f32,
+    dragging: bool,
 }
 
 /// Not exported by the windows crate
@@ -314,6 +388,14 @@ const SPLIT_ARROW: f32 = 36.0;
 const TILE_LABEL: (f32, f32, f32) = (6.0, 16.0, 104.0);
 const HEADER_HEIGHT: f32 = 40.0;
 const FOOTER: f32 = 48.0;
+/// The layout page: its padding, the height of a group header and of a layout, the most layouts a group shows
+/// before it scrolls, and the page's greatest height
+const PAGE_PADDING: f32 = 12.0;
+const ROW: f32 = 36.0;
+const GROUP_ROWS: f32 = 5.0;
+const PAGE_MAX_HEIGHT: f32 = 480.0;
+/// Rows a mouse wheel notch scrolls
+const WHEEL_ROWS: f32 = 3.0;
 
 /// A line icon in a 16 × 16 box, drawn like the design's SVGs: a stroke with round caps and joins
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -340,8 +422,18 @@ const ICON_SETTINGS: Icon = Icon {
     stroke: 1.2,
 };
 const ICON_QUIT: Icon = Icon { path: "M6.5 2.5H3.5v11h3 M9.5 5l3 3-3 3 M12.5 8H6", stroke: 1.2 };
-const ICON_BACK: Icon = Icon { path: "M13 8H3M7.5 3.5L3 8l4.5 4.5", stroke: 1.2 };
-const ICON_CHECK: Icon = Icon { path: "M3 8.5l3.2 3.2L13 4.8", stroke: 1.4 };
+const ICON_BACK: Icon = Icon { path: "M10 3.5L5.5 8l4.5 4.5", stroke: 1.3 };
+const ICON_SEARCH: Icon = Icon { path: "M2.5 7a4.5 4.5 0 1 0 9 0a4.5 4.5 0 1 0-9 0z M10.4 10.4l3.6 3.6", stroke: 1.3 };
+const ICON_GROUP_OPEN: Icon = Icon { path: "M3.5 6l4.5 4.5L12.5 6", stroke: 1.6 };
+const ICON_GROUP_CLOSED: Icon = Icon { path: "M6 3.5l4.5 4.5L6 12.5", stroke: 1.6 };
+
+/// The layout groups in the order of the page
+const GROUPS: [(LayoutGroup, Text); 3] =
+    [(LayoutGroup::NeoFamily, Text::FlyoutGroupNeo), (LayoutGroup::Other, Text::FlyoutGroupOther), (LayoutGroup::Own, Text::FlyoutGroupOwn)];
+
+fn group_index(group: LayoutGroup) -> usize {
+    GROUPS.iter().position(|(g, _)| *g == group).unwrap_or(1)
+}
 
 struct Palette {
     /// Painted when transparency effects are off
@@ -360,9 +452,13 @@ struct Palette {
     accent: Rgba,
     on_accent: Rgba,
     divider: Rgba,
+    /// The search field
+    input: Rgba,
+    /// The scroll position of a group's list
+    thumb: Rgba,
 }
 
-/// The design's colours (Schnellmenü wie Windows 11, variant B)
+/// The design's colours (Schnellmenü wie Windows 11, variant B; Layout wählen im Schnellmenü)
 fn palette(dark: bool) -> Palette {
     if dark {
         Palette {
@@ -377,6 +473,8 @@ fn palette(dark: bool) -> Palette {
             accent: Rgba::oklch(0.72, 0.11, 205.0),
             on_accent: Rgba::oklch(0.20, 0.03, 215.0),
             divider: Rgba::oklch(1.0, 0.0, 0.0).with_alpha(0.08),
+            input: Rgba::oklch(1.0, 0.0, 0.0).with_alpha(0.05),
+            thumb: Rgba::oklch(1.0, 0.0, 0.0).with_alpha(0.40),
         }
     } else {
         Palette {
@@ -391,8 +489,44 @@ fn palette(dark: bool) -> Palette {
             accent: Rgba::oklch(0.48, 0.10, 212.0),
             on_accent: Rgba::oklch(1.0, 0.0, 0.0),
             divider: Rgba::oklch(0.0, 0.0, 0.0).with_alpha(0.07),
+            input: Rgba::oklch(1.0, 0.0, 0.0),
+            thumb: Rgba::oklch(0.0, 0.0, 0.0).with_alpha(0.35),
         }
     }
+}
+
+/// Where `query` occurs in `name`, ignoring case: start and length in UTF-16 units (for DirectWrite)
+fn find_ignoring_case(name: &str, query: &str) -> Option<(usize, usize)> {
+    let wanted: Vec<char> = query.chars().flat_map(char::to_lowercase).collect();
+    if wanted.is_empty() {
+        return None;
+    }
+    let chars: Vec<char> = name.chars().collect();
+    let utf16 = |chars: &[char]| chars.iter().map(|c| c.len_utf16()).sum::<usize>();
+    (0..chars.len()).find_map(|start| {
+        let mut lowered = Vec::new();
+        let mut end = start;
+        while lowered.len() < wanted.len() && end < chars.len() {
+            lowered.extend(chars[end].to_lowercase());
+            end += 1;
+        }
+        (lowered == wanted).then(|| (utf16(&chars[..start]), utf16(&chars[start..end])))
+    })
+}
+
+/// Shares `available` height among lists that need `needs`: small lists get what they need, the rest is split evenly,
+/// and every list keeps at least `least` (or its need, if smaller)
+fn share_heights(needs: &[f32], available: f32, least: f32) -> Vec<f32> {
+    let mut order: Vec<usize> = (0..needs.len()).collect();
+    order.sort_by(|a, b| needs[*a].total_cmp(&needs[*b]));
+    let mut heights = vec![0.0; needs.len()];
+    let mut remaining = available.max(0.0);
+    for (n, &i) in order.iter().enumerate() {
+        let share = remaining / (order.len() - n) as f32;
+        heights[i] = needs[i].min(share.max(least));
+        remaining = (remaining - heights[i]).max(0.0);
+    }
+    heights
 }
 
 // ─── Window ────────────────────────────────────────────────────────────────────
@@ -403,6 +537,8 @@ struct Formats {
     body: IDWriteTextFormat,
     body_right: IDWriteTextFormat,
     small: IDWriteTextFormat,
+    small_bold: IDWriteTextFormat,
+    small_right: IDWriteTextFormat,
     small_centered: IDWriteTextFormat,
 }
 
@@ -426,6 +562,8 @@ struct Flyout {
     controls: Vec<Control>,
     /// Height of the current page
     height: f32,
+    /// Height of the work area without the gaps, which no page exceeds
+    max_height: f32,
     focus: Option<usize>,
     hover: Option<usize>,
     tracking_mouse: bool,
@@ -435,6 +573,21 @@ struct Flyout {
     tools: Vec<(usize, RECT, String)>,
     /// Scale of the monitor of the last placing
     dpi_scale: Option<f32>,
+    /// The layout page's search text and the caret in it (a byte index)
+    search: String,
+    caret: usize,
+    /// The first half of a character outside the basic plane, typed as two WM_CHAR
+    pending_surrogate: Option<u16>,
+    /// Which groups are open, and which were before the search opened every group with a match
+    open_groups: [bool; 3],
+    open_before_search: Option<[bool; 3]>,
+    /// Scroll position of each group's list
+    group_scroll: [f32; 3],
+    /// The scrolling boxes of the open groups: group, box, height of its whole list
+    boxes: Vec<(usize, D2D_RECT_F, f32)>,
+    /// Where "No layout found" goes
+    hint: Option<D2D_RECT_F>,
+    press: Option<Press>,
 }
 
 impl Flyout {
@@ -491,6 +644,7 @@ impl Flyout {
             formats: None,
             controls: Vec::new(),
             height: 0.0,
+            max_height: f32::INFINITY,
             focus: None,
             hover: None,
             tracking_mouse: false,
@@ -498,6 +652,15 @@ impl Flyout {
             tooltip,
             tools: Vec::new(),
             dpi_scale: None,
+            search: String::new(),
+            caret: 0,
+            pending_surrogate: None,
+            open_groups: [true, false, false],
+            open_before_search: None,
+            group_scroll: [0.0; 3],
+            boxes: Vec::new(),
+            hint: None,
+            press: None,
         };
         flyout.apply_appearance();
         Ok(flyout)
@@ -518,6 +681,7 @@ impl Flyout {
     fn show(&mut self, anchor: POINT) {
         self.focus = None;
         self.hover = None;
+        self.press = None;
         self.page = Page::Main;
         self.anchor = anchor;
         // Hidden from the screen until it's drawn, so it never shows up as an empty grey box
@@ -558,9 +722,10 @@ impl Flyout {
             }
         }
         let scale = self.scale();
-        self.layout_controls(scale);
         let work = info.rcWork;
         let gap = (12.0 * scale) as i32;
+        self.max_height = ((work.bottom - work.top - 2 * gap).max(1)) as f32;
+        self.layout_controls(scale);
         // Never taller or wider than the work area with its gaps, never above or left of it
         let width = ((WIDTH * scale) as i32).min(work.right - work.left - 2 * gap).max(1);
         let height = (self.height.ceil() as i32).min(work.bottom - work.top - 2 * gap).max(1);
@@ -576,6 +741,7 @@ impl Flyout {
         if self.visible {
             self.visible = false;
             self.hidden_at = Instant::now();
+            self.press = None;
             // SAFETY: our own windows
             unsafe {
                 if let Some(tooltip) = self.tooltip {
@@ -616,17 +782,27 @@ impl Flyout {
         parts.join(" · ")
     }
 
-    /// Places every control of the current page; positions in client pixels
+    /// Places every control of the current page; positions in client pixels. The focus stays on the same control.
     fn layout_controls(&mut self, s: f32) {
         if self.data.layouts.is_empty() {
             self.page = Page::Main;
         }
+        let focused = self.focus.and_then(|i| self.controls.get(i)).map(Control::key);
         let (controls, height) = match self.page {
-            Page::Main => self.main_controls(s),
-            Page::Layouts => self.layout_list_controls(s),
+            Page::Main => {
+                self.boxes.clear();
+                self.hint = None;
+                self.main_controls(s)
+            }
+            Page::Layouts => self.layout_page_controls(s),
         };
         self.controls = controls;
         self.height = height;
+        // A layout the search hides gives the focus to the search field
+        self.focus = focused.map(|key| {
+            self.controls.iter().position(|c| c.key() == key).or_else(|| self.controls.iter().position(|c| c.kind == Kind::Search)).unwrap_or(0)
+        });
+        self.hover = self.hover.filter(|&i| i < self.controls.len());
         self.sync_tooltips();
     }
 
@@ -635,22 +811,22 @@ impl Flyout {
         self.formats.as_ref().and_then(|f| unsafe { measure(&self.dwrite, format(f), caption) }.ok()).unwrap_or(fallback)
     }
 
+    /// The footer band's text buttons with an icon, settings at the left, quitting at the right; `y` is the band's top
+    fn footer_controls(&self, s: f32, y: f32) -> [Control; 2] {
+        let width = WIDTH * s;
+        let footer = |action, caption: String, icon, right_aligned: bool| {
+            let button_width = self.measured(|f| &f.small, &caption, 70.0 * s) + 40.0 * s;
+            let (left, right) = if right_aligned { (width - 12.0 * s - button_width, width - 12.0 * s) } else { (16.0 * s, 16.0 * s + button_width) };
+            let rect = D2D_RECT_F { left, top: y + 6.0 * s, right, bottom: y + 42.0 * s };
+            Control { icon: Some(icon), ..Control::new(Kind::Button, Command::Action(action), rect, caption) }
+        };
+        [footer(FlyoutAction::OpenSettings, self.t(Text::FlyoutSettings), ICON_SETTINGS, false), footer(FlyoutAction::Quit, self.t(Text::FlyoutQuit), ICON_QUIT, true)]
+    }
+
     fn main_controls(&self, s: f32) -> (Vec<Control>, f32) {
         let (pad, width) = (PADDING * s, WIDTH * s);
         let data = &self.data;
         let mut controls = Vec::new();
-        let control = |kind, command, rect, caption: String| Control {
-            kind,
-            command,
-            rect,
-            frame: rect,
-            caption,
-            detail: String::new(),
-            tooltip: String::new(),
-            icon: None,
-            on: false,
-            status: String::new(),
-        };
 
         // Header: the switch at the right, its label as wide as the wider of "On" and "Off" so it doesn't move
         let top = PADDING_TOP * s;
@@ -663,7 +839,7 @@ impl Flyout {
             tooltip: if data.activation_hotkey.is_empty() { String::new() } else { text(data.language, Text::FlyoutToggleHint, &[&data.activation_hotkey]) },
             on: data.enabled,
             status: self.on_off(data.enabled),
-            ..control(Kind::Switch, Command::Action(FlyoutAction::ToggleEnabled), rect, "Keykind".to_string())
+            ..Control::new(Kind::Switch, Command::Action(FlyoutAction::ToggleEnabled), rect, "Keykind".to_string())
         });
         let mut y = top + (HEADER_HEIGHT + GAP) * s;
 
@@ -674,7 +850,7 @@ impl Flyout {
                 status: caption.clone(),
                 detail: self.t(Text::UpdateInstallNow),
                 icon: Some(ICON_CHEVRON),
-                ..control(Kind::Banner, Command::Action(FlyoutAction::InstallUpdate), rect, caption)
+                ..Control::new(Kind::Banner, Command::Action(FlyoutAction::InstallUpdate), rect, caption)
             });
             y += (40.0 + GAP) * s;
         }
@@ -688,7 +864,7 @@ impl Flyout {
         if !data.layouts.is_empty() {
             let frame = cell(column);
             column += 1;
-            let chosen = data.selected_layout.and_then(|i| data.layouts.get(i)).cloned().unwrap_or_default();
+            let chosen = data.selected_layout.and_then(|i| data.layouts.get(i)).map(|(name, _)| name.clone()).unwrap_or_default();
             // The main part goes on to the next layout, like the main part of Windows' Wi-Fi tile switches it
             let next = data.selected_layout.map_or(0, |i| (i + 1) % data.layouts.len());
             let (command, tooltip) = if data.layouts.len() > 1 {
@@ -697,9 +873,9 @@ impl Flyout {
                 (Command::OpenLayouts, String::new())
             };
             let main = D2D_RECT_F { right: frame.right - (SPLIT_ARROW + 1.0) * s, ..frame };
-            controls.push(Control { frame, tooltip, status: chosen, icon: Some(ICON_LAYERS), ..control(Kind::SplitMain, command, main, self.t(Text::FlyoutLayout)) });
+            controls.push(Control { frame, tooltip, status: chosen, icon: Some(ICON_LAYERS), ..Control::new(Kind::SplitMain, command, main, self.t(Text::FlyoutLayout)) });
             let arrow = D2D_RECT_F { left: frame.right - SPLIT_ARROW * s, ..frame };
-            controls.push(Control { frame, icon: Some(ICON_CHEVRON), ..control(Kind::SplitArrow, Command::OpenLayouts, arrow, self.t(Text::FlyoutChooseLayout)) });
+            controls.push(Control { frame, icon: Some(ICON_CHEVRON), ..Control::new(Kind::SplitArrow, Command::OpenLayouts, arrow, self.t(Text::FlyoutChooseLayout)) });
         }
         let tiles = [
             (FlyoutAction::ToggleOsk, Text::FlyoutOsk, ICON_KEYBOARD, data.osk_visible, &data.osk_hotkey),
@@ -713,58 +889,92 @@ impl Flyout {
                 icon: Some(icon),
                 on,
                 status: self.on_off(on),
-                ..control(Kind::Tile, Command::Action(action), rect, self.t(caption))
+                ..Control::new(Kind::Tile, Command::Action(action), rect, self.t(caption))
             });
         }
         y += (TILE_HEIGHT + TILE_LABEL.0 + TILE_LABEL.1 + PADDING) * s;
-
-        // Footer band: text buttons with an icon, settings at the left, quitting at the right
-        let footer = |action, caption: String, icon, right_aligned: bool| {
-            let button_width = self.measured(|f| &f.small, &caption, 70.0 * s) + 40.0 * s;
-            let (left, right) = if right_aligned { (width - 12.0 * s - button_width, width - 12.0 * s) } else { (16.0 * s, 16.0 * s + button_width) };
-            let rect = D2D_RECT_F { left, top: y + 6.0 * s, right, bottom: y + 42.0 * s };
-            Control { icon: Some(icon), ..control(Kind::Button, Command::Action(action), rect, caption) }
-        };
-        controls.push(footer(FlyoutAction::OpenSettings, self.t(Text::FlyoutSettings), ICON_SETTINGS, false));
-        controls.push(footer(FlyoutAction::Quit, self.t(Text::FlyoutQuit), ICON_QUIT, true));
+        controls.extend(self.footer_controls(s, y));
         (controls, y + FOOTER * s)
     }
 
-    /// Back button, then one entry per layout
-    fn layout_list_controls(&self, s: f32) -> (Vec<Control>, f32) {
-        let (edge, width) = (16.0 * s, WIDTH * s);
-        let back = D2D_RECT_F { left: edge, top: edge, right: edge + 36.0 * s, bottom: edge + 36.0 * s };
-        let mut controls = vec![Control {
-            kind: Kind::Back,
-            command: Command::Back,
-            rect: back,
-            frame: back,
-            caption: self.t(Text::FlyoutBack),
-            detail: String::new(),
-            tooltip: String::new(),
-            icon: Some(ICON_BACK),
-            on: false,
-            status: String::new(),
-        }];
-        let mut y = back.bottom + 8.0 * s;
-        for (i, name) in self.data.layouts.iter().enumerate() {
-            let on = self.data.selected_layout == Some(i);
-            let rect = D2D_RECT_F { left: edge, top: y, right: width - edge, bottom: y + 40.0 * s };
+    /// The search text without spaces around it; empty when not searching
+    fn query(&self) -> &str {
+        self.search.trim()
+    }
+
+    /// The layout page: back button and title, the search field, the groups (open ones with their layouts in a box
+    /// that scrolls), the footer band. Open groups share the room up to the page's greatest height.
+    fn layout_page_controls(&mut self, s: f32) -> (Vec<Control>, f32) {
+        let (pad, width, row) = (PAGE_PADDING * s, WIDTH * s, ROW * s);
+        let back = D2D_RECT_F { left: pad, top: pad + 2.0 * s, right: pad + 36.0 * s, bottom: pad + 38.0 * s };
+        let mut controls = vec![Control { icon: Some(ICON_BACK), ..Control::new(Kind::Back, Command::Back, back, self.t(Text::FlyoutBack)) }];
+        let mut y = pad + 48.0 * s;
+        let field = D2D_RECT_F { left: pad, top: y, right: width - pad, bottom: y + 36.0 * s };
+        controls.push(Control { icon: Some(ICON_SEARCH), ..Control::new(Kind::Search, Command::Focus, field, self.t(Text::FlyoutSearch)) });
+        y += 48.0 * s;
+
+        // The groups with their (matching) layouts; empty groups aren't shown
+        let query = self.query().to_string();
+        let searching = !query.is_empty();
+        let groups: Vec<(usize, Vec<usize>)> = (0..GROUPS.len())
+            .map(|g| {
+                let members = self
+                    .data
+                    .layouts
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, (name, group))| group_index(*group) == g && (!searching || find_ignoring_case(name, &query).is_some()))
+                    .map(|(i, _)| i)
+                    .collect();
+                (g, members)
+            })
+            .filter(|(_, members): &(usize, Vec<usize>)| !members.is_empty())
+            .collect();
+        let open: Vec<bool> = groups.iter().map(|(g, _)| searching || self.open_groups[*g]).collect();
+        let hint_height = if searching && groups.is_empty() { row } else { 0.0 };
+        let open_count = open.iter().filter(|o| **o).count() as f32;
+        let fixed = y + groups.len() as f32 * row + open_count * 4.0 * s + hint_height + pad + FOOTER * s;
+        let needs: Vec<f32> = groups.iter().zip(&open).map(|((_, members), &o)| if o { (members.len() as f32 * row).min(GROUP_ROWS * row) } else { 0.0 }).collect();
+        let heights = share_heights(&needs, (PAGE_MAX_HEIGHT * s).min(self.max_height) - fixed, row);
+
+        self.boxes.clear();
+        for (((g, members), is_open), box_height) in groups.iter().zip(&open).zip(heights) {
+            let (g, is_open) = (*g, *is_open);
+            let header = D2D_RECT_F { left: pad, top: y, right: width - pad, bottom: y + row };
             controls.push(Control {
-                kind: Kind::Item,
-                command: Command::Action(FlyoutAction::Layout(i)),
-                rect,
-                frame: rect,
-                caption: name.clone(),
-                detail: String::new(),
-                tooltip: String::new(),
-                icon: Some(ICON_CHECK),
-                on,
-                status: if on { self.t(Text::FlyoutSelected) } else { String::new() },
+                group: Some(g),
+                detail: members.len().to_string(),
+                icon: Some(if is_open { ICON_GROUP_OPEN } else { ICON_GROUP_CLOSED }),
+                on: is_open,
+                status: self.t(if is_open { Text::FlyoutExpanded } else { Text::FlyoutCollapsed }),
+                ..Control::new(Kind::Group, Command::ToggleGroup(g), header, self.t(GROUPS[g].1))
             });
-            y += 42.0 * s;
+            y += row;
+            if !is_open {
+                continue;
+            }
+            let view = D2D_RECT_F { left: pad + 12.0 * s, top: y, right: width - pad, bottom: y + box_height };
+            let content = members.len() as f32 * row;
+            self.group_scroll[g] = self.group_scroll[g].clamp(0.0, (content - box_height).max(0.0));
+            for (j, &i) in members.iter().enumerate() {
+                let top = y + j as f32 * row - self.group_scroll[g];
+                let rect = D2D_RECT_F { left: view.left, top, right: view.right - 10.0 * s, bottom: top + row };
+                let on = self.data.selected_layout == Some(i);
+                controls.push(Control {
+                    clip: Some(view),
+                    group: Some(g),
+                    on,
+                    status: if on { self.t(Text::FlyoutSelected) } else { String::new() },
+                    ..Control::new(Kind::Item, Command::Action(FlyoutAction::Layout(i)), rect, self.data.layouts[i].0.clone())
+                });
+            }
+            self.boxes.push((g, view, content));
+            y += box_height + 4.0 * s;
         }
-        (controls, y - 2.0 * s + edge)
+        self.hint = (hint_height > 0.0).then_some(D2D_RECT_F { left: pad + 12.0 * s, top: y, right: width - pad, bottom: y + hint_height });
+        y += hint_height + pad;
+        controls.extend(self.footer_controls(s, y));
+        (controls, y + FOOTER * s)
     }
 
     /// Hands the controls with a tooltip to the tooltip window, when they changed
@@ -821,6 +1031,8 @@ impl Flyout {
             body: make(14.0, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_LEADING)?,
             body_right: make(14.0, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_TRAILING)?,
             small: make(12.0, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_LEADING)?,
+            small_bold: make(12.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_LEADING)?,
+            small_right: make(12.0, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_TRAILING)?,
             small_centered: make(12.0, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER)?,
         });
         Ok(())
@@ -859,8 +1071,21 @@ impl Flyout {
         };
         let colors = palette(self.data.dark);
         let formats = self.formats.as_ref().expect("created above");
-        let painter = Painter { rt: &target, d2d: &self.d2d, stroke: &self.stroke, formats, colors: &colors, s };
+        let painter = Painter {
+            rt: &target,
+            d2d: &self.d2d,
+            dwrite: &self.dwrite,
+            stroke: &self.stroke,
+            formats,
+            colors: &colors,
+            s,
+            search: &self.search,
+            caret: self.caret,
+            query: self.query(),
+        };
         let (pad, width) = (PADDING * s, WIDTH * s);
+        // The window may be shorter than the page (a small work area): the footer stays at the bottom
+        let height = self.height.min(size.height as f32);
 
         // SAFETY: drawing between BeginDraw and EndDraw on a valid target
         let result = unsafe {
@@ -869,14 +1094,15 @@ impl Flyout {
             target.Clear(Some(&color(if acrylic { Rgba { r: 0.0, g: 0.0, b: 0.0, a: 0.0 } } else { colors.panel })));
             let rt: &ID2D1RenderTarget = &target;
 
+            // Footer band with a divider above it
+            let footer_top = height - FOOTER * s;
+            let band = D2D_RECT_F { left: 0.0, top: footer_top, right: width, bottom: height };
+            rt.FillRectangle(&band, &rt.CreateSolidColorBrush(&color(if acrylic { colors.footer_tint } else { colors.footer }), None)?);
+            let line = D2D_RECT_F { bottom: footer_top + 1.0, ..band };
+            rt.FillRectangle(&line, &rt.CreateSolidColorBrush(&color(colors.divider), None)?);
+
             match self.page {
                 Page::Main => {
-                    // Footer band with a divider above it
-                    let footer_top = self.height - FOOTER * s;
-                    let band = D2D_RECT_F { left: 0.0, top: footer_top, right: width, bottom: self.height };
-                    rt.FillRectangle(&band, &rt.CreateSolidColorBrush(&color(if acrylic { colors.footer_tint } else { colors.footer }), None)?);
-                    let line = D2D_RECT_F { bottom: footer_top + 1.0, ..band };
-                    rt.FillRectangle(&line, &rt.CreateSolidColorBrush(&color(colors.divider), None)?);
                     // Name and status line, centred on the switch
                     let right = self.controls.first().map_or(width - pad, |c| c.rect.left - 12.0 * s);
                     let top = (PADDING_TOP + 1.0) * s;
@@ -885,21 +1111,48 @@ impl Flyout {
                     label(rt, &formats.small, &self.status_line(), line, colors.dim)?;
                 }
                 Page::Layouts => {
-                    let title = D2D_RECT_F { left: 60.0 * s, top: 16.0 * s, right: width - pad, bottom: 52.0 * s };
+                    let title = D2D_RECT_F { left: (PAGE_PADDING + 40.0) * s, top: PAGE_PADDING * s, right: width - pad, bottom: (PAGE_PADDING + 40.0) * s };
                     label(rt, &formats.title, &self.t(Text::FlyoutLayout), title, colors.text)?;
+                    if let Some(hint) = self.hint {
+                        label(rt, &formats.small, &self.t(Text::FlyoutNoMatch), hint, colors.dim)?;
+                    }
                 }
             }
 
+            // Controls in the content area: the window may cut them off above the footer
+            let content = D2D_RECT_F { left: 0.0, top: 0.0, right: width, bottom: footer_top };
             for (i, control) in self.controls.iter().enumerate() {
-                painter.control(control, self.hover == Some(i))?;
-                if self.focus == Some(i) {
+                let clip = if control.kind == Kind::Button { None } else { Some(control.clip.unwrap_or(content)) };
+                if let Some(clip) = clip {
+                    rt.PushAxisAlignedClip(&clip, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+                }
+                let focused = self.focus == Some(i);
+                painter.control(control, self.hover == Some(i), focused)?;
+                // The search field shows its focus with its accent underline
+                if focused && control.kind != Kind::Search {
                     let r = control.rect;
+                    let grow = if control.clip.is_some() { -s } else { 2.0 * s };
                     let ring = D2D1_ROUNDED_RECT {
-                        rect: D2D_RECT_F { left: r.left - 2.0 * s, top: r.top - 2.0 * s, right: r.right + 2.0 * s, bottom: r.bottom + 2.0 * s },
-                        radiusX: (RADIUS + 2.0) * s,
-                        radiusY: (RADIUS + 2.0) * s,
+                        rect: D2D_RECT_F { left: r.left - grow, top: r.top - grow, right: r.right + grow, bottom: r.bottom + grow },
+                        radiusX: RADIUS * s + grow,
+                        radiusY: RADIUS * s + grow,
                     };
                     rt.DrawRoundedRectangle(&ring, &rt.CreateSolidColorBrush(&color(colors.text), None)?, 2.0 * s, None);
+                }
+                if clip.is_some() {
+                    rt.PopAxisAlignedClip();
+                }
+            }
+
+            // Where each scrolling list is, as in the design: a thin thumb at the right of the box
+            for &(g, view, content) in &self.boxes {
+                let view_height = view.bottom - view.top;
+                if content > view_height + 0.5 {
+                    let track = view_height - 8.0 * s;
+                    let thumb = (track * view_height / content).max(24.0 * s).min(track);
+                    let top = view.top + 4.0 * s + (track - thumb) * self.group_scroll[g] / (content - view_height);
+                    let bar = D2D_RECT_F { left: view.right - 5.0 * s, top, right: view.right - 2.0 * s, bottom: top + thumb };
+                    rounded(rt, bar, 1.5 * s, colors.thumb, None)?;
                 }
             }
             target.EndDraw(None, None)
@@ -913,7 +1166,8 @@ impl Flyout {
     // ─── Input ─────────────────────────────────────────────────────────────────
 
     fn hit(&self, x: f32, y: f32) -> Option<usize> {
-        self.controls.iter().position(|c| x >= c.rect.left && x < c.rect.right && y >= c.rect.top && y < c.rect.bottom)
+        let inside = |r: &D2D_RECT_F| x >= r.left && x < r.right && y >= r.top && y < r.bottom;
+        self.controls.iter().position(|c| inside(&c.rect) && c.clip.is_none_or(|clip| inside(&clip)))
     }
 
     fn activate(&mut self, index: usize) {
@@ -921,6 +1175,11 @@ impl Flyout {
         match control.command {
             Command::OpenLayouts => self.open_page(Page::Layouts),
             Command::Back => self.open_page(Page::Main),
+            Command::Focus => {
+                self.caret = self.search.len();
+                self.set_focus(Some(index));
+            }
+            Command::ToggleGroup(g) => self.toggle_group(g, None),
             Command::Action(action) => {
                 self.post(action);
                 match action {
@@ -932,16 +1191,49 @@ impl Flyout {
         }
     }
 
-    /// Switches the page. Keyboard focus moves to the chosen layout, or back to the arrow that opened the list.
+    /// Switches the page. The layout page starts without a search and with only the current layout's group open,
+    /// scrolled to it. Keyboard focus moves to the chosen layout, or back to the arrow that opened the page.
     fn open_page(&mut self, page: Page) {
         let keyboard = self.focus.is_some();
         self.page = page;
         self.hover = None;
+        self.press = None;
+        if page == Page::Layouts {
+            self.search.clear();
+            self.caret = 0;
+            self.open_before_search = None;
+            self.group_scroll = [0.0; 3];
+            let current = self.data.selected_layout.and_then(|i| self.data.layouts.get(i)).map_or(0, |(_, group)| group_index(*group));
+            self.open_groups = std::array::from_fn(|g| g == current);
+        }
+        self.focus = None;
         self.place();
-        self.focus = keyboard.then(|| match page {
-            Page::Layouts => self.controls.iter().position(|c| c.kind == Kind::Item && c.on).unwrap_or(0),
-            Page::Main => self.controls.iter().position(|c| c.kind == Kind::SplitArrow).unwrap_or(0),
-        });
+        let target = match page {
+            Page::Layouts => self.controls.iter().position(|c| c.kind == Kind::Item && c.on),
+            Page::Main => self.controls.iter().position(|c| c.kind == Kind::SplitArrow),
+        };
+        if let Some(index) = target {
+            self.scroll_into_view(index);
+        }
+        if keyboard {
+            self.set_focus(Some(target.unwrap_or(0)));
+        }
+        self.redraw();
+    }
+
+    /// Opens or closes a group (not while searching, when every group with a match is open); `focus_header` puts the
+    /// keyboard focus on its header afterwards
+    fn toggle_group(&mut self, g: usize, open: Option<bool>) {
+        if !self.query().is_empty() {
+            return;
+        }
+        let was_list = self.focus.and_then(|i| self.controls.get(i)).is_some_and(Control::in_list);
+        self.open_groups[g] = open.unwrap_or(!self.open_groups[g]);
+        self.place();
+        if was_list {
+            let header = self.controls.iter().position(|c| c.kind == Kind::Group && c.group == Some(g));
+            self.set_focus(header);
+        }
         self.redraw();
     }
 
@@ -950,26 +1242,261 @@ impl Flyout {
         let _ = unsafe { PostMessageW(Some(self.owner), WM_FLYOUT_ACTION, WPARAM(action.code()), LPARAM(0)) };
     }
 
+    /// Moves the keyboard focus, scrolls a layout into its box, and tells screen readers
+    fn set_focus(&mut self, focus: Option<usize>) {
+        self.focus = focus;
+        if let Some(index) = focus {
+            self.scroll_into_view(index);
+            // SAFETY: plain FFI call to our own window
+            let _ = unsafe { PostMessageW(Some(self.hwnd), WM_FOCUS_EVENT, WPARAM(index), LPARAM(0)) };
+        }
+        self.redraw();
+    }
+
+    /// Scrolls a layout's group so the layout is inside the box
+    fn scroll_into_view(&mut self, index: usize) {
+        let Some((Some(clip), Some(g), rect)) = self.controls.get(index).map(|c| (c.clip, c.group, c.rect)) else { return };
+        let delta = if rect.top < clip.top { rect.top - clip.top } else if rect.bottom > clip.bottom { rect.bottom - clip.bottom } else { 0.0 };
+        if delta != 0.0 {
+            self.group_scroll[g] += delta;
+            self.layout_controls(self.scale());
+        }
+    }
+
     fn move_focus(&mut self, forward: bool) {
         let count = self.controls.len();
         if count == 0 {
             return;
         }
-        self.focus = Some(match (self.focus, forward) {
+        let next = match (self.focus, forward) {
             (None, true) => 0,
             (None, false) => count - 1,
             (Some(i), true) => (i + 1) % count,
             (Some(i), false) => (i + count - 1) % count,
-        });
-        self.redraw();
+        };
+        self.set_focus(Some(next));
     }
 
-    /// Esc and Backspace go back from the layout list; Esc closes the main page
+    /// Tab: every control on the main page; on the layout page back, search, the list (as one stop: the focused or
+    /// current layout), settings, quit
+    fn tab(&mut self, forward: bool) {
+        if self.page != Page::Layouts {
+            self.move_focus(forward);
+            return;
+        }
+        let focused = self.focus.filter(|&i| self.controls.get(i).is_some_and(Control::in_list));
+        let list = focused
+            .or_else(|| self.controls.iter().position(|c| c.kind == Kind::Item && c.on))
+            .or_else(|| self.controls.iter().position(Control::in_list));
+        let mut stops: Vec<usize> = self.controls.iter().enumerate().filter(|(_, c)| !c.in_list()).map(|(i, _)| i).collect();
+        if let Some(list) = list {
+            let at = stops.iter().position(|&i| i > list).unwrap_or(stops.len());
+            stops.insert(at, list);
+        }
+        let current = self.focus.and_then(|f| stops.iter().position(|&i| i == f || (Some(f) == focused && i == list.unwrap_or(usize::MAX))));
+        let next = match (current, forward) {
+            (None, true) => 0,
+            (None, false) => stops.len() - 1,
+            (Some(i), true) => (i + 1) % stops.len(),
+            (Some(i), false) => (i + stops.len() - 1) % stops.len(),
+        };
+        self.set_focus(Some(stops[next]));
+    }
+
+    /// Esc and Backspace go back from the layout page; Esc closes the main page
     fn escape(&mut self, close: bool) {
         match self.page {
             Page::Layouts => self.open_page(Page::Main),
             Page::Main if close => self.hide(),
             Page::Main => {}
+        }
+    }
+
+    fn focused_kind(&self) -> Option<Kind> {
+        self.focus.and_then(|i| self.controls.get(i)).map(|c| c.kind)
+    }
+
+    fn focus_search(&mut self) {
+        if self.focused_kind() != Some(Kind::Search) {
+            self.caret = self.search.len();
+            let search = self.controls.iter().position(|c| c.kind == Kind::Search);
+            self.set_focus(search);
+        }
+    }
+
+    /// New search text: the first search remembers which groups were open, clearing it brings them back
+    fn set_search(&mut self, search: String, caret: usize) {
+        let (was, now) = (!self.query().is_empty(), !search.trim().is_empty());
+        if !was && now {
+            self.open_before_search = Some(self.open_groups);
+        }
+        if was && !now {
+            if let Some(open) = self.open_before_search.take() {
+                self.open_groups = open;
+            }
+        }
+        self.search = search;
+        self.caret = caret.min(self.search.len());
+        self.group_scroll = [0.0; 3];
+        self.place();
+        if !now {
+            if let Some(current) = self.controls.iter().position(|c| c.kind == Kind::Item && c.on) {
+                self.scroll_into_view(current);
+            }
+        }
+        self.redraw();
+    }
+
+    fn insert(&mut self, typed: &str) {
+        let mut search = self.search.clone();
+        search.insert_str(self.caret, typed);
+        self.set_search(search, self.caret + typed.len());
+    }
+
+    /// A character typed on the layout page goes into the search field, wherever the focus is
+    fn char_typed(&mut self, unit: u16) {
+        if self.page != Page::Layouts {
+            return;
+        }
+        let typed = match (self.pending_surrogate.take(), unit) {
+            (_, 0xD800..=0xDBFF) => {
+                self.pending_surrogate = Some(unit);
+                return;
+            }
+            (Some(high), 0xDC00..=0xDFFF) => String::from_utf16(&[high, unit]).ok(),
+            (_, 0x20..) if unit != 0x7F => String::from_utf16(&[unit]).ok(),
+            _ => None,
+        };
+        let Some(typed) = typed else { return };
+        // A space that doesn't go after text is Space pressing a button
+        if typed == " " && self.focused_kind() != Some(Kind::Search) {
+            return;
+        }
+        self.focus_search();
+        self.insert(&typed);
+    }
+
+    /// Caret movement and deletion in the search field
+    fn edit_search(&mut self, key: u16) {
+        let before = self.search[..self.caret].chars().next_back().map_or(0, char::len_utf8);
+        let after = self.search[self.caret..].chars().next().map_or(0, char::len_utf8);
+        match key {
+            k if k == VK_LEFT.0 => self.caret -= before,
+            k if k == VK_RIGHT.0 => self.caret += after,
+            k if k == VK_HOME.0 => self.caret = 0,
+            k if k == VK_END.0 => self.caret = self.search.len(),
+            k if k == VK_BACK.0 && before > 0 => {
+                let mut search = self.search.clone();
+                search.replace_range(self.caret - before..self.caret, "");
+                self.set_search(search, self.caret - before);
+            }
+            k if k == VK_DELETE.0 && after > 0 => {
+                let mut search = self.search.clone();
+                search.replace_range(self.caret..self.caret + after, "");
+                self.set_search(search, self.caret);
+            }
+            _ => {}
+        }
+        self.redraw();
+    }
+
+    fn key_down(&mut self, key: u16) {
+        let kind = self.focused_kind();
+        let in_search = kind == Some(Kind::Search);
+        let in_list = self.focus.and_then(|i| self.controls.get(i)).is_some_and(Control::in_list);
+        let group = self.focus.and_then(|i| self.controls.get(i)).and_then(|c| c.group);
+        let list: Vec<usize> = self.controls.iter().enumerate().filter(|(_, c)| c.in_list()).map(|(i, _)| i).collect();
+        match key {
+            k if k == VK_TAB.0 => {
+                // SAFETY: plain FFI call
+                let back = unsafe { GetKeyState(i32::from(VK_SHIFT.0)) } < 0;
+                self.tab(!back);
+            }
+            k if in_search && [VK_LEFT.0, VK_RIGHT.0, VK_HOME.0, VK_END.0, VK_BACK.0, VK_DELETE.0].contains(&k) => self.edit_search(k),
+            // Left closes the group (from a layout or its header), Right opens it
+            k if k == VK_LEFT.0 && in_list && group.is_some_and(|g| self.open_groups[g]) && self.query().is_empty() => self.toggle_group(group.unwrap_or(0), Some(false)),
+            k if k == VK_RIGHT.0 && kind == Some(Kind::Group) && group.is_some_and(|g| !self.open_groups[g]) => self.toggle_group(group.unwrap_or(0), Some(true)),
+            k if k == VK_RIGHT.0 || k == VK_DOWN.0 => self.move_focus(true),
+            k if k == VK_LEFT.0 || k == VK_UP.0 => self.move_focus(false),
+            // Home, End, Page Up and Page Down move in the layout list
+            k if [VK_HOME.0, VK_END.0, VK_PRIOR.0, VK_NEXT.0].contains(&k) && !list.is_empty() => {
+                let at = self.focus.and_then(|f| list.iter().position(|&i| i == f));
+                let last = list.len() - 1;
+                let page = GROUP_ROWS as usize;
+                let next = match k {
+                    k if k == VK_HOME.0 => 0,
+                    k if k == VK_END.0 => last,
+                    k if k == VK_PRIOR.0 => at.map_or(0, |a| a.saturating_sub(page)),
+                    _ => at.map_or(0, |a| (a + page).min(last)),
+                };
+                self.set_focus(Some(list[next]));
+            }
+            // Enter in the search field chooses the first match
+            k if k == VK_RETURN.0 && in_search => {
+                if let Some(first) = self.controls.iter().position(|c| c.kind == Kind::Item).filter(|_| !self.query().is_empty()) {
+                    self.activate(first);
+                }
+            }
+            k if (k == VK_RETURN.0 || k == VK_SPACE.0) && !in_search => {
+                if let Some(index) = self.focus {
+                    self.activate(index);
+                }
+            }
+            // Esc clears the search first, then goes back
+            k if k == VK_ESCAPE.0 && self.page == Page::Layouts && !self.search.is_empty() => self.set_search(String::new(), 0),
+            k if k == VK_ESCAPE.0 => self.escape(true),
+            k if k == VK_BACK.0 && self.page == Page::Layouts && !self.search.is_empty() => {
+                self.focus_search();
+                self.edit_search(k);
+            }
+            k if k == VK_BACK.0 => self.escape(false),
+            _ => {}
+        }
+    }
+
+    /// Scrolls the list under the point by a wheel `delta` (120 per notch)
+    fn wheel(&mut self, x: f32, y: f32, delta: f32) {
+        let s = self.scale();
+        let Some(&(g, _, _)) = self.boxes.iter().find(|(_, view, _)| x >= view.left && x < view.right && y >= view.top && y < view.bottom) else { return };
+        self.group_scroll[g] -= delta / 120.0 * WHEEL_ROWS * ROW * s;
+        self.layout_controls(s);
+        self.hover = self.hit(x, y);
+        self.redraw();
+    }
+
+    fn pointer_down(&mut self, x: f32, y: f32) {
+        let group = self.boxes.iter().find(|(_, view, content)| x >= view.left && x < view.right && y >= view.top && y < view.bottom && *content > view.bottom - view.top).map(|(g, _, _)| *g);
+        self.press = Some(Press { y, group, scroll: group.map_or(0.0, |g| self.group_scroll[g]), dragging: false });
+    }
+
+    /// Drags a group's list once the press moved a few pixels
+    fn pointer_move(&mut self, y: f32) {
+        let s = self.scale();
+        let Some(press) = self.press.as_mut() else { return };
+        let Some(g) = press.group else { return };
+        if !press.dragging && (y - press.y).abs() > 4.0 * s {
+            press.dragging = true;
+        }
+        if press.dragging {
+            let scroll = press.scroll - (y - press.y);
+            self.group_scroll[g] = scroll;
+            self.hover = None;
+            self.layout_controls(s);
+            self.redraw();
+        }
+    }
+
+    /// A press that wasn't a drag clicks the control under it
+    fn pointer_up(&mut self, x: f32, y: f32) {
+        let dragged = self.press.take().is_some_and(|press| press.dragging);
+        if dragged {
+            return;
+        }
+        if let Some(index) = self.hit(x, y) {
+            if self.controls[index].kind != Kind::Search {
+                self.focus = None;
+            }
+            self.activate(index);
         }
     }
 
@@ -987,19 +1514,28 @@ impl Flyout {
                 top: c.rect.top,
                 width: c.rect.right - c.rect.left,
                 height: c.rect.bottom - c.rect.top,
-                invokable: true,
+                invokable: c.kind != Kind::Search,
+                value: (c.kind == Kind::Search).then(|| self.search.clone()),
             })
             .collect();
         let name = match self.page {
             Page::Main => "Keykind".to_string(),
             Page::Layouts => self.t(Text::FlyoutLayout),
         };
-        AccessibleState { name, keys, invoke: Some(invoke_from_screen_reader) }
+        AccessibleState { name, keys, invoke: Some(invoke_from_screen_reader), keyboard: true, focus: self.focus, set_value: Some(set_value_from_screen_reader) }
     }
 }
 
 fn invoke_from_screen_reader(index: usize) {
     with_flyout(|flyout| flyout.activate(index));
+}
+
+fn set_value_from_screen_reader(_index: usize, value: String) {
+    with_flyout(|flyout| {
+        flyout.focus_search();
+        let caret = value.len();
+        flyout.set_search(value, caret);
+    });
 }
 
 fn accessible_state() -> Option<AccessibleState> {
@@ -1106,10 +1642,15 @@ fn parse_path(path: &str) -> Vec<Segment> {
 struct Painter<'a> {
     rt: &'a ID2D1RenderTarget,
     d2d: &'a ID2D1Factory,
+    dwrite: &'a IDWriteFactory,
     stroke: &'a ID2D1StrokeStyle,
     formats: &'a Formats,
     colors: &'a Palette,
     s: f32,
+    /// The search field's text and caret, and the trimmed text the layouts are filtered by
+    search: &'a str,
+    caret: usize,
+    query: &'a str,
 }
 
 impl Painter<'_> {
@@ -1188,7 +1729,59 @@ impl Painter<'_> {
         unsafe { label(self.rt, &self.formats.small_centered, &control.caption, rect, self.colors.text) }
     }
 
-    unsafe fn control(&self, control: &Control, hovered: bool) -> windows::core::Result<()> {
+    /// Text at the left of `rect`, its part that matches the search in semibold
+    unsafe fn highlighted(&self, caption: &str, rect: D2D_RECT_F, c: Rgba) -> windows::core::Result<()> {
+        // SAFETY: valid factory, format and render target inside BeginDraw
+        unsafe {
+            let layout = self.dwrite.CreateTextLayout(&wide(caption), &self.formats.body, (rect.right - rect.left).max(1.0), rect.bottom - rect.top)?;
+            if let Some((start, length)) = find_ignoring_case(caption, self.query) {
+                layout.SetFontWeight(DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_RANGE { startPosition: start as u32, length: length as u32 })?;
+            }
+            self.rt.DrawTextLayout(Vector2 { X: rect.left, Y: rect.top }, &layout, &self.rt.CreateSolidColorBrush(&color(c), None)?, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
+        }
+        Ok(())
+    }
+
+    /// The search field: icon, text or placeholder, the caret when focused; the text scrolls to keep the caret seen
+    unsafe fn search_field(&self, control: &Control, hovered: bool, focused: bool) -> windows::core::Result<()> {
+        let (r, s, colors) = (control.rect, self.s, self.colors);
+        // SAFETY: valid factory, format and render target inside BeginDraw; the clip is popped again
+        unsafe {
+            rounded(self.rt, r, RADIUS * s, colors.input, Some(colors.fill_border))?;
+            if hovered && !focused {
+                rounded(self.rt, r, RADIUS * s, colors.hover, None)?;
+            }
+            // The underline: 2 accent pixels with the focus, 1 dim pixel without
+            let (thickness, underline) = if focused { (2.0 * s, colors.accent) } else { (1.0 * s, colors.dim) };
+            self.rt.PushAxisAlignedClip(&r, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+            let bottom = D2D_RECT_F { top: r.bottom - thickness, ..r };
+            self.rt.FillRectangle(&bottom, &self.rt.CreateSolidColorBrush(&color(underline), None)?);
+            self.rt.PopAxisAlignedClip();
+            let symbol = D2D_RECT_F { left: r.left + 10.0 * s, right: r.left + 26.0 * s, ..r };
+            self.icon(control.icon.unwrap_or(ICON_SEARCH), symbol, 16.0 * s, colors.dim)?;
+            let area = D2D_RECT_F { left: r.left + 34.0 * s, right: r.right - 10.0 * s, ..r };
+            if self.search.is_empty() {
+                label(self.rt, &self.formats.body, &control.caption, area, colors.dim)?;
+            }
+            let caret_x = measure(self.dwrite, &self.formats.body, &self.search[..self.caret])?;
+            let shift = (caret_x - (area.right - area.left) + 2.0 * s).max(0.0);
+            self.rt.PushAxisAlignedClip(&area, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+            if !self.search.is_empty() {
+                let layout = self.dwrite.CreateTextLayout(&wide(self.search), &self.formats.body, 10_000.0, r.bottom - r.top)?;
+                self.rt.DrawTextLayout(Vector2 { X: area.left - shift, Y: r.top }, &layout, &self.rt.CreateSolidColorBrush(&color(colors.text), None)?, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
+            }
+            if focused {
+                let x = (area.left + caret_x - shift).round();
+                let middle = (r.top + r.bottom) / 2.0;
+                let caret = D2D_RECT_F { left: x, top: middle - 9.0 * s, right: x + s.max(1.0), bottom: middle + 9.0 * s };
+                self.rt.FillRectangle(&caret, &self.rt.CreateSolidColorBrush(&color(colors.text), None)?);
+            }
+            self.rt.PopAxisAlignedClip();
+        }
+        Ok(())
+    }
+
+    unsafe fn control(&self, control: &Control, hovered: bool, focused: bool) -> windows::core::Result<()> {
         let (r, s, colors, formats) = (control.rect, self.s, self.colors, self.formats);
         let icon = control.icon.unwrap_or(ICON_CHEVRON);
         // SAFETY: valid render target inside BeginDraw
@@ -1265,18 +1858,31 @@ impl Painter<'_> {
                     }
                     self.icon(icon, r, 16.0 * s, colors.text)?;
                 }
-                Kind::Item => {
+                Kind::Search => self.search_field(control, hovered, focused)?,
+                Kind::Group => {
+                    // Chevron, name in semibold, the number of layouts at the right
                     if hovered {
                         rounded(self.rt, r, RADIUS * s, colors.hover, None)?;
-                    } else if control.on {
-                        rounded(self.rt, r, RADIUS * s, colors.fill, None)?;
                     }
+                    let chevron = D2D_RECT_F { left: r.left + 8.0 * s, right: r.left + 20.0 * s, ..r };
+                    self.icon(icon, chevron, 12.0 * s, colors.text)?;
+                    let caption = D2D_RECT_F { left: r.left + 28.0 * s, right: r.right - 12.0 * s, ..r };
+                    label(self.rt, &formats.small_right, &control.detail, caption, colors.dim)?;
+                    label(self.rt, &formats.small_bold, &control.caption, D2D_RECT_F { right: caption.right - 32.0 * s, ..caption }, colors.text)?;
+                }
+                Kind::Item => {
+                    // The current layout: a hover tint and an accent bar at its left
                     if control.on {
-                        let check = D2D_RECT_F { left: r.left + 8.0 * s, right: r.left + 32.0 * s, ..r };
-                        self.icon(icon, check, 16.0 * s, colors.accent)?;
+                        rounded(self.rt, r, RADIUS * s, colors.hover, None)?;
+                        let middle = (r.top + r.bottom) / 2.0;
+                        let bar = D2D_RECT_F { left: r.left, top: middle - 8.0 * s, right: r.left + 3.0 * s, bottom: middle + 8.0 * s };
+                        rounded(self.rt, bar, 1.5 * s, colors.accent, None)?;
                     }
-                    let caption = D2D_RECT_F { left: r.left + 40.0 * s, right: r.right - 8.0 * s, ..r };
-                    label(self.rt, &formats.body, &control.caption, caption, colors.text)?;
+                    if hovered {
+                        rounded(self.rt, r, RADIUS * s, colors.hover, None)?;
+                    }
+                    let caption = D2D_RECT_F { left: r.left + 15.0 * s, right: r.right - 12.0 * s, ..r };
+                    self.highlighted(&control.caption, caption, colors.text)?;
                 }
             }
         }
@@ -1285,6 +1891,19 @@ impl Painter<'_> {
 }
 
 // ─── Window procedure ──────────────────────────────────────────────────────────
+
+/// Client coordinates of a mouse message
+fn client_point(lparam: LPARAM) -> (f32, f32) {
+    (f32::from(lparam.0 as u16 as i16), f32::from((lparam.0 >> 16) as u16 as i16))
+}
+
+/// Client coordinates of a message with screen coordinates (wheel, pointer)
+fn screen_point(hwnd: HWND, lparam: LPARAM) -> (f32, f32) {
+    let mut point = POINT { x: i32::from(lparam.0 as u16 as i16), y: i32::from((lparam.0 >> 16) as u16 as i16) };
+    // SAFETY: our own window
+    let _ = unsafe { ScreenToClient(hwnd, &mut point) };
+    (point.x as f32, point.y as f32)
+}
 
 unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     match msg {
@@ -1307,14 +1926,15 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
             with_flyout(Flyout::hide);
         }
         WM_MOUSEMOVE => {
-            let (x, y) = (f32::from(lparam.0 as u16 as i16), f32::from((lparam.0 >> 16) as u16 as i16));
+            let (x, y) = client_point(lparam);
             with_flyout(|flyout| {
                 if !flyout.tracking_mouse {
                     let mut track = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
                     // SAFETY: valid structure for our own window
                     flyout.tracking_mouse = unsafe { TrackMouseEvent(&mut track) }.is_ok();
                 }
-                let hover = flyout.hit(x, y);
+                flyout.pointer_move(y);
+                let hover = if flyout.press.is_some_and(|press| press.dragging) { None } else { flyout.hit(x, y) };
                 if hover != flyout.hover {
                     flyout.hover = hover;
                     flyout.redraw();
@@ -1330,35 +1950,53 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
             });
             return LRESULT(0);
         }
-        WM_LBUTTONUP => {
-            let (x, y) = (f32::from(lparam.0 as u16 as i16), f32::from((lparam.0 >> 16) as u16 as i16));
-            with_flyout(|flyout| {
-                if let Some(index) = flyout.hit(x, y) {
-                    flyout.focus = None;
-                    flyout.activate(index);
-                }
-            });
+        WM_LBUTTONDOWN => {
+            let (x, y) = client_point(lparam);
+            with_flyout(|flyout| flyout.pointer_down(x, y));
+            // SAFETY: our own window; the capture keeps a drag going outside it
+            unsafe { SetCapture(hwnd) };
             return LRESULT(0);
+        }
+        WM_LBUTTONUP => {
+            let (x, y) = client_point(lparam);
+            // SAFETY: plain FFI call
+            let _ = unsafe { ReleaseCapture() };
+            with_flyout(|flyout| flyout.pointer_up(x, y));
+            return LRESULT(0);
+        }
+        WM_MOUSEWHEEL => {
+            let (x, y) = screen_point(hwnd, lparam);
+            let delta = f32::from((wparam.0 >> 16) as u16 as i16);
+            with_flyout(|flyout| flyout.wheel(x, y, delta));
+            return LRESULT(0);
+        }
+        // Touch and pen: a tap clicks, a drag scrolls a group's list
+        WM_POINTERDOWN | WM_POINTERUPDATE | WM_POINTERUP => {
+            let mut kind = POINTER_INPUT_TYPE::default();
+            // SAFETY: plain FFI call with a valid out pointer
+            let known = unsafe { GetPointerType((wparam.0 & 0xFFFF) as u32, &mut kind) }.is_ok();
+            if known && (kind == PT_TOUCH || kind == PT_PEN) {
+                let (x, y) = screen_point(hwnd, lparam);
+                with_flyout(|flyout| match msg {
+                    WM_POINTERDOWN => flyout.pointer_down(x, y),
+                    WM_POINTERUPDATE => flyout.pointer_move(y),
+                    _ => flyout.pointer_up(x, y),
+                });
+                return LRESULT(0);
+            }
         }
         WM_KEYDOWN => {
             let key = wparam.0 as u16;
-            with_flyout(|flyout| match key {
-                k if k == VK_TAB.0 => {
-                    // SAFETY: plain FFI call
-                    let back = unsafe { GetKeyState(i32::from(VK_SHIFT.0)) } < 0;
-                    flyout.move_focus(!back);
-                }
-                k if k == VK_RIGHT.0 || k == VK_DOWN.0 => flyout.move_focus(true),
-                k if k == VK_LEFT.0 || k == VK_UP.0 => flyout.move_focus(false),
-                k if k == VK_RETURN.0 || k == VK_SPACE.0 => {
-                    if let Some(index) = flyout.focus {
-                        flyout.activate(index);
-                    }
-                }
-                k if k == VK_ESCAPE.0 => flyout.escape(true),
-                k if k == VK_BACK.0 => flyout.escape(false),
-                _ => {}
-            });
+            with_flyout(|flyout| flyout.key_down(key));
+            return LRESULT(0);
+        }
+        WM_CHAR => {
+            let unit = wparam.0 as u16;
+            with_flyout(|flyout| flyout.char_typed(unit));
+            return LRESULT(0);
+        }
+        WM_FOCUS_EVENT => {
+            uia::focus_changed(hwnd, accessible_state, wparam.0);
             return LRESULT(0);
         }
         WM_GETOBJECT if lparam.0 as i32 == UiaRootObjectId => {
@@ -1388,7 +2026,8 @@ mod tests {
 
     #[test]
     fn icon_paths_parse_completely() {
-        for icon in [ICON_LAYERS, ICON_CHEVRON, ICON_KEYBOARD, ICON_HAND, ICON_SETTINGS, ICON_QUIT, ICON_BACK, ICON_CHECK] {
+        let icons = [ICON_LAYERS, ICON_CHEVRON, ICON_KEYBOARD, ICON_HAND, ICON_SETTINGS, ICON_QUIT, ICON_BACK, ICON_SEARCH, ICON_GROUP_OPEN, ICON_GROUP_CLOSED];
+        for icon in icons {
             let segments = parse_path(icon.path);
             assert!(matches!(segments.first(), Some(Segment::Move(..))), "{}", icon.path);
             // Every command letter yields at least one segment
@@ -1407,5 +2046,24 @@ mod tests {
             parse_path("M6 3a1 1 0 0 1 2 0h-.5"),
             [Segment::Move(6.0, 3.0), Segment::Arc { x: 8.0, y: 3.0, rx: 1.0, ry: 1.0, rotation: 0.0, large: false, clockwise: true }, Segment::Line(7.5, 3.0)]
         );
+    }
+
+    #[test]
+    fn search_ignores_case_and_matches_anywhere() {
+        assert_eq!(find_ignoring_case("Colemak-DH + Neo-Ebenen", "cole"), Some((0, 4)));
+        assert_eq!(find_ignoring_case("Colemak-DH + Neo-Ebenen", "NEO"), Some((13, 3)));
+        assert_eq!(find_ignoring_case("Neo", "bone"), None);
+        assert_eq!(find_ignoring_case("Neo", ""), None);
+        // UTF-16 positions after characters outside the basic plane
+        assert_eq!(find_ignoring_case("𝄞 Mine", "mine"), Some((3, 4)));
+    }
+
+    #[test]
+    fn open_groups_share_the_room() {
+        // Small lists get what they need, the rest is split
+        assert_eq!(share_heights(&[36.0, 180.0, 180.0], 252.0, 36.0), [36.0, 108.0, 108.0]);
+        // Every list keeps at least one row, even without room
+        assert_eq!(share_heights(&[180.0, 72.0], 0.0, 36.0), [36.0, 36.0]);
+        assert_eq!(share_heights(&[108.0], 500.0, 36.0), [108.0]);
     }
 }

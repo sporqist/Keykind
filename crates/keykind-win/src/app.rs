@@ -4,6 +4,7 @@
 //! Key handling runs on the hook thread; this thread sends it [`Command`]s and shows its [`Status`]. The menu is
 //! built from the status each time it opens, so it can't go stale.
 
+use keykind_core::layout::{Layout, LayoutGroup};
 use std::cell::{Cell, RefCell};
 use std::error::Error;
 use std::path::{Path, PathBuf};
@@ -117,6 +118,7 @@ pub fn run(data_dir: PathBuf, setup: Setup, log_dir: PathBuf) -> Result<(), Box<
 
     let Setup { config, config_dir, engine, hook, first_start } = setup;
     let layouts = layout_names(&engine);
+    let layout_groups = engine.layouts().iter().map(Layout::group).collect();
     let osk = osk_setup(&config, &engine, &config_dir);
     let hook = HookThread::spawn(HookSetup { engine, config: hook, notify: Some(hwnd.0 as isize) })?;
     // The hook only reports key presses while the on-screen keyboard shows them
@@ -137,6 +139,7 @@ pub fn run(data_dir: PathBuf, setup: Setup, log_dir: PathBuf) -> Result<(), Box<
         log_dir,
         config,
         layouts,
+        layout_groups,
         osk,
         hook: Some(hook),
         tray,
@@ -336,6 +339,8 @@ struct App {
     log_dir: PathBuf,
     config: Config,
     layouts: Vec<(String, Option<String>)>,
+    /// The quick menu's group of each layout
+    layout_groups: Vec<LayoutGroup>,
     osk: OskSetup,
     /// `None` after quitting
     hook: Option<HookThread>,
@@ -436,7 +441,11 @@ impl App {
             (TrayState::Bypassed, _) | (_, None) => Some(text(language, Text::TrayBypassed, &[])),
             _ => None,
         };
-        let layouts = if self.config.standalone_mode { self.layouts.iter().map(|(name, _)| name.clone()).collect() } else { Vec::new() };
+        let layouts = if self.config.standalone_mode {
+            self.layouts.iter().zip(&self.layout_groups).map(|((name, _), group)| (name.clone(), *group)).collect()
+        } else {
+            Vec::new()
+        };
         FlyoutData {
             language,
             dark: !osk::system_is_light(),
@@ -619,6 +628,7 @@ impl App {
         match setup::load(&self.data_dir) {
             Ok(Setup { config, config_dir, engine, hook, .. }) => {
                 self.layouts = layout_names(&engine);
+                self.layout_groups = engine.layouts().iter().map(Layout::group).collect();
                 crate::paint::use_configured_renderer(config.renderer);
                 self.osk = osk_setup(&config, &engine, &self.config_dir);
                 osk::set_setup(&self.osk);

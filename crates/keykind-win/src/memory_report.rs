@@ -148,7 +148,7 @@ pub fn run(data_dir: &Path) -> Result<(), Box<dyn Error>> {
     let engine = Engine::new(layouts, keysyms, compose, engine_config);
     report.step("engine");
 
-    let layout_names: Vec<String> = engine.layouts().iter().map(|layout| layout.name.clone()).collect();
+    let layout_names: Vec<(String, keykind_core::layout::LayoutGroup)> = engine.layouts().iter().map(|layout| (layout.name.clone(), layout.group())).collect();
     let shared_layouts = engine.shared_layouts();
 
     // The hook thread: same stack as the real one, with the engine, the installed Windows layouts and a full key record

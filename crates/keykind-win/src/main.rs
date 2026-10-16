@@ -332,8 +332,8 @@ mod startup {
         // "hardware" or "software" overrides the configured renderer
         crate::paint::use_configured_renderer(setup.config.renderer);
         eprintln!("{:?} renderer", crate::paint::renderer());
-        let layouts: Vec<String> = setup.engine.layouts().iter().map(|layout| layout.name.clone()).collect();
-        // "paused" shows the paused header, "list" the layout list page
+        let layouts: Vec<(String, keykind_core::layout::LayoutGroup)> = setup.engine.layouts().iter().map(|layout| (layout.name.clone(), layout.group())).collect();
+        // "paused" shows the paused state, "list" the layout list page, "update" the update banner
         let option = |name: &str| std::env::args().any(|arg| arg == name);
         let data = preview_flyout_data(&setup.config, layouts, setup.hook.standalone_layout, option);
         // SAFETY: a hidden owner window, a thread timer and a standard message loop
@@ -357,6 +357,11 @@ mod startup {
             if option("list") {
                 crate::flyout::debug_open_layouts();
             }
+            // "search=cole" types into the layout list's search field
+            if let Some(query) = std::env::args().find_map(|arg| arg.strip_prefix("search=").map(str::to_string)) {
+                crate::flyout::debug_open_layouts();
+                crate::flyout::debug_search(&query);
+            }
             let end = SetTimer(None, 0, 10_000, None);
             let report = SetTimer(None, 0, 3_000, None);
             let mut msg = MSG::default();
@@ -379,7 +384,7 @@ mod startup {
 
     /// Sample flyout content for the previews
     #[cfg(debug_assertions)]
-    pub fn preview_flyout_data(config: &Config, layouts: Vec<String>, selected_layout: Option<usize>, option: impl Fn(&str) -> bool) -> crate::flyout::FlyoutData {
+    pub fn preview_flyout_data(config: &Config, layouts: Vec<(String, keykind_core::layout::LayoutGroup)>, selected_layout: Option<usize>, option: impl Fn(&str) -> bool) -> crate::flyout::FlyoutData {
         let language = config.language;
         crate::flyout::FlyoutData {
             language,
@@ -388,7 +393,7 @@ mod startup {
             activation_hotkey: config.hotkeys.toggle_activation.map(|h| h.label(language)).unwrap_or_else(|| "Shift+Pause".to_string()),
             osk_hotkey: "M3+F1".to_string(),
             one_handed_hotkey: "M3+F10".to_string(),
-            layout: selected_layout.and_then(|i| layouts.get(i)).cloned().unwrap_or_else(|| "Neo".to_string()),
+            layout: selected_layout.and_then(|i| layouts.get(i)).map_or_else(|| "Neo".to_string(), |(name, _)| name.clone()),
             notice: option("paused").then(|| text(language, Text::TrayPaused, &[])),
             selected_layout,
             layouts,

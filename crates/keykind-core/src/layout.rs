@@ -76,9 +76,36 @@ pub struct Layout {
     pub modifiers: HashMap<Scancode, Modifier>,
     pub layers: Vec<LayerRequirement>,
     pub map: HashMap<Scancode, MapEntry>,
+    /// The layout whose layers a module takes (`"layersFrom"` in layouts.json), e.g. "Neo" for "Colemak + Neo-Ebenen"
+    pub layers_from: Option<String>,
+    /// One of the user's own layouts (user-layouts.json)
+    pub own: bool,
+}
+
+/// Where the quick menu lists a layout
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LayoutGroup {
+    /// Layouts with Neo's layer scheme of their own: a layer table with Mod4 that isn't taken from another layout
+    NeoFamily,
+    /// Everything else that ships with Keykind: other layouts, and modules that borrow Neo's layers
+    Other,
+    /// The user's own layouts
+    Own,
 }
 
 impl Layout {
+    /// The rule for the quick menu's groups: own layouts first, then a layer table of its own that uses Mod4 (Neo,
+    /// Bone, KOY, ...), everything else is "other" (Colemak, Dvorak, "Colemak + Neo-Ebenen", ...)
+    pub fn group(&self) -> LayoutGroup {
+        if self.own {
+            LayoutGroup::Own
+        } else if self.layers_from.is_none() && self.layers.iter().any(|layer| layer.contains(&(ModKind::Mod4, true))) {
+            LayoutGroup::NeoFamily
+        } else {
+            LayoutGroup::Other
+        }
+    }
+
     /// The key on the given layer (1-based, like everywhere else in Keykind)
     pub fn key(&self, scan: Scancode, layer: usize) -> Option<&NeoKey> {
         self.map.get(&scan).and_then(|entry| entry.layers.get(layer - 1))
@@ -189,7 +216,7 @@ fn parse_module_content(json: &Value, earlier: &[Layout], name: String) -> Resul
         map.insert(scan, MapEntry { layers, capslockable: entry.capslockable });
     }
 
-    Ok(Layout { name, dll_name: None, shortcuts, modifiers, layers: module.layers.clone(), map })
+    Ok(Layout { name, dll_name: None, shortcuts, modifiers, layers: module.layers.clone(), map, layers_from: Some(module.name.clone()), own: false })
 }
 
 fn parse_layout(json: &Value, keysyms: &Keysyms) -> Result<Layout, String> {
@@ -255,7 +282,7 @@ fn parse_layout_content(json: &Value, keysyms: &Keysyms, name: String) -> Result
         entry.capslockable = true;
     }
 
-    Ok(Layout { name, dll_name, shortcuts, modifiers, layers, map })
+    Ok(Layout { name, dll_name, shortcuts, modifiers, layers, map, layers_from: None, own: false })
 }
 
 fn parse_key(json: &Value, keysyms: &Keysyms) -> Result<NeoKey, String> {

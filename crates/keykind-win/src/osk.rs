@@ -390,7 +390,7 @@ struct Osk {
 
 /// The keyboard's state for screen readers
 fn accessible_state() -> Option<AccessibleState> {
-    with_osk(|osk| AccessibleState { name: window_title(osk.setup.language), keys: osk.accessible.clone(), invoke: Some(invoke_from_screen_reader) })
+    with_osk(|osk| AccessibleState { name: window_title(osk.setup.language), keys: osk.accessible.clone(), invoke: Some(invoke_from_screen_reader), keyboard: false, focus: None, set_value: None })
 }
 
 /// The status bar buttons follow the keys in the accessible list
@@ -817,6 +817,7 @@ impl Osk {
                     width: r.right - r.left,
                     height: r.bottom - r.top,
                     invokable: interactive,
+                    value: None,
                 }
             })
             .collect();
@@ -849,6 +850,7 @@ impl Osk {
                 width: rect.right - rect.left,
                 height: rect.bottom - rect.top,
                 invokable: true,
+                value: None,
             });
         }
         if result.is_err() {
