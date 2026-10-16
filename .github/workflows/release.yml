@@ -12,10 +12,6 @@ jobs:
       # Actions are pinned to commit hashes, tags can be moved
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Set up D compiler
-        uses: dlang-community/setup-dlang@0a7469b93f791d83f30932c6fd105796c6966e20 # v2.0.0
-        with:
-          compiler: ldc-1.43.0
       - name: Install Pandoc
         run: choco install pandoc
       - name: Check Pandoc version
@@ -24,25 +20,6 @@ jobs:
         run: pandoc README.md -f markdown -t html -s --metadata pagetitle="Keykind README" --css docs/gh-pandoc.css -o README.html
       - name: Compile Readme (English) to HTML
         run: pandoc README_EN.md -f markdown -t html -s --metadata pagetitle="Keykind README" --css docs/gh-pandoc.css -o README_EN.html
-      - name: Replace version string in source code
-        run: ((Get-Content -path source\app.d -Raw ) -replace '%VERSION%',$Env:GITHUB_REF.Substring(10)) | Set-Content -path source\app.d
-      - name: Build resource file from source
-        run: |
-          $rc = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x86\rc.exe" | Sort-Object FullName -Descending | Select-Object -First 1
-          Push-Location res
-          & $rc.FullName /nologo /fo reneo.res reneo.rc
-          Pop-Location
-      - name: Run unit tests
-        run: dub test --compiler=ldc2
-      - name: Run unit tests with file logging
-        run: dub test --compiler=ldc2 --build=unittest-log
-      - name: Compile debug version with Dub
-        run: dub build --compiler=ldc2 --build=debug-log
-      - name: Rename debug version
-        run: ren reneo.exe reneo_debug.exe
-      - name: Compile release version with Dub
-        run: dub build --compiler=ldc2 --build=release
-      # Keykind, the Rust version (docs/plans/rust-port.md), packaged before the steps below move the files away
       - name: Run Rust tests
         run: cargo test --workspace --locked
       - name: Run Rust tests with file logging
@@ -69,40 +46,19 @@ jobs:
         run: |
           rustup target add aarch64-pc-windows-msvc
           .\scripts\package-rust.ps1 -Version $Env:GITHUB_REF.Substring(10) -Installer -NeoLayout ..\neo-layout -Arch arm64
-      # The old ReNeo (D version), still released next to Keykind
-      - name: Create directory for ZIP file
-        run: mkdir ReNeo
-      - name: Move release files into directory (except default config)
-        run: Move-Item -Path compose,cairo.dll,COPYING,keysymdef.h,layouts.json,README.md,README.html,README_EN.md,README_EN.html,docs,reneo.exe,reneo_debug.exe -Destination ReNeo
-      - name: Replace config.default.json with Neo config
-        run: mv -Force config.neo.json ReNeo\config.default.json
-      - name: Create Neo ZIP file
-        run: 7z a -tzip ReNeo_Neo.zip ReNeo\
-      - name: Replace config.default.json with NeoQwertz config
-        run: mv -Force config.neoqwertz.json ReNeo\config.default.json
-      - name: Create NeoQwertz ZIP file
-        run: 7z a -tzip ReNeo_NeoQwertz.zip ReNeo\
-      - name: Replace config.default.json with Bone config
-        run: mv -Force config.bone.json ReNeo\config.default.json
-      - name: Create Bone ZIP file
-        run: 7z a -tzip ReNeo_Bone.zip ReNeo\
-      - name: Replace config.default.json with 3l config
-        run: mv -Force config.3l.json ReNeo\config.default.json
-      - name: Create 3l ZIP file
-        run: 7z a -tzip ReNeo_3l.zip ReNeo\
+      # ReNeo 2.0 builds look for ReNeo-Setup-<tag>.exe; the same setup under that name lets them update into Keykind
+      - name: Copy the setup under ReNeo's name
+        run: Get-ChildItem dist\Keykind-Setup-*.exe | ForEach-Object { Copy-Item $_.FullName (Join-Path dist ($_.Name -replace '^Keykind-', 'ReNeo-')) }
       # Named SHA256SUMS: the automatic update only installs a setup whose hash is listed here
       - name: Create checksums
-        run: Get-FileHash ReNeo_*.zip,dist\Keykind_*.zip,dist\Keykind-Setup-*.exe -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } | Set-Content -Encoding ascii SHA256SUMS
+        run: Get-FileHash dist\Keykind_*.zip,dist\Keykind-Setup-*.exe,dist\ReNeo-Setup-*.exe -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } | Set-Content -Encoding ascii SHA256SUMS
       - name: Create Release
         uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
         with:
           draft: true
           prerelease: false
           files: |
-            ReNeo_Neo.zip
-            ReNeo_NeoQwertz.zip
-            ReNeo_Bone.zip
-            ReNeo_3l.zip
             dist/Keykind_*.zip
             dist/Keykind-Setup-*.exe
+            dist/ReNeo-Setup-*.exe
             SHA256SUMS
