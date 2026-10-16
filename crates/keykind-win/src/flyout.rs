@@ -44,7 +44,7 @@ use windows::Win32::UI::Controls::{
     InitCommonControlsEx, ICC_WIN95_CLASSES, INITCOMMONCONTROLSEX, TOOLTIPS_CLASSW, TTF_SUBCLASS, TTM_ADDTOOLW, TTM_DELTOOLW,
     TTM_POP, TTS_ALWAYSTIP, TTS_NOPREFIX, TTTOOLINFOW,
 };
-use windows::Win32::UI::HiDpi::GetDpiForWindow;
+use windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyState, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT, VK_BACK, VK_DOWN, VK_ESCAPE, VK_LEFT, VK_RETURN, VK_RIGHT, VK_SHIFT,
     VK_SPACE, VK_TAB, VK_UP,
@@ -433,6 +433,8 @@ struct Flyout {
     /// The tooltip window and the tools it knows: control index, rectangle, text
     tooltip: Option<HWND>,
     tools: Vec<(usize, RECT, String)>,
+    /// Scale of the monitor of the last placing
+    dpi_scale: Option<f32>,
 }
 
 impl Flyout {
@@ -495,14 +497,16 @@ impl Flyout {
             uia_root: None,
             tooltip,
             tools: Vec::new(),
+            dpi_scale: None,
         };
         flyout.apply_appearance();
         Ok(flyout)
     }
 
+    /// The DPI of the monitor it was last placed on, or of the window before the first placing
     fn scale(&self) -> f32 {
         // SAFETY: plain FFI call
-        (unsafe { GetDpiForWindow(self.hwnd) }).max(96) as f32 / 96.0
+        self.dpi_scale.unwrap_or_else(|| (unsafe { GetDpiForWindow(self.hwnd) }).max(96) as f32 / 96.0)
     }
 
     fn apply_appearance(&self) {
@@ -541,21 +545,31 @@ impl Flyout {
     /// Sizes the window to the page and puts it at the right edge of the work area, 12 pixels from the edge and the
     /// taskbar, like Windows' quick settings
     fn place(&mut self) {
-        let scale = self.scale();
-        self.layout_controls(scale);
-        let (width, height) = ((WIDTH * scale) as i32, self.height.ceil() as i32);
         let anchor = self.anchor;
+        let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
         // SAFETY: plain FFI calls with valid pointers
         unsafe {
-            let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
-            let _ = GetMonitorInfoW(MonitorFromPoint(anchor, MONITOR_DEFAULTTONEAREST), &mut info);
-            let work = info.rcWork;
-            let gap = (12.0 * scale) as i32;
-            let x = (work.right - width - gap).max(work.left + gap);
-            // Above the anchor if the taskbar is at the bottom, below it if it's at the top
-            let y = if anchor.y > (work.top + work.bottom) / 2 { work.bottom - height - gap } else { work.top + gap };
-            let _ = SetWindowPos(self.hwnd, Some(HWND_TOPMOST), x, y, width, height, SWP_SHOWWINDOW);
+            let monitor = MonitorFromPoint(anchor, MONITOR_DEFAULTTONEAREST);
+            let _ = GetMonitorInfoW(monitor, &mut info);
+            // Sized for the monitor it opens on, which may have another DPI than where the window was before
+            let (mut dpi, mut unused) = (0u32, 0u32);
+            if GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi, &mut unused).is_ok() {
+                self.dpi_scale = Some(dpi.max(96) as f32 / 96.0);
+            }
         }
+        let scale = self.scale();
+        self.layout_controls(scale);
+        let work = info.rcWork;
+        let gap = (12.0 * scale) as i32;
+        // Never taller or wider than the work area with its gaps, never above or left of it
+        let width = ((WIDTH * scale) as i32).min(work.right - work.left - 2 * gap).max(1);
+        let height = (self.height.ceil() as i32).min(work.bottom - work.top - 2 * gap).max(1);
+        let x = (work.right - width - gap).max(work.left + gap);
+        // Above the anchor if the taskbar is at the bottom, below it if it's at the top
+        let y = if anchor.y > (work.top + work.bottom) / 2 { work.bottom - height - gap } else { work.top + gap };
+        let y = y.max(work.top + gap);
+        // SAFETY: our own window
+        let _ = unsafe { SetWindowPos(self.hwnd, Some(HWND_TOPMOST), x, y, width, height, SWP_SHOWWINDOW) };
     }
 
     fn hide(&mut self) {
