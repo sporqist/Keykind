@@ -810,6 +810,16 @@ mod window {
                     _ => Message::Navigate(None),
                 }));
             vec![
+                (
+                    "renderer".into(),
+                    setting_row(
+                        &self.t(Text::SettingsGpuRender),
+                        &self.t(Text::SettingsGpuRenderNote),
+                        ToggleSwitch::new().is_on(settings.string("/renderer").eq_ignore_ascii_case("hardware")).on_toggled(context.callback(|on: bool| {
+                            Message::Set("/renderer", Value::String(if on { "hardware" } else { "software" }.into()))
+                        })),
+                    ),
+                ),
                 ("warn".into(), self.toggle(context, settings, "/warnUnprotectedInstallation", Text::SettingsWarnUnprotected, Text::SettingsWarnUnprotectedNote)),
                 ("days".into(), setting_row(&self.t(Text::SettingsLogRetention), &self.t(Text::SettingsLogRetentionNote), days)),
                 ("logs".into(), HyperlinkButton::new().on_click(context.message(Message::OpenLogFolder)).content(self.t(Text::SettingsOpenLogFolder))),
