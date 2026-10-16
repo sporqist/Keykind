@@ -126,6 +126,69 @@ impl Tree {
     }
 }
 
+/// The finished tree in a compact form, a third of the memory of the [`Tree`] it's built from: each node's children
+/// lie next to each other in one list, and all results in one string. Node numbers stay the same.
+#[derive(Debug)]
+struct Table {
+    nodes: Vec<TableNode>,
+    children: Vec<u32>,
+    results: String,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct TableNode {
+    keysym: u32,
+    /// Range in [`Table::children`]
+    first_child: u32,
+    child_count: u32,
+    /// Range in [`Table::results`]
+    result_start: u32,
+    result_len: u32,
+    special: Option<SpecialMode>,
+}
+
+impl Table {
+    fn new(tree: Tree) -> Table {
+        let mut table = Table {
+            nodes: Vec::with_capacity(tree.nodes.len()),
+            children: Vec::with_capacity(tree.nodes.len().saturating_sub(1)),
+            results: String::with_capacity(tree.nodes.iter().map(|node| node.result.len()).sum()),
+        };
+        for node in tree.nodes {
+            table.nodes.push(TableNode {
+                keysym: node.keysym,
+                first_child: table.children.len() as u32,
+                child_count: node.children.len() as u32,
+                result_start: table.results.len() as u32,
+                result_len: node.result.len() as u32,
+                special: node.special,
+            });
+            table.children.extend(node.children.iter().map(|&child| child as u32));
+            table.results.push_str(&node.result);
+        }
+        table
+    }
+
+    fn child(&self, node: usize, keysym: u32) -> Option<usize> {
+        let node = &self.nodes[node];
+        let children = &self.children[node.first_child as usize..(node.first_child + node.child_count) as usize];
+        children.iter().map(|&child| child as usize).find(|&child| self.nodes[child].keysym == keysym)
+    }
+
+    fn is_leaf(&self, node: usize) -> bool {
+        self.nodes[node].child_count == 0
+    }
+
+    fn result(&self, node: usize) -> &str {
+        let node = &self.nodes[node];
+        &self.results[node.result_start as usize..(node.result_start + node.result_len) as usize]
+    }
+
+    fn special(&self, node: usize) -> Option<SpecialMode> {
+        self.nodes[node].special
+    }
+}
+
 // ─── Composer ──────────────────────────────────────────────────────────────────
 
 /// What to do with a key event after compose looked at it
@@ -161,7 +224,7 @@ struct SpecialKeysyms {
 
 #[derive(Debug)]
 pub struct Compose {
-    tree: Tree,
+    tree: Table,
     keys: SpecialKeysyms,
     /// Number of loaded entries, including ones skipped because of conflicts (like the D version)
     pub added_entries: usize,
@@ -237,7 +300,7 @@ impl Compose {
         tree.add(&[multi_key, k("R"), k("N")], "", Some(SpecialMode::UpperRoman));
 
         Compose {
-            tree,
+            tree: Table::new(tree),
             keys: SpecialKeysyms {
                 space: k("space"),
                 digit_0: k("0"),
@@ -274,8 +337,8 @@ impl Compose {
         for &keysym in keysyms {
             node = self.tree.child(node, keysym)?;
         }
-        let node = &self.tree.nodes[node];
-        (node.children.is_empty() && !node.result.is_empty()).then_some(node.result.as_str())
+        let result = self.tree.result(node);
+        (self.tree.is_leaf(node) && !result.is_empty()).then_some(result)
     }
 
     /// Exchanges the sequence in progress with another keyboard's
@@ -320,8 +383,8 @@ impl Compose {
         }
 
         match self.tree.child(self.state.node, key.keysym) {
-            Some(next) if self.tree.nodes[next].children.is_empty() => {
-                if let Some(mode) = self.tree.nodes[next].special {
+            Some(next) if self.tree.is_leaf(next) => {
+                if let Some(mode) = self.tree.special(next) {
                     // Leader of a special mode, the following keys go to the special mode
                     self.state.special = Some(mode);
                     self.state.special_input.clear();
@@ -329,7 +392,7 @@ impl Compose {
                 } else {
                     self.state.active = false;
                     self.state.output.clear();
-                    self.state.output.push_str(&self.tree.nodes[next].result);
+                    self.state.output.push_str(self.tree.result(next));
                     ComposeResult::Finish
                 }
             }
@@ -421,5 +484,41 @@ impl Compose {
                 result
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The compact table answers like the tree it's built from, for every node of the shipped compose files
+    #[test]
+    fn the_table_matches_the_tree() {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let keysyms = Keysyms::parse(&fs::read_to_string(repo.join("keysymdef.h")).unwrap());
+        let mut tree = Tree::new();
+        for file in fs::read_dir(repo.join("compose")).unwrap().flatten() {
+            if file.path().extension().is_some_and(|e| e == "module") {
+                for line in fs::read_to_string(file.path()).unwrap().lines() {
+                    if let Ok(Some(entry)) = parse_line(line, &keysyms) {
+                        tree.add(&entry.keysyms, &entry.result, None);
+                    }
+                }
+            }
+        }
+        tree.add(&[1, 2], "", Some(SpecialMode::Unicode));
+        let copy: Vec<(u32, Vec<usize>, String, Option<SpecialMode>)> =
+            tree.nodes.iter().map(|n| (n.keysym, n.children.clone(), n.result.clone(), n.special)).collect();
+        assert!(copy.len() > 10_000);
+        let table = Table::new(tree);
+        for (index, (_, children, result, special)) in copy.iter().enumerate() {
+            assert_eq!(table.is_leaf(index), children.is_empty());
+            assert_eq!(table.result(index), result);
+            assert_eq!(table.special(index), *special);
+            for &child in children {
+                assert_eq!(table.child(index, copy[child].0), Some(child));
+            }
+        }
+        assert_eq!(table.child(0, 0xDEAD_BEEF), None);
     }
 }
