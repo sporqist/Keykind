@@ -148,7 +148,11 @@ mod startup {
         // Two running copies would both remap every key, each with its own idea of which modifiers are held: layers
         // switch on their own and Capslock toggles. The handle is kept until the process ends.
         let Some(_instance) = single_instance(windows::core::w!("Local\\Keykind-single-instance")) else {
-            debug_log!("Keykind is already running");
+            // Started again, e.g. from the Start menu: open the settings instead of doing nothing
+            debug_log!("Keykind is already running, opening the settings");
+            if let Some(settings) = std::env::current_exe().ok().map(|exe| exe.with_file_name("keykind-settings.exe")).filter(|s| s.is_file()) {
+                let _ = std::process::Command::new(settings).spawn();
+            }
             return Ok(());
         };
         // ReNeo 2.0, Keykind under its old name, would remap every key a second time just the same

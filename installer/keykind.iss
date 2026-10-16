@@ -74,6 +74,7 @@ de.FamilyThreeL=3l
 de.FamilyNoted=Noted
 de.TaskAutostart=Mit Windows starten (auch für Programme mit Administratorrechten)
 de.RunNow=Keykind jetzt starten
+de.ShortcutComment=Neo und andere Tastaturlayouts für Windows
 de.RuntimeMissing=Für das Einstellungsfenster fehlt die Windows App Runtime 2.4. Keykind funktioniert auch ohne; die Einstellungen öffnen sich dann als config.json im Editor.%n%nDie Runtime gibt es kostenlos bei Microsoft:%nhttps://learn.microsoft.com/windows/apps/windows-app-sdk/downloads
 de.RemoveSettings=Sollen auch deine Einstellungen gelöscht werden?%n%n%1
 en.FamilyTitle=Keyboard layout
@@ -86,8 +87,13 @@ en.FamilyThreeL=3l
 en.FamilyNoted=Noted
 en.TaskAutostart=Start with Windows (also for programs running as administrator)
 en.RunNow=Start Keykind now
+en.ShortcutComment=Neo and other keyboard layouts for Windows
 en.RuntimeMissing=The settings window needs the Windows App Runtime 2.4, which is missing. Keykind works without it; settings then open as config.json in an editor.%n%nGet the runtime for free from Microsoft:%nhttps://learn.microsoft.com/windows/apps/windows-app-sdk/downloads
 en.RemoveSettings=Also delete your settings?%n%n%1
+
+[Icons]
+; In the Start menu, so Windows search finds Keykind; started again while it runs, it opens the settings
+Name: "{autoprograms}\Keykind"; Filename: "{app}\keykind.exe"; WorkingDir: "{app}"; Comment: "{cm:ShortcutComment}"
 
 [Tasks]
 Name: "autostart"; Description: "{cm:TaskAutostart}"
