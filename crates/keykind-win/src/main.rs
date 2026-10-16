@@ -73,12 +73,15 @@ fn main() -> ExitCode {
     if args.first().map(String::as_str) == Some("--keyboard-spike") {
         return spike::cli(&args);
     }
-    // Development builds can show the on-screen keyboard alone, without the keyboard hook, to look at the design
+    // Development builds can show the on-screen keyboard alone, without the keyboard hook, to look at the design. The
+    // previews and the memory report return here, before the single-instance mutex and the hook in startup::run.
     #[cfg(debug_assertions)]
-    if let Some(position) = std::env::args().position(|arg| arg == "--osk-preview") {
-        let layer = std::env::args().nth(position + 1).and_then(|arg| arg.parse().ok()).unwrap_or(1);
-        // Optionally switch to another layer after 3 seconds, to see the fade
-        let next = std::env::args().nth(position + 2).and_then(|arg| arg.parse().ok());
+    if let Some(position) = args.iter().position(|arg| arg == "--osk-preview") {
+        // Options in any order: the layer, the layer the cross-fades go to, `hardware` or `software`, and the words
+        // in osk_preview
+        let mut layers = args[position + 1..].iter().filter_map(|arg| arg.parse().ok());
+        let layer = layers.next().unwrap_or(1);
+        let next = layers.next();
         return match startup::osk_preview(layer, next) {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
@@ -204,21 +207,25 @@ mod startup {
         }
     }
 
-    /// Shows the on-screen keyboard for 10 seconds with the configured layout on the given layer, optionally switching
-    /// to `next` after 3 seconds. No hook.
+    /// Shows the on-screen keyboard for about 10 seconds with the configured layout on the given layer, drawn by the
+    /// configured renderer unless `hardware` or `software` is given: it fades in, cross-fades to `next` (default: layer
+    /// 2, or 1 from layer 2) and back, first light, then dark, and fades out. Prints how long its frames took. No hook.
     #[cfg(debug_assertions)]
     pub fn osk_preview(layer: usize, next: Option<usize>) -> Result<(), Box<dyn Error>> {
+        use keykind_core::config::AppearanceSetting;
+        use std::time::Instant;
         use windows::Win32::UI::WindowsAndMessaging::{DispatchMessageW, GetMessageW, SetTimer, MSG, WM_TIMER};
 
         crate::app::init_com();
         let setup = setup::load(&data_dir()?)?;
+        crate::paint::use_configured_renderer(setup.config.renderer);
         // "press" shows u, i and a held down, "mirror" one-handed mode with the mirror key held, "ortho" the
         // ortholinear grid
         let option = |name: &str| std::env::args().any(|arg| arg == name);
-        let osk_setup = crate::osk::OskSetup {
+        let mut osk_setup = crate::osk::OskSetup {
             layouts: setup.engine.shared_layouts(),
             options: keykind_core::osk::OskOptions { ortholinear: setup.config.osk.options.ortholinear || option("ortho"), ..setup.config.osk.options.clone() },
-            appearance: setup.config.osk.appearance,
+            appearance: AppearanceSetting::Light,
             language: setup.config.language,
             mirror_key: setup.config.mirror_key,
             mirror_map: std::sync::Arc::new(setup.config.mirror_map.clone()),
@@ -243,36 +250,74 @@ mod startup {
             one_handed: option("mirror"),
             mirroring: option("mirror"),
         };
+        let next = next.unwrap_or(if layer == 2 { 1 } else { 2 });
+        let at_layer = |layer: usize| crate::osk::OskState { layer, mod4_lock: layer == 4, ..state };
+        eprintln!("{:?} renderer", crate::paint::renderer());
+        let (cpu, started) = (crate::memory_report::process_cpu(), Instant::now());
         crate::osk::toggle(&osk_setup, state);
+        crate::osk::debug_set_opacity(0.0);
         // "interactive": typing by tapping, the keys it would send are printed instead
         if option("interactive") {
             crate::osk::set_key_sink(|scan, down| eprintln!("key {scan} {}", if down { "down" } else { "up" }));
             crate::osk::debug_set_interactive(true);
         }
+        let report = |name: &str| {
+            let (frames, total, longest) = crate::osk::debug_take_paint_stats();
+            let average = if frames == 0 { 0.0 } else { total.as_secs_f64() * 1000.0 / f64::from(frames) };
+            eprintln!("{name}: {frames} frames, {average:.1} ms on average, longest {:.1} ms", longest.as_secs_f64() * 1000.0);
+        };
+        let opacity = osk_setup.opacity;
+        // What happens when, in seconds; the window fades in and out over FADE
+        const FADE: f32 = 0.3;
+        const END: f32 = 10.0;
+        let mut steps: Vec<(f32, Box<dyn FnMut()>)> = vec![
+            (2.0, Box::new(|| crate::osk::update(at_layer(next)))),
+            (3.5, Box::new(|| crate::osk::update(at_layer(layer)))),
+            (5.0, Box::new(|| {
+                report("light");
+                osk_setup.appearance = AppearanceSetting::Dark;
+                crate::osk::set_setup(&osk_setup);
+                // set_setup restores the configured opacity
+                crate::osk::debug_set_opacity(osk_setup.opacity);
+            })),
+            (6.5, Box::new(|| crate::osk::update(at_layer(next)))),
+            (8.0, Box::new(|| crate::osk::update(at_layer(layer)))),
+            (END - FADE, Box::new(|| report("dark"))),
+        ];
+        steps.reverse();
         let mut msg = MSG::default();
         // SAFETY: a thread timer and a standard message loop
         unsafe {
-            let end = SetTimer(None, 0, 10_000, None);
-            let switch = SetTimer(None, 0, 3_000, None);
+            // About 60 times a second, for the fade in and out
+            let tick = SetTimer(None, 0, 15, None);
             while GetMessageW(&mut msg, None, 0, 0).as_bool() {
-                if msg.message == WM_TIMER && msg.hwnd.is_invalid() {
-                    if msg.wParam.0 == switch {
-                        if let Some(next) = next {
-                            crate::osk::update(crate::osk::OskState { layer: next, mod4_lock: next == 4, ..state });
-                        }
-                        continue;
-                    }
-                    if msg.wParam.0 == end {
+                if msg.message == WM_TIMER && msg.hwnd.is_invalid() && msg.wParam.0 == tick {
+                    let t = started.elapsed().as_secs_f32();
+                    if t >= END {
                         break;
                     }
+                    if !(FADE..=END - FADE).contains(&t) {
+                        crate::osk::debug_set_opacity(opacity * (t.min(END - t) / FADE).clamp(0.0, 1.0));
+                    } else if t < FADE + 0.05 {
+                        crate::osk::debug_set_opacity(opacity);
+                    }
+                    while steps.last().is_some_and(|(at, _)| t >= *at) {
+                        if let Some((_, mut step)) = steps.pop() {
+                            step();
+                        }
+                    }
+                    continue;
                 }
                 DispatchMessageW(&msg);
             }
         }
+        let (cpu, wall) = (crate::memory_report::process_cpu() - cpu, started.elapsed());
+        eprintln!("processor time {} ms in {:.1} s ({:.1} %)", cpu.as_millis(), wall.as_secs_f32(), 100.0 * cpu.as_secs_f32() / wall.as_secs_f32().max(0.001));
         Ok(())
     }
 
-    /// Shows the tray flyout for 10 seconds with sample data, above the bottom centre of the screen. No hook.
+    /// Shows the tray flyout for 10 seconds with sample data, above the bottom centre of the screen. Options: `hardware`
+    /// or `software`, `light` or `dark`, and the words below. No hook.
     #[cfg(debug_assertions)]
     pub fn flyout_preview() -> Result<(), Box<dyn Error>> {
         use windows::core::w;
@@ -284,6 +329,9 @@ mod startup {
 
         crate::app::init_com();
         let setup = setup::load(&data_dir()?)?;
+        // "hardware" or "software" overrides the configured renderer
+        crate::paint::use_configured_renderer(setup.config.renderer);
+        eprintln!("{:?} renderer", crate::paint::renderer());
         let layouts: Vec<String> = setup.engine.layouts().iter().map(|layout| layout.name.clone()).collect();
         // "paused" shows the paused header, "list" the layout list page
         let option = |name: &str| std::env::args().any(|arg| arg == name);
@@ -335,7 +383,7 @@ mod startup {
         let language = config.language;
         crate::flyout::FlyoutData {
             language,
-            dark: !crate::osk::system_is_light(),
+            dark: if option("dark") || option("light") { option("dark") } else { !crate::osk::system_is_light() },
             enabled: !option("paused"),
             activation_hotkey: config.hotkeys.toggle_activation.map(|h| h.label(language)).unwrap_or_else(|| "Shift+Pause".to_string()),
             osk_hotkey: "M3+F1".to_string(),

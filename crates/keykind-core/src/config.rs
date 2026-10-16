@@ -108,6 +108,8 @@ pub struct Config {
     pub update_check: CheckInterval,
     pub update_action: UpdateAction,
     pub debug_log_retention_days: u32,
+    /// How the on-screen keyboard and the flyout are drawn
+    pub renderer: Renderer,
     pub osk: OskConfig,
     pub hotkeys: Hotkeys,
     /// The hook is bypassed in windows whose title matches one of these
@@ -177,6 +179,10 @@ impl Config {
                 Some(value) => value.as_str().and_then(UpdateAction::parse).ok_or_else(|| invalid(language, "updates/action"))?,
             },
             debug_log_retention_days: retention.ok_or_else(|| invalid(language, "debugLogRetentionDays"))?,
+            renderer: match json.get("renderer") {
+                None => Renderer::default(),
+                Some(value) => value.as_str().and_then(Renderer::parse).ok_or_else(|| invalid(language, "renderer"))?,
+            },
             osk: osk_config(get("osk")?, language)?,
             hotkeys: Hotkeys {
                 toggle_activation: hotkey("hotkeys/toggleActivation")?,
@@ -201,6 +207,26 @@ impl Config {
                     .collect::<Result<_, String>>()?,
             },
         })
+    }
+}
+
+/// Who draws the on-screen keyboard and the flyout. Either way Windows adds the backdrop and the rounded corners.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Renderer {
+    /// The processor: no graphics device, which saves about 30 MB (`keykind --memory-report`)
+    #[default]
+    Software,
+    /// The graphics card
+    Hardware,
+}
+
+impl Renderer {
+    pub fn parse(name: &str) -> Option<Renderer> {
+        match name.to_ascii_lowercase().as_str() {
+            "software" => Some(Renderer::Software),
+            "hardware" => Some(Renderer::Hardware),
+            _ => None,
+        }
     }
 }
 

@@ -11,6 +11,7 @@
         "action": "download"
     },
     "debugLogRetentionDays": 7,
+    "renderer": "software",
     "osk": {
         "numpad": false,
         "theme": "ColorClassic",

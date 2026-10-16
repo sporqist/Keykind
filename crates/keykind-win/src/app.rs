@@ -88,6 +88,8 @@ pub fn trim_memory() {
 /// Runs Keykind until it's quit from the tray menu
 pub fn run(data_dir: PathBuf, setup: Setup, log_dir: PathBuf) -> Result<(), Box<dyn Error>> {
     init_com();
+    crate::paint::use_configured_renderer(setup.config.renderer);
+    debug_log!("Drawing with the {:?} renderer", crate::paint::renderer());
     // SAFETY: the class is registered with a valid window procedure before the window is created
     let hwnd = unsafe {
         let instance = GetModuleHandleW(None)?;
@@ -616,6 +618,7 @@ impl App {
         match setup::load(&self.data_dir) {
             Ok(Setup { config, config_dir, engine, hook, .. }) => {
                 self.layouts = layout_names(&engine);
+                crate::paint::use_configured_renderer(config.renderer);
                 self.osk = osk_setup(&config, &engine, &self.config_dir);
                 osk::set_setup(&self.osk);
                 self.config = config;

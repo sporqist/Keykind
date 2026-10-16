@@ -24,12 +24,12 @@ use crate::uia::{self, AccessibleKey, AccessibleState};
 use windows::core::{w, BOOL, HSTRING, PCWSTR};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Direct2D::Common::{
-    D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_PIXEL_FORMAT, D2D_RECT_F, D2D_SIZE_U,
+    D2D_RECT_F, D2D_SIZE_U,
 };
 use windows::Win32::Graphics::Direct2D::{
     ID2D1Factory, ID2D1Geometry, ID2D1HwndRenderTarget, ID2D1RenderTarget, D2D1_COMBINE_MODE_UNION,
     D2D1_HWND_RENDER_TARGET_PROPERTIES,
-    D2D1_PRESENT_OPTIONS_NONE, D2D1_RENDER_TARGET_PROPERTIES, D2D1_ROUNDED_RECT,
+    D2D1_PRESENT_OPTIONS_NONE, D2D1_ROUNDED_RECT,
 };
 use windows::Win32::Graphics::DirectWrite::{
     IDWriteFactory, IDWriteTextFormat, DWRITE_FONT_STRETCH_NORMAL,
@@ -40,7 +40,6 @@ use windows::Win32::Graphics::Dwm::{
     DwmExtendFrameIntoClientArea, DwmSetWindowAttribute, DWMSBT_MAINWINDOW, DWMWA_SYSTEMBACKDROP_TYPE,
     DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
 };
-use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Graphics::Gdi::{
     BeginPaint, EndPaint, GetMonitorInfoW, ScreenToClient, InvalidateRect, MonitorFromRect, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
     MONITOR_DEFAULTTONULL,
@@ -209,6 +208,59 @@ pub fn debug_release_surface(all: bool) {
     }
 }
 
+/// For the previews and the memory report: draws `frames` frames right away, each halfway through a layer cross-fade
+/// (the most work a frame has), and returns how long that took
+#[cfg(debug_assertions)]
+pub fn debug_draw_frames(frames: u32) -> Option<Duration> {
+    use windows::Win32::Graphics::Gdi::UpdateWindow;
+    let hwnd = with_osk(|osk| osk.hwnd)?;
+    let started = Instant::now();
+    for _ in 0..frames {
+        with_osk(|osk| {
+            let from = OskState { layer: if osk.state.layer == 2 { 1 } else { 2 }, ..osk.state };
+            osk.fade = Some((from, Instant::now() - FADE / 2));
+        });
+        // SAFETY: our own window; UpdateWindow paints right away, outside the borrow above
+        unsafe {
+            let _ = InvalidateRect(Some(hwnd), None, false);
+            let _ = UpdateWindow(hwnd);
+        }
+    }
+    let took = started.elapsed();
+    with_osk(|osk| {
+        osk.fade = None;
+        osk.redraw();
+    });
+    Some(took)
+}
+
+/// For the preview: the whole window's opacity, also below the configured minimum, to fade it in and out
+#[cfg(debug_assertions)]
+pub fn debug_set_opacity(opacity: f32) {
+    use windows::Win32::Foundation::COLORREF;
+    use windows::Win32::UI::WindowsAndMessaging::{GetWindowLongPtrW, SetLayeredWindowAttributes, SetWindowLongPtrW, GWL_EXSTYLE, LWA_ALPHA, WS_EX_LAYERED};
+    with_osk(|osk| {
+        // SAFETY: our own window
+        unsafe {
+            let style = GetWindowLongPtrW(osk.hwnd, GWL_EXSTYLE);
+            SetWindowLongPtrW(osk.hwnd, GWL_EXSTYLE, style | WS_EX_LAYERED.0 as isize);
+            let _ = SetLayeredWindowAttributes(osk.hwnd, COLORREF(0), (opacity.clamp(0.0, 1.0) * 255.0).round() as u8, LWA_ALPHA);
+        }
+    });
+}
+
+#[cfg(debug_assertions)]
+thread_local! {
+    /// Frames painted and the time spent in them, for the preview
+    static PAINT_STATS: std::cell::Cell<(u32, Duration, Duration)> = const { std::cell::Cell::new((0, Duration::ZERO, Duration::ZERO)) };
+}
+
+/// For the preview: frames painted since the last call, their total and their longest time
+#[cfg(debug_assertions)]
+pub fn debug_take_paint_stats() -> (u32, Duration, Duration) {
+    PAINT_STATS.with(|cell| cell.replace((0, Duration::ZERO, Duration::ZERO)))
+}
+
 /// New layouts and settings after a reload
 pub fn set_setup(setup: &OskSetup) {
     with_osk(|osk| {
@@ -299,6 +351,8 @@ struct Osk {
     d2d: ID2D1Factory,
     dwrite: IDWriteFactory,
     target: Option<ID2D1HwndRenderTarget>,
+    /// Who draws `target`
+    target_renderer: keykind_core::config::Renderer,
     /// Text formats for the current unit size: labels, small labels, status bar and headers
     formats: Option<(f32, [IDWriteTextFormat; 4])>,
     /// Smaller, larger, close, interactive, evade and click-through buttons in client pixels, for hit testing
@@ -469,6 +523,7 @@ impl Osk {
             d2d,
             dwrite,
             target: None,
+            target_renderer: crate::paint::renderer(),
             formats: None,
             buttons: [D2D_RECT_F::default(); BUTTONS],
             click_through: false,
@@ -680,6 +735,10 @@ impl Osk {
         // SAFETY: our own window
         unsafe { GetClientRect(self.hwnd, &mut client)? };
         let size = D2D_SIZE_U { width: (client.right - client.left).max(1) as u32, height: (client.bottom - client.top).max(1) as u32 };
+        // A new renderer was chosen (settings reloaded)
+        if self.target_renderer != crate::paint::renderer() {
+            self.target = None;
+        }
         let target = match &self.target {
             Some(target) => {
                 // SAFETY: valid render target
@@ -687,17 +746,12 @@ impl Osk {
                 target.clone()
             }
             None => {
-                let properties = D2D1_RENDER_TARGET_PROPERTIES {
-                    pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED },
-                    // Draw in pixels
-                    dpiX: 96.0,
-                    dpiY: 96.0,
-                    ..Default::default()
-                };
+                let properties = crate::paint::target_properties();
                 let hwnd_properties = D2D1_HWND_RENDER_TARGET_PROPERTIES { hwnd: self.hwnd, pixelSize: size, presentOptions: D2D1_PRESENT_OPTIONS_NONE };
                 // SAFETY: valid factory and properties
                 let target = unsafe { self.d2d.CreateHwndRenderTarget(&properties, &hwnd_properties)? };
                 self.target = Some(target.clone());
+                self.target_renderer = crate::paint::renderer();
                 target
             }
         };
@@ -1422,10 +1476,18 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
             // SAFETY: standard paint cycle on our own window
             unsafe {
                 BeginPaint(hwnd, &mut paint);
+                #[cfg(debug_assertions)]
+                let started = Instant::now();
                 with_osk(|osk| {
                     if let Err(e) = osk.paint() {
                         debug_log!("Could not draw the on-screen keyboard: {e}");
                     }
+                });
+                #[cfg(debug_assertions)]
+                PAINT_STATS.with(|cell| {
+                    let (frames, total, longest) = cell.get();
+                    let took = started.elapsed();
+                    cell.set((frames + 1, total + took, longest.max(took)));
                 });
                 let _ = EndPaint(hwnd, &paint);
             }

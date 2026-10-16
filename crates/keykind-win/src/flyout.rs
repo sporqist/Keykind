@@ -13,11 +13,11 @@ use keykind_core::localization::{text, Language, Text};
 use keykind_core::osk::Rgba;
 use windows::core::{w, BOOL, HSTRING, PCWSTR};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
-use windows::Win32::Graphics::Direct2D::Common::{D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_PIXEL_FORMAT, D2D_RECT_F, D2D_SIZE_U};
+use windows::Win32::Graphics::Direct2D::Common::{D2D_RECT_F, D2D_SIZE_U};
 use windows_numerics::Vector2;
 use windows::Win32::Graphics::Direct2D::{
     ID2D1Factory, ID2D1HwndRenderTarget, ID2D1RenderTarget, D2D1_ELLIPSE, D2D1_HWND_RENDER_TARGET_PROPERTIES,
-    D2D1_PRESENT_OPTIONS_NONE, D2D1_RENDER_TARGET_PROPERTIES, D2D1_ROUNDED_RECT,
+    D2D1_PRESENT_OPTIONS_NONE, D2D1_ROUNDED_RECT,
 };
 use windows::Win32::Graphics::DirectWrite::{
     IDWriteFactory, IDWriteTextFormat, DWRITE_FONT_STRETCH_NORMAL,
@@ -29,7 +29,6 @@ use windows::Win32::Graphics::Dwm::{
     DwmExtendFrameIntoClientArea, DwmSetWindowAttribute, DWMSBT_TRANSIENTWINDOW, DWMWA_CLOAK, DWMWA_SYSTEMBACKDROP_TYPE,
     DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
 };
-use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Graphics::Gdi::{
     BeginPaint, EndPaint, GetMonitorInfoW, InvalidateRect, MonitorFromPoint, ValidateRect, MONITORINFO, MONITOR_DEFAULTTONEAREST,
     PAINTSTRUCT,
@@ -370,6 +369,8 @@ struct Flyout {
     d2d: ID2D1Factory,
     dwrite: IDWriteFactory,
     target: Option<ID2D1HwndRenderTarget>,
+    /// Who draws `target`
+    target_renderer: keykind_core::config::Renderer,
     formats: Option<Formats>,
     controls: Vec<Control>,
     focus: Option<usize>,
@@ -410,6 +411,7 @@ impl Flyout {
             d2d,
             dwrite,
             target: None,
+            target_renderer: crate::paint::renderer(),
             formats: None,
             controls: Vec::new(),
             focus: None,
@@ -679,6 +681,10 @@ impl Flyout {
         // SAFETY: our own window
         unsafe { GetClientRect(self.hwnd, &mut client)? };
         let size = D2D_SIZE_U { width: (client.right - client.left).max(1) as u32, height: (client.bottom - client.top).max(1) as u32 };
+        // A new renderer was chosen (settings reloaded)
+        if self.target_renderer != crate::paint::renderer() {
+            self.target = None;
+        }
         let target = match &self.target {
             Some(target) => {
                 // SAFETY: valid render target
@@ -686,16 +692,12 @@ impl Flyout {
                 target.clone()
             }
             None => {
-                let properties = D2D1_RENDER_TARGET_PROPERTIES {
-                    pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED },
-                    dpiX: 96.0,
-                    dpiY: 96.0,
-                    ..Default::default()
-                };
+                let properties = crate::paint::target_properties();
                 let hwnd_properties = D2D1_HWND_RENDER_TARGET_PROPERTIES { hwnd: self.hwnd, pixelSize: size, presentOptions: D2D1_PRESENT_OPTIONS_NONE };
                 // SAFETY: valid factory and properties
                 let target = unsafe { self.d2d.CreateHwndRenderTarget(&properties, &hwnd_properties)? };
                 self.target = Some(target.clone());
+                self.target_renderer = crate::paint::renderer();
                 target
             }
         };

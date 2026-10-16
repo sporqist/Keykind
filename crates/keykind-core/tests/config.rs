@@ -4,7 +4,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use common::repo_file;
-use keykind_core::config::{config_dir, hotkey_mods, load, locate_config_dir, merge, read_json, AppearanceSetting, Config, Hotkey};
+use keykind_core::config::{config_dir, hotkey_mods, load, locate_config_dir, merge, read_json, AppearanceSetting, Config, Hotkey, Renderer};
 use keykind_core::osk::HomeMark;
 use keykind_core::keys::{vk, Scancode};
 use keykind_core::localization::Language;
@@ -99,6 +99,18 @@ fn osk_opacity_is_optional() {
     let mut json = defaults();
     merge(&json!({ "osk": { "opacity": 0.6 } }), &mut json);
     assert_eq!(Config::from_json(&json).unwrap().osk.opacity, 0.6);
+}
+
+#[test]
+fn renderer_is_software_unless_chosen() {
+    assert_eq!(Config::from_json(&defaults()).unwrap().renderer, Renderer::Software);
+    let mut json = defaults();
+    json.as_object_mut().unwrap().remove("renderer");
+    assert_eq!(Config::from_json(&json).unwrap().renderer, Renderer::Software);
+    merge(&json!({ "renderer": "Hardware" }), &mut json);
+    assert_eq!(Config::from_json(&json).unwrap().renderer, Renderer::Hardware);
+    merge(&json!({ "language": "english", "renderer": "gpu" }), &mut json);
+    assert!(Config::from_json(&json).unwrap_err().contains("renderer"));
 }
 
 #[test]
