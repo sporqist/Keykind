@@ -16,11 +16,11 @@ use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Direct2D::Common::{D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_PIXEL_FORMAT, D2D_RECT_F, D2D_SIZE_U};
 use windows_numerics::Vector2;
 use windows::Win32::Graphics::Direct2D::{
-    D2D1CreateFactory, ID2D1Factory, ID2D1HwndRenderTarget, ID2D1RenderTarget, D2D1_ELLIPSE, D2D1_FACTORY_TYPE_SINGLE_THREADED,
-    D2D1_HWND_RENDER_TARGET_PROPERTIES, D2D1_PRESENT_OPTIONS_NONE, D2D1_RENDER_TARGET_PROPERTIES, D2D1_ROUNDED_RECT,
+    ID2D1Factory, ID2D1HwndRenderTarget, ID2D1RenderTarget, D2D1_ELLIPSE, D2D1_HWND_RENDER_TARGET_PROPERTIES,
+    D2D1_PRESENT_OPTIONS_NONE, D2D1_RENDER_TARGET_PROPERTIES, D2D1_ROUNDED_RECT,
 };
 use windows::Win32::Graphics::DirectWrite::{
-    DWriteCreateFactory, IDWriteFactory, IDWriteTextFormat, DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STRETCH_NORMAL,
+    IDWriteFactory, IDWriteTextFormat, DWRITE_FONT_STRETCH_NORMAL,
     DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_WEIGHT_SEMI_BOLD,
     DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING,
     DWRITE_TEXT_ALIGNMENT_TRAILING,    DWRITE_WORD_WRAPPING_NO_WRAP,
@@ -193,6 +193,24 @@ pub fn debug_state() -> String {
         }
     })
     .unwrap_or_else(|| "no flyout".to_string())
+}
+
+/// For the memory report: drops the drawing surface (`false`) or draws again while hidden (`true`)
+#[cfg(debug_assertions)]
+pub fn debug_surface(draw: bool) {
+    with_flyout(|flyout| {
+        if draw {
+            let _ = flyout.paint();
+        } else {
+            flyout.target = None;
+        }
+    });
+}
+
+/// For the memory report: drops the flyout with everything Direct2D (the window stays, hidden)
+#[cfg(debug_assertions)]
+pub fn debug_drop() {
+    FLYOUT.with(|cell| cell.borrow_mut().take());
 }
 
 /// For the debug preview: shows the layout list page
@@ -370,7 +388,7 @@ impl Flyout {
             CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST, w!("KeykindFlyout"), w!("Keykind"), WS_POPUP, 0, 0, 10, 10, Some(owner), None, Some(instance.into()), None)?
         };
         // SAFETY: plain FFI calls with valid pointers
-        let (d2d, dwrite) = unsafe {
+        unsafe {
             let corner = DWMWCP_ROUND;
             let _ = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, (&raw const corner).cast(), 4);
             let margins = windows::Win32::UI::Controls::MARGINS { cxLeftWidth: -1, cxRightWidth: -1, cyTopHeight: -1, cyBottomHeight: -1 };
@@ -379,8 +397,8 @@ impl Flyout {
             // `paint` covers with the taskbar's colour.
             let backdrop = DWMSBT_TRANSIENTWINDOW;
             let _ = DwmSetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, (&raw const backdrop).cast(), 4);
-            (D2D1CreateFactory::<ID2D1Factory>(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?, DWriteCreateFactory::<IDWriteFactory>(DWRITE_FACTORY_TYPE_SHARED)?)
         };
+        let (d2d, dwrite) = crate::paint::factories()?;
         let flyout = Flyout {
             hwnd,
             owner,

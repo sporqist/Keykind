@@ -2,9 +2,39 @@
 
 use keykind_core::osk::Rgba;
 use windows::Win32::Graphics::Direct2D::Common::{D2D1_COLOR_F, D2D_RECT_F};
-use windows::Win32::Graphics::Direct2D::{ID2D1RenderTarget, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT, D2D1_ROUNDED_RECT};
-use windows::Win32::Graphics::DirectWrite::{IDWriteFactory, IDWriteTextFormat, DWRITE_MEASURING_MODE_NATURAL};
+use windows::Win32::Graphics::Direct2D::{
+    D2D1CreateFactory, ID2D1Factory, ID2D1RenderTarget, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT, D2D1_FACTORY_TYPE_SINGLE_THREADED,
+    D2D1_ROUNDED_RECT,
+};
+use windows::Win32::Graphics::DirectWrite::{
+    DWriteCreateFactory, IDWriteFactory, IDWriteTextFormat, DWRITE_FACTORY_TYPE_SHARED, DWRITE_MEASURING_MODE_NATURAL,
+};
 use windows_numerics::Vector2;
+
+thread_local! {
+    static FACTORIES: std::cell::RefCell<Option<(ID2D1Factory, IDWriteFactory)>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The Direct2D and DirectWrite factories of this thread, created on first use. The flyout and the on-screen keyboard
+/// share them, and with them one Direct3D device: each Direct2D factory makes its own, and a second device took about
+/// 19 MB more when the on-screen keyboard opened (`--memory-report osk`).
+pub fn factories() -> windows::core::Result<(ID2D1Factory, IDWriteFactory)> {
+    FACTORIES.with(|cell| {
+        if let Some(factories) = cell.borrow().as_ref() {
+            return Ok(factories.clone());
+        }
+        // SAFETY: plain factory creation; a single-threaded factory, only used on this thread
+        let factories = unsafe { (D2D1CreateFactory::<ID2D1Factory>(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?, DWriteCreateFactory::<IDWriteFactory>(DWRITE_FACTORY_TYPE_SHARED)?) };
+        *cell.borrow_mut() = Some(factories.clone());
+        Ok(factories)
+    })
+}
+
+/// For the memory report: forgets the factories, so they go once nothing else holds them
+#[cfg(debug_assertions)]
+pub fn debug_drop_factories() {
+    FACTORIES.with(|cell| cell.borrow_mut().take());
+}
 
 pub fn color(c: Rgba) -> D2D1_COLOR_F {
     D2D1_COLOR_F { r: c.r, g: c.g, b: c.b, a: c.a }

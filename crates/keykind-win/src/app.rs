@@ -70,6 +70,21 @@ pub fn init_com() {
     let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
 }
 
+/// Hands memory that the heap keeps after startup's temporary allocations (parsing the data files) back to Windows.
+/// Later allocations get fresh pages as usual.
+pub fn trim_memory() {
+    use windows::Win32::System::Memory::{HeapOptimizeResources, HeapSetInformation};
+    /// HEAP_OPTIMIZE_RESOURCES_INFORMATION
+    #[repr(C)]
+    struct Information {
+        version: u32,
+        flags: u32,
+    }
+    let information = Information { version: 1, flags: 0 };
+    // SAFETY: the structure Windows expects for this class, with its size; no heap handle means all heaps
+    let _ = unsafe { HeapSetInformation(None, HeapOptimizeResources, Some((&raw const information).cast()), size_of::<Information>()) };
+}
+
 /// Runs Keykind until it's quit from the tray menu
 pub fn run(data_dir: PathBuf, setup: Setup, log_dir: PathBuf) -> Result<(), Box<dyn Error>> {
     init_com();
@@ -138,6 +153,7 @@ pub fn run(data_dir: PathBuf, setup: Setup, log_dir: PathBuf) -> Result<(), Box<
     }
     app.start_updates();
     flyout::prepare(hwnd, app.flyout_data());
+    trim_memory();
     APP.with(|cell| *cell.borrow_mut() = Some(app));
 
     let mut msg = MSG::default();

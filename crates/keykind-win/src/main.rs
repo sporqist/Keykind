@@ -24,6 +24,8 @@ mod flyout;
 mod hook;
 #[cfg(windows)]
 mod inject;
+#[cfg(all(windows, debug_assertions))]
+mod memory_report;
 #[cfg(windows)]
 mod native;
 #[cfg(windows)]
@@ -78,6 +80,17 @@ fn main() -> ExitCode {
         // Optionally switch to another layer after 3 seconds, to see the fade
         let next = std::env::args().nth(position + 2).and_then(|arg| arg.parse().ok());
         return match startup::osk_preview(layer, next) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("Keykind: {e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+    // Memory after each startup step, without the keyboard hook
+    #[cfg(debug_assertions)]
+    if std::env::args().any(|arg| arg == "--memory-report") {
+        return match startup::memory_report() {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
                 eprintln!("Keykind: {e}");
@@ -262,7 +275,6 @@ mod startup {
     /// Shows the tray flyout for 10 seconds with sample data, above the bottom centre of the screen. No hook.
     #[cfg(debug_assertions)]
     pub fn flyout_preview() -> Result<(), Box<dyn Error>> {
-        use keykind_core::localization::Text;
         use windows::core::w;
         use windows::Win32::Foundation::POINT;
         use windows::Win32::UI::WindowsAndMessaging::{
@@ -272,26 +284,10 @@ mod startup {
 
         crate::app::init_com();
         let setup = setup::load(&data_dir()?)?;
-        let language = setup.config.language;
         let layouts: Vec<String> = setup.engine.layouts().iter().map(|layout| layout.name.clone()).collect();
         // "paused" shows the paused header, "list" the layout list page
         let option = |name: &str| std::env::args().any(|arg| arg == name);
-        let data = crate::flyout::FlyoutData {
-            language,
-            dark: !crate::osk::system_is_light(),
-            enabled: !option("paused"),
-            activation_hotkey: setup.config.hotkeys.toggle_activation.map(|h| h.label(language)).unwrap_or_else(|| "Shift+Pause".to_string()),
-            osk_hotkey: "M3+F1".to_string(),
-            one_handed_hotkey: "M3+F10".to_string(),
-            subtitle: text(language, Text::FlyoutStandalone, &[&"Neo"]),
-            selected_layout: setup.hook.standalone_layout,
-            layouts,
-            osk_visible: true,
-            one_handed: false,
-            layer: 1,
-            mod4_lock: false,
-            update: option("update").then(|| "2.0.1".to_string()),
-        };
+        let data = preview_flyout_data(&setup.config, layouts, setup.hook.standalone_layout, option);
         // SAFETY: a hidden owner window, a thread timer and a standard message loop
         unsafe {
             unsafe extern "system" fn owner_proc(hwnd: windows::Win32::Foundation::HWND, msg: u32, wparam: windows::Win32::Foundation::WPARAM, lparam: windows::Win32::Foundation::LPARAM) -> windows::Win32::Foundation::LRESULT {
@@ -331,6 +327,34 @@ mod startup {
             }
         }
         Ok(())
+    }
+
+    /// Sample flyout content for the previews
+    #[cfg(debug_assertions)]
+    pub fn preview_flyout_data(config: &Config, layouts: Vec<String>, selected_layout: Option<usize>, option: impl Fn(&str) -> bool) -> crate::flyout::FlyoutData {
+        let language = config.language;
+        crate::flyout::FlyoutData {
+            language,
+            dark: !crate::osk::system_is_light(),
+            enabled: !option("paused"),
+            activation_hotkey: config.hotkeys.toggle_activation.map(|h| h.label(language)).unwrap_or_else(|| "Shift+Pause".to_string()),
+            osk_hotkey: "M3+F1".to_string(),
+            one_handed_hotkey: "M3+F10".to_string(),
+            subtitle: text(language, Text::FlyoutStandalone, &[&"Neo"]),
+            selected_layout,
+            layouts,
+            osk_visible: true,
+            one_handed: false,
+            layer: 1,
+            mod4_lock: false,
+            update: option("update").then(|| "2.0.1".to_string()),
+        }
+    }
+
+    /// See [`crate::memory_report`]
+    #[cfg(debug_assertions)]
+    pub fn memory_report() -> Result<(), Box<dyn Error>> {
+        crate::memory_report::run(&data_dir()?)
     }
 
     /// Log files are kept in `%LOCALAPPDATA%\Keykind\logs` and deleted after the retention period. The debug version
