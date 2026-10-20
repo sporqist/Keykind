@@ -316,6 +316,25 @@ enum Edge {
 
 /// The side the taskbar takes from the work area; with an auto-hiding taskbar (nothing taken) the monitor edge nearest
 /// the tray icon. Ties go to the first side.
+/// Top left corner of the open flyout: next to the taskbar, centred on the tray icon along it and kept inside the work
+/// area with its gap. Without an anchor (no tray icon position) it goes to the corner, like Windows' quick settings.
+fn position(work: RECT, edge: Edge, anchor: POINT, width: i32, height: i32, gap: i32) -> (i32, i32) {
+    let along = |centre: i32, low: i32, high: i32, size: i32| (centre - size / 2).min(high - size - gap).max(low + gap);
+    let known = anchor != POINT::default();
+    match edge {
+        Edge::Bottom | Edge::Top => {
+            let x = if known { along(anchor.x, work.left, work.right, width) } else { (work.right - width - gap).max(work.left + gap) };
+            let y = if edge == Edge::Top { work.top + gap } else { (work.bottom - height - gap).max(work.top + gap) };
+            (x, y)
+        }
+        Edge::Left | Edge::Right => {
+            let x = if edge == Edge::Left { work.left + gap } else { (work.right - width - gap).max(work.left + gap) };
+            let y = if known { along(anchor.y, work.top, work.bottom, height) } else { (work.bottom - height - gap).max(work.top + gap) };
+            (x, y)
+        }
+    }
+}
+
 fn taskbar_edge(monitor: RECT, work: RECT, anchor: POINT) -> Edge {
     let best = |sides: [(Edge, i32); 4], better: fn(i32, i32) -> bool| sides.into_iter().reduce(|a, b| if better(b.1, a.1) { b } else { a }).expect("four sides");
     let insets = [(Edge::Bottom, monitor.bottom - work.bottom), (Edge::Top, work.top - monitor.top), (Edge::Left, work.left - monitor.left), (Edge::Right, monitor.right - work.right)];
@@ -1107,8 +1126,7 @@ impl Flyout {
         let height = (self.height.ceil() as i32).min(work.bottom - work.top - 2 * gap).max(1);
         // The taskbar's edge comes from the work area, not from the anchor's height
         let edge = taskbar_edge(info.rcMonitor, work, anchor);
-        let x = if edge == Edge::Left { work.left + gap } else { (work.right - width - gap).max(work.left + gap) };
-        let y = if edge == Edge::Top { work.top + gap } else { (work.bottom - height - gap).max(work.top + gap) };
+        let (x, y) = position(work, edge, anchor, width, height, gap);
         (self.open_rect, self.work, self.edge) = (RECT { left: x, top: y, right: x + width, bottom: y + height }, work, edge);
         self.move_to(self.offset)
     }
@@ -2579,6 +2597,21 @@ mod tests {
 
     fn rect(left: i32, top: i32, right: i32, bottom: i32) -> RECT {
         RECT { left, top, right, bottom }
+    }
+
+    #[test]
+    fn opens_above_the_tray_icon() {
+        let work = rect(0, 0, 1920, 1020);
+        // Centred on the icon
+        assert_eq!(position(work, Edge::Bottom, POINT { x: 1500, y: 1050 }, 450, 530, 15), (1275, 475));
+        // Near the right edge: kept inside with the gap
+        assert_eq!(position(work, Edge::Bottom, POINT { x: 1900, y: 1050 }, 450, 530, 15), (1455, 475));
+        // Near the left edge
+        assert_eq!(position(work, Edge::Bottom, POINT { x: 10, y: 1050 }, 450, 530, 15), (15, 475));
+        // Taskbar on the left: centred vertically on the icon
+        assert_eq!(position(rect(60, 0, 1920, 1080), Edge::Left, POINT { x: 30, y: 500 }, 450, 530, 15), (75, 235));
+        // No anchor: the corner
+        assert_eq!(position(work, Edge::Bottom, POINT::default(), 450, 530, 15), (1455, 475));
     }
 
     #[test]
