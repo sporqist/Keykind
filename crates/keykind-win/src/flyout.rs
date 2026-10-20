@@ -1307,9 +1307,11 @@ impl Flyout {
                 (Command::OpenLayouts, String::new())
             };
             let main = D2D_RECT_F { right: frame.right - (SPLIT_ARROW + 1.0) * s, ..frame };
-            controls.push(Control { frame, tooltip, status: chosen, icon: Some(ICON_LAYERS), ..Control::new(Kind::SplitMain, command, main, self.t(Text::FlyoutLayout)) });
+            // In the accent colour while Keykind is remapping, like the Wi-Fi tile while connected
+            let on = data.enabled && data.notice.is_none();
+            controls.push(Control { frame, tooltip, status: chosen, on, icon: Some(ICON_LAYERS), ..Control::new(Kind::SplitMain, command, main, self.t(Text::FlyoutLayout)) });
             let arrow = D2D_RECT_F { left: frame.right - SPLIT_ARROW * s, ..frame };
-            controls.push(Control { frame, icon: Some(ICON_CHEVRON), ..Control::new(Kind::SplitArrow, Command::OpenLayouts, arrow, self.t(Text::FlyoutChooseLayout)) });
+            controls.push(Control { frame, on, icon: Some(ICON_CHEVRON), ..Control::new(Kind::SplitArrow, Command::OpenLayouts, arrow, self.t(Text::FlyoutChooseLayout)) });
         }
         let tiles = [
             (FlyoutAction::ToggleOsk, Text::FlyoutOsk, ICON_KEYBOARD, data.osk_visible, &data.osk_hotkey),
@@ -2329,21 +2331,34 @@ impl Painter<'_> {
                     self.icon(icon, chevron, 14.0 * s, colors.text)?;
                 }
                 Kind::SplitMain => {
-                    // The whole tile, then this part
-                    rounded(self.rt, control.frame, RADIUS * s, colors.control_fill, Some(colors.control_stroke))?;
-                    if hovered {
-                        self.part_hover(control, subtle)?;
+                    // The whole tile, then this part; in the accent colour while on, like a Tile
+                    let (fill, border, fg) = if control.on { (colors.accent, colors.accent, colors.on_accent) } else { (colors.control_fill, colors.control_stroke, colors.text) };
+                    rounded(self.rt, control.frame, RADIUS * s, fill, Some(border))?;
+                    if hovered || pressed {
+                        let over = match (control.on, pressed) {
+                            (true, true) => colors.accent_pressed,
+                            (true, false) => colors.accent_hover,
+                            (false, _) => subtle,
+                        };
+                        self.part_hover(control, over)?;
                     }
-                    self.icon(icon, r, 16.0 * s, colors.text)?;
+                    self.icon(icon, r, 16.0 * s, fg)?;
                     self.tile_label(control)?;
                 }
                 Kind::SplitArrow => {
-                    if hovered {
-                        self.part_hover(control, subtle)?;
+                    if hovered || pressed {
+                        let over = match (control.on, pressed) {
+                            (true, true) => colors.accent_pressed,
+                            (true, false) => colors.accent_hover,
+                            (false, _) => subtle,
+                        };
+                        self.part_hover(control, over)?;
                     }
+                    // The divider between the parts: on the accent a faint line in the text colour on it
+                    let divider = if control.on { colors.on_accent.with_alpha(0.35) } else { colors.divider };
                     let line = D2D_RECT_F { left: r.left - 1.0 * s, top: r.top + 12.0 * s, right: r.left, bottom: r.bottom - 12.0 * s };
-                    self.rt.FillRectangle(&line, &self.rt.CreateSolidColorBrush(&color(colors.divider), None)?);
-                    self.icon(icon, r, 14.0 * s, colors.text)?;
+                    self.rt.FillRectangle(&line, &self.rt.CreateSolidColorBrush(&color(divider), None)?);
+                    self.icon(icon, r, 14.0 * s, if control.on { colors.on_accent } else { colors.text })?;
                 }
                 Kind::Tile => {
                     let (fill, border, fg) = match (control.on, pressed, hovered) {
