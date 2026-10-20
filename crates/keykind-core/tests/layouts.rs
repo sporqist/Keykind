@@ -368,6 +368,15 @@ fn ergo_l_symbols_and_dead_keys() {
     assert_eq!(text, "éç");
 }
 
+/// Canary, APTv3 and Ergo-L take shortcuts by letter, like Colemak and Dvorak, and so do their Neo-Ebenen variants
+#[test]
+fn alternative_layouts_take_shortcuts_by_letter() {
+    let layouts = shipped();
+    for name in ["Canary", "APTv3", "Ergo-L", "Canary + Neo-Ebenen", "APTv3 + Neo-Ebenen"] {
+        assert_eq!(find(&layouts, name).shortcuts, keykind_core::layout::Shortcuts::Letter, "{name}");
+    }
+}
+
 #[test]
 fn canary_and_apt_with_neo_layers() {
     let layouts = shipped();

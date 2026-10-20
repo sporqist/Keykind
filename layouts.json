@@ -1200,6 +1200,7 @@
             "name": "Canary",
             "source": "Canary by the AKL community (github.com/Apsu/Canary), standard layout with angle mod (xkb file canary, section basic); other keys as in US",
             "licence": "MIT, Copyright (c) 2022 Eva Callico, see docs/layout-licences.md",
+            "shortcuts": "letter",
             "modifiers": {"2A": "LShift", "36+": "RShift", "1D": "LCtrl", "1D+": "RCtrl", "38": "LAlt", "38+": "RMod3"},
             "layers": [
                 {"Shift": false, "Mod3": false},
@@ -1262,6 +1263,7 @@
             "name": "APTv3",
             "source": "APTv3 (github.com/Apsu/APT), README, without angle mod; other keys as in US",
             "licence": "public domain (CC0 1.0)",
+            "shortcuts": "letter",
             "modifiers": {"2A": "LShift", "36+": "RShift", "1D": "LCtrl", "1D+": "RCtrl", "38": "LAlt", "38+": "RMod3"},
             "layers": [
                 {"Shift": false, "Mod3": false},
@@ -1324,6 +1326,7 @@
             "name": "Ergo-L",
             "source": "Ergo-L 1.0.0 by Léo Cazenave (ergol.org, github.com/Nuclear-Squid/ErgoL, keymaps/fr/ergol.json); its own dead key (1DK) is left out, see docs/layout-licences.md",
             "licence": "WTFPL 2, Copyright (c) 2024 Léo Cazenave, see docs/layout-licences.md",
+            "shortcuts": "letter",
             "modifiers": {"2A": "LShift", "36+": "RShift", "1D": "LCtrl", "1D+": "RCtrl", "38": "LAlt", "38+": "RMod3"},
             "layers": [
                 {"Shift": false, "Mod3": false},
