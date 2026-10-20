@@ -254,3 +254,21 @@ fn portable_mode_never_applies_to_program_files() {
     assert!(allowed(Path::new(r"D:\Tools\Keykind"), &pf));
     assert!(allowed(Path::new(r"C:\Program Files\Keykind"), &[]));
 }
+
+/// A layout renamed in layouts.json stays selected when config.json still has its old name
+#[test]
+fn old_layout_names_still_select_the_layout() {
+    let old = "Colemak-DH ISO + Neo-Ebenen (Mod4 rechts)";
+    let new = "Colemak-DH ISO + Neo-Ebenen";
+    let mut json = defaults();
+    let user = json!({
+        "standaloneLayout": old,
+        "shortcuts": { old: "position" },
+        "keyboards": { "devices": [{ "name": "Mine", "match": { "vid": "1D50" }, "rule": "keykind", "layout": old }] },
+    });
+    merge(&user, &mut json);
+    let config = Config::from_json(&json).unwrap();
+    assert_eq!(config.standalone_layout, new);
+    assert_eq!(config.shortcuts.get(new), Some(&keykind_core::layout::Shortcuts::Position));
+    assert_eq!(config.keyboards.devices[0].layout.as_deref(), Some(new));
+}

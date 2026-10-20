@@ -19,8 +19,9 @@ settled (reneo-docs `layouts/SPEC.md`, "Licences"). Checked on 2026-10-15.
 The "+ Neo-Ebenen" variants combine these letters with Neo's layers 3 to 6 (GPL-3.0, part of Keykind). Ergo-L has
 none: its symbol layer is part of its design, and its accents come from dead keys on AltGr+Shift, which Neo's layers
 would replace.
-"Colemak-DH ISO + Neo-Ebenen (Mod4 rechts)" keeps z on the ISO key left of x, as Colemak-DH ISO has it, so Mod4 is
-only on right Alt there.
+"Colemak-DH ISO + Neo-Ebenen" keeps z on the ISO key left of x, as Colemak-DH ISO has it, so Mod4 is only on right
+Alt there. (It was called "Colemak-DH ISO + Neo-Ebenen (Mod4 rechts)"; a config.json with the old name still selects
+it.)
 
 Colemak's AltGr layer has a dead key on AltGr+`\` (`*` followed by c gives ©, d gives °, and so on). It has no
 counterpart in the X11 compose tables Keykind uses, so that key is left empty on layer 3 instead of inventing one.

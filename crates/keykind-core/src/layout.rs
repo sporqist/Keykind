@@ -118,6 +118,14 @@ impl Layout {
 
 // ─── Loading ───────────────────────────────────────────────────────────────────
 
+/// Shipped layouts that got a new name, as (old, new). config.json may still name them the old way.
+pub const RENAMED_LAYOUTS: &[(&str, &str)] = &[("Colemak-DH ISO + Neo-Ebenen (Mod4 rechts)", "Colemak-DH ISO + Neo-Ebenen")];
+
+/// The current name of a layout that config.json names, which may be an old one (see [`RENAMED_LAYOUTS`])
+pub fn current_layout_name(name: &str) -> &str {
+    RENAMED_LAYOUTS.iter().find(|(old, _)| *old == name).map_or(name, |(_, new)| new)
+}
+
 /// Loads all layouts from the content of layouts.json. Errors name the layout and key, so users can find mistakes
 /// in their custom layouts.
 pub fn parse_layouts(json: &str, keysyms: &Keysyms) -> Result<Vec<Layout>, String> {

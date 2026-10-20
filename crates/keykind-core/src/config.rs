@@ -12,7 +12,7 @@ use regex::Regex;
 use serde_json::Value;
 
 use crate::keys::{vk, Scancode};
-use crate::layout::Shortcuts;
+use crate::layout::{current_layout_name, Shortcuts};
 use crate::localization::{text, Language, Text};
 use crate::osk::{HomeMark, OskOptions};
 use crate::update::{CheckInterval, UpdateAction};
@@ -163,7 +163,7 @@ impl Config {
         let retention = get("debugLogRetentionDays")?.as_u64().and_then(|days| u32::try_from(days).ok());
         Ok(Config {
             standalone_mode: boolean("standaloneMode")?,
-            standalone_layout: string("standaloneLayout")?.to_string(),
+            standalone_layout: current_layout_name(string("standaloneLayout")?).to_string(),
             language,
             filter_neo_modifiers: boolean("filterNeoModifiers")?,
             auto_numlock: boolean("autoNumlock")?,
@@ -193,7 +193,13 @@ impl Config {
             blacklist,
             mirror_key: scancode("oneHandedMode/mirrorKey", get("oneHandedMode/mirrorKey")?)?,
             mirror_map,
-            keyboards: crate::keyboards::parse(json.get("keyboards"), &|path| invalid(language, path))?,
+            keyboards: {
+                let mut keyboards = crate::keyboards::parse(json.get("keyboards"), &|path| invalid(language, path))?;
+                for layout in keyboards.devices.iter_mut().filter_map(|device| device.layout.as_mut()) {
+                    *layout = current_layout_name(layout).to_string();
+                }
+                keyboards
+            },
             shortcuts: match json.get("shortcuts") {
                 None => HashMap::new(),
                 Some(value) => value
@@ -202,7 +208,7 @@ impl Config {
                     .iter()
                     .map(|(name, mode)| {
                         let mode = mode.as_str().and_then(Shortcuts::parse).ok_or_else(|| invalid(language, &format!("shortcuts/{name}")))?;
-                        Ok((name.clone(), mode))
+                        Ok((current_layout_name(name).to_string(), mode))
                     })
                     .collect::<Result<_, String>>()?,
             },

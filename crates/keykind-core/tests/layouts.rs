@@ -32,7 +32,7 @@ fn shipped_layouts_load() {
             "Neo", "Bone", "NeoQwertz", "AdNW", "Mine", "KOY", "VOU", "3l", "Noted",
             "Colemak", "Colemak-DH", "Colemak-DH ISO", "Dvorak", "Graphite", "Canary", "APTv3", "Ergo-L",
             "Colemak + Neo-Ebenen", "Colemak-DH + Neo-Ebenen", "Dvorak + Neo-Ebenen", "Graphite + Neo-Ebenen",
-            "Canary + Neo-Ebenen", "APTv3 + Neo-Ebenen", "Colemak-DH ISO + Neo-Ebenen (Mod4 rechts)",
+            "Canary + Neo-Ebenen", "APTv3 + Neo-Ebenen", "Colemak-DH ISO + Neo-Ebenen",
         ]
     );
 
@@ -232,7 +232,7 @@ fn colemak_with_neo_layers() {
 #[test]
 fn colemak_dh_iso_with_neo_layers_keeps_z() {
     let layouts = shipped();
-    let module = find(&layouts, "Colemak-DH ISO + Neo-Ebenen (Mod4 rechts)");
+    let module = find(&layouts, "Colemak-DH ISO + Neo-Ebenen");
     let neo = find(&layouts, "Neo");
     assert_eq!(typed(module, 1, &[0x56, 0x2C, 0x2D, 0x2E, 0x2F]), "zxcdv");
     assert_eq!(typed(module, 2, &[0x56]), "Z");
