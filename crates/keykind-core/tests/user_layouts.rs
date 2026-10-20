@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use common::{keysyms, repo_file};
 use keykind_core::compose::Compose;
 use keykind_core::import::{self, Imported};
-use keykind_core::user_layouts::{self, Clash, Keep};
+use keykind_core::user_layouts::{self, Clash, ClashKind, Keep, NameStatus};
 use serde_json::Value;
 
 /// A dead acute that gives é on e and ´ on space, and a dead diaeresis that gives ä on a
@@ -59,7 +59,7 @@ fn clashes_with_renos_compose_rules_are_listed() {
     assert_eq!(imported.dead_combinations.len(), 3);
     let ours = Compose::from_modules(&[], &["<dead_acute> <e> : \"é\"\n<dead_acute> <space> : \"'\"\n"], &keysyms);
     let clashes = user_layouts::clashes(&imported.dead_combinations, &ours, &keysyms);
-    assert_eq!(clashes, [Clash { index: 1, sequence: "´ ␣".into(), keykind_result: "'".into(), file_result: "´".into() }]);
+    assert_eq!(clashes, [Clash { index: 1, kind: ClashKind::Keykind, sequence: "´ ␣".into(), keykind_result: "'".into(), file_result: "´".into() }]);
 
     let module = user_layouts::chosen_compose_module(&imported, &clashes, &[Keep::Keykind]).unwrap().unwrap();
     assert!(module.contains("<dead_acute> <e> : \"é\"") && module.contains("<dead_diaeresis> <a> : \"ä\""), "{module}");
@@ -142,5 +142,96 @@ fn a_layout_without_dead_keys_needs_no_module() {
     let added = user_layouts::add_imported(&dir, &shipped(), &imported, &[], &[]).unwrap();
     assert_eq!(added.compose_file, None);
     assert!(!dir.join("user-compose").exists());
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_prefix_of_a_longer_sequence_is_reported() {
+    let keysyms = keysyms();
+    let imported = imported();
+    // "´ e" is the start of "´ e e": the longer sequence would no longer be typable
+    let ours = Compose::from_modules(&[], &["<dead_acute> <e> <e> : \"ë\"\n<dead_acute> <space> : \"´\"\n"], &keysyms);
+    let clashes = user_layouts::clashes(&imported.dead_combinations, &ours, &keysyms);
+    assert_eq!(clashes.len(), 1, "{clashes:?}");
+    assert_eq!((clashes[0].index, clashes[0].kind, clashes[0].keykind_result.as_str()), (0, ClashKind::Shadows, ""));
+    assert_eq!(clashes[0].sequence, "´ e");
+    // Keeping Keykind's rule leaves the combination out of the module
+    let module = user_layouts::chosen_compose_module(&imported, &clashes, &[Keep::Keykind]).unwrap().unwrap();
+    assert!(!module.contains("<dead_acute> <e>"), "{module}");
+}
+
+#[test]
+fn clashes_with_earlier_imports_are_reported() {
+    let keysyms = keysyms();
+    let dir = temp_dir("own_clash");
+    let shipped = shipped();
+    user_layouts::add_imported(&dir, &shipped, &imported(), &[], &[]).unwrap();
+
+    // A second import with another result for "´ e"
+    let klc = KLC.replace("\"Tiny Own\"", "\"Second\"").replace("0065\t00e9", "0065\t0113");
+    let second = import::import(klc.as_bytes(), None, &keysyms).unwrap();
+    let keykind = Compose::from_modules(&[], &[], &keysyms);
+    let own = user_layouts::own_compose(&dir, &keysyms, None).unwrap();
+    assert!(user_layouts::clashes(&second.dead_combinations, &keykind, &keysyms).is_empty());
+    let clashes = user_layouts::clashes_with_own(&second.dead_combinations, &keykind, Some(&own), &keysyms);
+    assert_eq!(clashes.len(), 1, "{clashes:?}");
+    assert_eq!((clashes[0].kind, clashes[0].keykind_result.as_str(), clashes[0].file_result.as_str()), (ClashKind::OwnModule, "é", "ē"));
+
+    // Replacing "Tiny Own" itself: its old module doesn't count
+    let own = user_layouts::own_compose(&dir, &keysyms, Some("Tiny Own")).unwrap();
+    assert!(user_layouts::clashes_with_own(&second.dead_combinations, &keykind, Some(&own), &keysyms).is_empty());
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn an_own_layout_is_replaced_after_asking() {
+    let keysyms = keysyms();
+    let dir = temp_dir("replace");
+    let shipped = shipped();
+    let first = imported();
+    assert_eq!(user_layouts::name_status(&dir, &shipped, "Tiny Own").unwrap(), NameStatus::Free);
+    let added = user_layouts::add_imported(&dir, &shipped, &first, &[], &[]).unwrap();
+    let old_module = added.compose_file.unwrap();
+    let mut other = first.clone();
+    other.layout["name"] = Value::from("Other");
+    user_layouts::add_imported(&dir, &shipped, &other, &[], &[]).unwrap();
+
+    // The first call reports the conflict and changes nothing ...
+    assert_eq!(user_layouts::name_status(&dir, &shipped, "Tiny Own").unwrap(), NameStatus::Own);
+    assert_eq!(user_layouts::name_status(&dir, &shipped, "Neo").unwrap(), NameStatus::Shipped);
+    let before = fs::read_to_string(dir.join("user-layouts.json")).unwrap();
+    assert!(user_layouts::add_imported(&dir, &shipped, &first, &[], &[]).unwrap_err().contains("already"));
+    assert_eq!(fs::read_to_string(dir.join("user-layouts.json")).unwrap(), before);
+
+    // ... the second one, once the user agreed, replaces it where it was. The new version has no dead key left.
+    let klc = "KBD\tkbdmine\t\"Tiny Own\"\nSHIFTSTATE\n0\n1\nLAYOUT\n10\tW\t1\tw\tW\nENDKBD\n";
+    let newer = import::import(klc.as_bytes(), None, &keysyms).unwrap();
+    let replaced = user_layouts::replace_imported(&dir, &shipped, &newer, &[], &[]).unwrap();
+    assert_eq!(replaced.compose_file, None);
+    assert_eq!(replaced.removed_compose_file.as_ref(), Some(&old_module));
+    assert!(!old_module.exists());
+    assert!(!dir.join("user-layouts.json.tmp").exists());
+    let json: Value = serde_json::from_str(&fs::read_to_string(dir.join("user-layouts.json")).unwrap()).unwrap();
+    assert_eq!(json["layouts"][0]["name"], "Tiny Own");
+    assert!(json["layouts"][0].get("composeModule").is_none());
+    assert_eq!(json["layouts"][1]["name"], "Other");
+    assert_eq!(user_layouts::load(&shipped, &dir, &keysyms).unwrap().own, ["Tiny Own", "Other"]);
+
+    // With dead keys again the module is new; replacing once more removes that one
+    let again = user_layouts::replace_imported(&dir, &shipped, &first, &[], &[]).unwrap();
+    let module = again.compose_file.unwrap();
+    assert!(module.exists() && again.removed_compose_file.is_none());
+    let third = user_layouts::replace_imported(&dir, &shipped, &first, &[], &[]).unwrap();
+    assert_eq!(third.removed_compose_file, Some(module.clone()));
+    assert!(third.compose_file.unwrap().exists());
+
+    // Shipped names stay refused, a free name is simply added
+    let mut neo = first.clone();
+    neo.layout["name"] = Value::from("Neo");
+    assert!(user_layouts::replace_imported(&dir, &shipped, &neo, &[], &[]).unwrap_err().contains("comes with Keykind"));
+    let mut fresh = first.clone();
+    fresh.layout["name"] = Value::from("Fresh");
+    user_layouts::replace_imported(&dir, &shipped, &fresh, &[], &[]).unwrap();
+    assert_eq!(user_layouts::load(&shipped, &dir, &keysyms).unwrap().own, ["Tiny Own", "Other", "Fresh"]);
     fs::remove_dir_all(dir).unwrap();
 }

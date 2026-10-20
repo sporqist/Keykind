@@ -341,6 +341,16 @@ impl Compose {
         (self.tree.is_leaf(node) && !result.is_empty()).then_some(result)
     }
 
+    /// Whether longer sequences start with these keys, so a sequence ending here would make them unreachable
+    pub fn continues(&self, keysyms: &[u32]) -> bool {
+        let mut node = 0;
+        for &keysym in keysyms {
+            let Some(child) = self.tree.child(node, keysym) else { return false };
+            node = child;
+        }
+        !keysyms.is_empty() && !self.tree.is_leaf(node)
+    }
+
     /// Exchanges the sequence in progress with another keyboard's
     pub fn swap_state(&mut self, other: &mut ComposeState) {
         std::mem::swap(&mut self.state, other);
