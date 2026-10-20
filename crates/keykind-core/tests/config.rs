@@ -156,6 +156,7 @@ fn old_reneo_settings(appdata: &std::path::Path) {
     fs::create_dir_all(old.join("user-compose")).unwrap();
     fs::write(old.join("config.json"), r#"{"language": "english"}"#).unwrap();
     fs::write(old.join("user-layouts.json"), "[]").unwrap();
+    fs::write(old.join("osk-window.json"), r#"{"x": 5}"#).unwrap();
     fs::write(old.join("user-compose").join("Mine.module"), "<a> <b> : \"c\"\n").unwrap();
 }
 
@@ -171,6 +172,7 @@ fn reneo_settings_are_copied_once() {
     assert_eq!(fs::read_to_string(dir.join("config.json")).unwrap(), r#"{"language": "english"}"#);
     assert_eq!(fs::read_to_string(dir.join("user-layouts.json")).unwrap(), "[]");
     assert!(dir.join("user-compose").join("Mine.module").is_file());
+    assert_eq!(fs::read_to_string(dir.join("osk-window.json")).unwrap(), r#"{"x": 5}"#);
     // The old folder stays
     assert!(appdata.join("ReNeo").join("config.json").is_file());
 
@@ -238,4 +240,17 @@ fn the_first_start_is_noticed_once() {
     assert!(exe.join("config.json").is_file());
     assert!(!load(&exe, None).unwrap().first_start);
     fs::remove_dir_all(exe).unwrap();
+}
+
+#[test]
+fn portable_mode_never_applies_to_program_files() {
+    use keykind_core::config::portable_install_allowed as allowed;
+    use std::path::{Path, PathBuf};
+    let pf = [PathBuf::from(r"C:\Program Files"), PathBuf::from(r"C:\Program Files (x86)")];
+    assert!(!allowed(Path::new(r"C:\Program Files\Keykind"), &pf));
+    assert!(!allowed(Path::new(r"c:\program files (x86)\Keykind\"), &pf));
+    assert!(!allowed(Path::new(r"C:\Program Files"), &pf));
+    assert!(allowed(Path::new(r"C:\Program Files Portable\Keykind"), &pf));
+    assert!(allowed(Path::new(r"D:\Tools\Keykind"), &pf));
+    assert!(allowed(Path::new(r"C:\Program Files\Keykind"), &[]));
 }

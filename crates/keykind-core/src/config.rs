@@ -347,14 +347,28 @@ pub fn locate_config_dir(exe_dir: &Path, appdata: Option<&Path>) -> io::Result<(
     if appdata_dir.join("config.json").is_file() {
         return Ok((appdata_dir, note));
     }
-    if is_dir_writable(exe_dir) {
+    if portable_install_allowed(exe_dir, &program_files_dirs()) && is_dir_writable(exe_dir) {
         return Ok((exe_dir.to_path_buf(), note));
     }
     fs::create_dir_all(&appdata_dir)?;
     Ok((appdata_dir, note))
 }
 
-/// Copies config.json, user-layouts.json and user-compose from `%APPDATA%\ReNeo` to `%APPDATA%\Keykind`, if Keykind
+/// The Program Files folders of this machine
+fn program_files_dirs() -> Vec<PathBuf> {
+    ["ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"].iter().filter_map(|v| std::env::var_os(v)).map(PathBuf::from).collect()
+}
+
+/// Whether a fresh install may keep its config.json next to the program (portable mode): not if the program is in
+/// Program Files. Being able to write there (elevated, e.g. started by the logon task) doesn't count, so elevated and
+/// normal starts use the same folder.
+pub fn portable_install_allowed(exe_dir: &Path, program_files: &[PathBuf]) -> bool {
+    let lower = |p: &Path| p.to_string_lossy().replace('/', "\\").trim_end_matches('\\').to_lowercase();
+    let exe = lower(exe_dir);
+    !program_files.iter().map(|p| lower(p)).filter(|p| !p.is_empty()).any(|pf| exe == pf || exe.starts_with(&format!("{pf}\\")))
+}
+
+/// Copies config.json, osk-window.json, user-layouts.json and user-compose from `%APPDATA%\ReNeo` to `%APPDATA%\Keykind`, if Keykind
 /// has no settings yet (neither next to the program nor in `%APPDATA%`) and ReNeo has. The old folder stays as it is.
 /// config.json is copied last, so an interrupted copy is tried again at the next start. `None` if there was nothing
 /// to do, else a line for the log.
@@ -365,6 +379,10 @@ pub fn migrate_old_settings(exe_dir: &Path, appdata: &Path) -> Option<String> {
     }
     let copy = || -> io::Result<()> {
         fs::create_dir_all(&new)?;
+        // The on-screen keyboard's window position. update.json isn't copied: it's only a cache of the last check
+        if old.join("osk-window.json").is_file() {
+            fs::copy(old.join("osk-window.json"), new.join("osk-window.json"))?;
+        }
         if old.join(crate::user_layouts::LAYOUTS_FILE).is_file() {
             fs::copy(old.join(crate::user_layouts::LAYOUTS_FILE), new.join(crate::user_layouts::LAYOUTS_FILE))?;
         }
