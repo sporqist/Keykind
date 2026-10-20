@@ -91,3 +91,20 @@ fn compose_reset_and_reload() {
     let again = Compose::load(&repo_file("compose"), &keysyms).unwrap();
     assert_eq!(again.added_entries, compose.added_entries);
 }
+
+/// Layouts' own dead keys ("own_…") get keysyms of their own: no two names of the shipped modules share one
+#[test]
+fn own_dead_keys_dont_collide() {
+    let keysyms = keysyms();
+    let mut seen = std::collections::HashMap::new();
+    for file in std::fs::read_dir(repo_file("compose")).unwrap().flatten() {
+        let text = std::fs::read_to_string(file.path()).unwrap();
+        for name in text.split('<').skip(1).filter_map(|rest| rest.split_once('>')).map(|(name, _)| name) {
+            if name.starts_with(keykind_core::keysym::OWN_KEYSYM_PREFIX) {
+                let other = seen.entry(keysyms.parse_keysym(name)).or_insert_with(|| name.to_string());
+                assert_eq!(other, name);
+            }
+        }
+    }
+    assert!(!seen.is_empty());
+}

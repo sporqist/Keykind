@@ -29,9 +29,11 @@ counterpart in the X11 compose tables Keykind uses, so that key is left empty on
 Ergo-L's dead keys on AltGr+Shift are the usual X11 ones (Kalamine's `*^` is `dead_circumflex`, `*´` `dead_acute`,
 `*¸` `dead_cedilla`, `*,` `dead_belowcomma` and so on), so they go through Keykind's compose tables. The results can
 differ from Ergo-L's own drivers in rare cases (e.g. some currency signs after `dead_currency`). Ergo-L's own dead key
-(1DK, on the key where QWERTY has o) has no X11 counterpart and is left empty, so its shortcuts (à é è ê ç œ on
-the letter keys, typographic quotes, ’ on Space) are missing. à, é, è, ê, ç and the other accents still work
-through the AltGr+Shift dead keys, except the diaeresis (ë, ï, ü), which Ergo-L only has behind the 1DK.
+(1DK, ★ on the key where QWERTY has o) has no X11 counterpart. It types the own keysym `own_ergol_1dk`, and
+`compose/ergol.module` has its combinations, taken from the `deadkeys` section of the same `keymaps/fr/ergol.json`
+(commit 9fe0ea4, WTFPL 2): à é è ê ç œ and more on the letter keys, typographic quotes on the number row, ’ on Space,
+★ ★ as the dead diaeresis (ë ï ü) and ★ g as the Greek dead key. Only Ergo-L's key types that keysym, so the
+sequences don't reach other layouts.
 
 ## Not bundled
 

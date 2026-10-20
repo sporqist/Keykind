@@ -1324,9 +1324,10 @@
         },
         {
             "name": "Ergo-L",
-            "source": "Ergo-L 1.0.0 by Léo Cazenave (ergol.org, github.com/Nuclear-Squid/ErgoL, keymaps/fr/ergol.json); its own dead key (1DK) is left out, see docs/layout-licences.md",
+            "source": "Ergo-L 1.0.0 by Léo Cazenave (ergol.org, github.com/Nuclear-Squid/ErgoL, keymaps/fr/ergol.json); its own dead key (1DK) types through compose/ergol.module",
             "licence": "WTFPL 2, Copyright (c) 2024 Léo Cazenave, see docs/layout-licences.md",
             "shortcuts": "letter",
+            "composeModule": "ergol.module",
             "modifiers": {"2A": "LShift", "36+": "RShift", "1D": "LCtrl", "1D+": "RCtrl", "38": "LAlt", "38+": "RMod3"},
             "layers": [
                 {"Shift": false, "Mod3": false},
@@ -1356,7 +1357,7 @@
                 "15": [{"keysym": "j", "vk": "VK_KEY_J", "label": "j"}, {"keysym": "J", "vk": "VK_KEY_J", "label": "J"}, {"keysym": "at", "char": "@"}, {"keysym": "dead_abovering", "char": "˚", "label": "˚"}],
                 "16": [{"keysym": "m", "vk": "VK_KEY_M", "label": "m"}, {"keysym": "M", "vk": "VK_KEY_M", "label": "M"}, {"keysym": "ampersand", "char": "&"}, {}],
                 "17": [{"keysym": "d", "vk": "VK_KEY_D", "label": "d"}, {"keysym": "D", "vk": "VK_KEY_D", "label": "D"}, {"keysym": "asterisk", "char": "*"}, {"keysym": "multiply", "char": "×"}],
-                "18": [{}, {"keysym": "exclam", "char": "!"}, {"keysym": "apostrophe", "char": "'"}, {"keysym": "dead_acute", "char": "´", "label": "´"}],
+                "18": [{"keysym": "own_ergol_1dk", "label": "★"}, {"keysym": "exclam", "char": "!"}, {"keysym": "apostrophe", "char": "'"}, {"keysym": "dead_acute", "char": "´", "label": "´"}],
                 "19": [{"keysym": "y", "vk": "VK_KEY_Y", "label": "y"}, {"keysym": "Y", "vk": "VK_KEY_Y", "label": "Y"}, {"keysym": "grave", "char": "`"}, {"keysym": "dead_grave", "char": "`", "label": "`"}],
                 "1A": [{"keysym": "bracketleft", "char": "["}, {"keysym": "braceleft", "char": "{"}, {}, {}],
                 "1B": [{"keysym": "bracketright", "char": "]"}, {"keysym": "braceright", "char": "}"}, {}, {}],

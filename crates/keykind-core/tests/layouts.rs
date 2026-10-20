@@ -324,7 +324,7 @@ fn colemak_dead_key_through_the_engine() {
 }
 
 /// Ergo-L's AltGr layer: symbols for programming, dead keys on AltGr+Shift. Its own dead key (1DK, where QWERTY has
-/// o) has no X11 counterpart and stays empty; é comes from the dead acute instead.
+/// o) has an own keysym, see `ergo_l_own_dead_key`.
 #[test]
 fn ergo_l_symbols_and_dead_keys() {
     use keykind_core::engine::{Engine, EngineConfig, Input, KeyEvent, Output};
@@ -333,7 +333,7 @@ fn ergo_l_symbols_and_dead_keys() {
     let ergol = find(&layouts, "Ergo-L");
     assert_eq!(typed(ergol, 3, &[0x1E, 0x1F, 0x20, 0x21, 0x22]), "{()}=");
     assert_eq!(typed(ergol, 2, &[0x2E, 0x31, 0x34]), "?:;");
-    assert_eq!(ergol.key(Scancode::new(0x18, false), 1).unwrap().keysym, KEYSYM_VOID);
+    assert_eq!(ergol.key(Scancode::new(0x18, false), 1).unwrap().keysym, keysyms.parse_keysym("own_ergol_1dk"));
     assert_eq!(ergol.key(Scancode::new(0x18, false), 4).unwrap().keysym, keysyms.parse_keysym("dead_acute"));
     assert_eq!(ergol.key(Scancode::new(0x33, false), 4).unwrap().keysym, keysyms.parse_keysym("dead_cedilla"));
     assert_eq!(ergol.key(Scancode::new(0x56, false), 1).unwrap().action, KeyAction::Char('<'));
@@ -366,6 +366,70 @@ fn ergo_l_symbols_and_dead_keys() {
         key(letter, false, false);
     }
     assert_eq!(text, "éç");
+}
+
+/// Typing through the engine on Ergo-L in standalone mode
+fn ergo_l_typed(keys: &[(u16, bool)]) -> String {
+    use keykind_core::engine::{Engine, EngineConfig, Input, KeyEvent, Output};
+    let keysyms = keysyms();
+    let layouts = shipped();
+    let index = layouts.iter().position(|layout| layout.name == "Ergo-L").unwrap();
+    let compose = keykind_core::compose::Compose::load(&repo_file("compose"), &keysyms).unwrap();
+    let mut engine = Engine::new(layouts, keysyms, compose, EngineConfig::default());
+    engine.set_active_layout(Some(index));
+    engine.set_standalone(true);
+    let mut out = Output::default();
+    let mut text = String::new();
+    for &(code, down) in keys {
+        out.clear();
+        engine.handle(&KeyEvent { vk: 0, scan: Scancode::new(code, false), down, injected: false }, &mut NoNativeKeys, &mut out);
+        for input in &out.inputs {
+            if let Input::Unicode { unit, down: true } = input {
+                text.extend(char::from_u32(u32::from(*unit)));
+            }
+        }
+    }
+    text
+}
+
+/// Ergo-L's own dead key (★, where QWERTY has o) through compose/ergol.module
+#[test]
+fn ergo_l_own_dead_key() {
+    const STAR: u16 = 0x18;
+    let tap = |code: u16| [(code, true), (code, false)];
+    let star_then = |code: u16| ergo_l_typed(&[tap(STAR), tap(code)].concat());
+    // ★ s = é, ★ a = à, ★ o = œ, ★ Space = ’
+    assert_eq!(star_then(0x1F), "é");
+    assert_eq!(star_then(0x1E), "à");
+    assert_eq!(star_then(0x12), "œ");
+    assert_eq!(star_then(0x39), "’");
+    // ★ ★ is the dead diaeresis: ★ ★ e = ë
+    assert_eq!(ergo_l_typed(&[tap(STAR), tap(STAR), tap(0x20)].concat()), "ë");
+    // With Shift: ★ Shift+s = É
+    assert_eq!(ergo_l_typed(&[tap(STAR).as_slice(), &[(0x2A, true)], &tap(0x1F), &[(0x2A, false)]].concat()), "É");
+}
+
+/// Every sequence of compose/ergol.module can be typed on Ergo-L, and no other layout types its own keysym
+#[test]
+fn ergo_l_dead_key_sequences_are_on_its_keys() {
+    let keysyms = keysyms();
+    let layouts = shipped();
+    let ergol = find(&layouts, "Ergo-L");
+    let own = keysyms.parse_keysym("own_ergol_1dk");
+    let module = std::fs::read_to_string(repo_file("compose").join("ergol.module")).unwrap();
+    let mut count = 0;
+    for line in module.lines() {
+        let Some(entry) = keykind_core::compose::parse_line(line, &keysyms).unwrap() else { continue };
+        assert_eq!(entry.keysyms[0], own, "{line}");
+        for keysym in &entry.keysyms {
+            assert!(ergol.map.values().any(|key| key.layers.iter().any(|k| k.keysym == *keysym)), "{line}");
+        }
+        count += 1;
+    }
+    assert!(count > 100, "{count}");
+    for layout in layouts.iter().filter(|layout| layout.name != "Ergo-L") {
+        assert!(layout.map.values().all(|key| key.layers.iter().all(|k| k.keysym != own)), "{}", layout.name);
+    }
 }
 
 /// Canary, APTv3 and Ergo-L take shortcuts by letter, like Colemak and Dvorak, and so do their Neo-Ebenen variants

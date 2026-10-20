@@ -1,0 +1,141 @@
+# Ergo-L's own dead key (1DK, ★ on the key where QWERTY has o), for the layout "Ergo-L" in layouts.json.
+# The keysym own_ergol_1dk only comes from that key, so these sequences don't touch other layouts.
+# From Ergo-L 1.0.0 by Léo Cazenave, keymaps/fr/ergol.json (github.com/Nuclear-Squid/ErgoL, commit 9fe0ea4),
+# WTFPL 2, see docs/layout-licences.md. ★ ★ is Ergo-L's dead diaeresis (¨), ★ g its Greek dead key (µ).
+
+<own_ergol_1dk> <space> : "’"   # U+0020
+<own_ergol_1dk> <U20AC> : "‚"   # €
+<own_ergol_1dk> <1> : "„"   # 1
+<own_ergol_1dk> <guillemotleft> : "‘"   # «
+<own_ergol_1dk> <2> : "“"   # 2
+<own_ergol_1dk> <guillemotright> : "’"   # »
+<own_ergol_1dk> <3> : "”"   # 3
+<own_ergol_1dk> <4> : "¢"   # 4
+<own_ergol_1dk> <5> : "‰"   # 5
+<own_ergol_1dk> <8> : "§"   # 8
+<own_ergol_1dk> <9> : "¶"   # 9
+<own_ergol_1dk> <0> : "°"   # 0
+<own_ergol_1dk> <Q> : "Â"   # Q
+<own_ergol_1dk> <q> : "â"   # q
+<own_ergol_1dk> <C> : "Ç"   # C
+<own_ergol_1dk> <c> : "ç"   # c
+<own_ergol_1dk> <O> : "Œ"   # O
+<own_ergol_1dk> <o> : "œ"   # o
+<own_ergol_1dk> <P> : "Ô"   # P
+<own_ergol_1dk> <p> : "ô"   # p
+<own_ergol_1dk> <m> : "µ"   # m
+<own_ergol_1dk> <D> : "_"   # D
+<own_ergol_1dk> <d> : "_"   # d
+<own_ergol_1dk> <exclam> : "¡"   # !
+<own_ergol_1dk> <Y> : "Û"   # Y
+<own_ergol_1dk> <y> : "û"   # y
+<own_ergol_1dk> <A> : "À"   # A
+<own_ergol_1dk> <a> : "à"   # a
+<own_ergol_1dk> <S> : "É"   # S
+<own_ergol_1dk> <s> : "é"   # s
+<own_ergol_1dk> <E> : "È"   # E
+<own_ergol_1dk> <e> : "è"   # e
+<own_ergol_1dk> <N> : "Ê"   # N
+<own_ergol_1dk> <n> : "ê"   # n
+<own_ergol_1dk> <F> : "Ñ"   # F
+<own_ergol_1dk> <f> : "ñ"   # f
+<own_ergol_1dk> <l> : "("   # l
+<own_ergol_1dk> <r> : ")"   # r
+<own_ergol_1dk> <T> : "Î"   # T
+<own_ergol_1dk> <t> : "î"   # t
+<own_ergol_1dk> <I> : "Ï"   # I
+<own_ergol_1dk> <i> : "ï"   # i
+<own_ergol_1dk> <U> : "Ù"   # U
+<own_ergol_1dk> <u> : "ù"   # u
+<own_ergol_1dk> <Z> : "Æ"   # Z
+<own_ergol_1dk> <z> : "æ"   # z
+<own_ergol_1dk> <X> : "ẞ"   # X
+<own_ergol_1dk> <x> : "ß"   # x
+<own_ergol_1dk> <question> : "¿"   # ?
+<own_ergol_1dk> <minus> : "‑"   # -
+<own_ergol_1dk> <v> : "–"   # v
+<own_ergol_1dk> <b> : "—"   # b
+<own_ergol_1dk> <period> : "…"   # .
+<own_ergol_1dk> <semicolon> : "•"   # ;
+<own_ergol_1dk> <comma> : "·"   # ,
+<own_ergol_1dk> <underscore> : "–"   # _
+<own_ergol_1dk> <slash> : "÷"   # /
+<own_ergol_1dk> <plus> : "±"   # +
+<own_ergol_1dk> <equal> : "≠"   # =
+<own_ergol_1dk> <U202F> : "’"   # U+202F
+<own_ergol_1dk> <nobreakspace> : "’"   # U+00A0
+
+<own_ergol_1dk> <own_ergol_1dk> <A> : "Ä"   # A
+<own_ergol_1dk> <own_ergol_1dk> <a> : "ä"   # a
+<own_ergol_1dk> <own_ergol_1dk> <E> : "Ë"   # E
+<own_ergol_1dk> <own_ergol_1dk> <e> : "ë"   # e
+<own_ergol_1dk> <own_ergol_1dk> <H> : "Ḧ"   # H
+<own_ergol_1dk> <own_ergol_1dk> <h> : "ḧ"   # h
+<own_ergol_1dk> <own_ergol_1dk> <I> : "Ï"   # I
+<own_ergol_1dk> <own_ergol_1dk> <i> : "ï"   # i
+<own_ergol_1dk> <own_ergol_1dk> <O> : "Ö"   # O
+<own_ergol_1dk> <own_ergol_1dk> <o> : "ö"   # o
+<own_ergol_1dk> <own_ergol_1dk> <t> : "ẗ"   # t
+<own_ergol_1dk> <own_ergol_1dk> <U> : "Ü"   # U
+<own_ergol_1dk> <own_ergol_1dk> <u> : "ü"   # u
+<own_ergol_1dk> <own_ergol_1dk> <W> : "Ẅ"   # W
+<own_ergol_1dk> <own_ergol_1dk> <w> : "ẅ"   # w
+<own_ergol_1dk> <own_ergol_1dk> <X> : "Ẍ"   # X
+<own_ergol_1dk> <own_ergol_1dk> <x> : "ẍ"   # x
+<own_ergol_1dk> <own_ergol_1dk> <Y> : "Ÿ"   # Y
+<own_ergol_1dk> <own_ergol_1dk> <y> : "ÿ"   # y
+<own_ergol_1dk> <own_ergol_1dk> <space> : "\""   # U+0020
+<own_ergol_1dk> <own_ergol_1dk> <nobreakspace> : "\""   # U+00A0
+<own_ergol_1dk> <own_ergol_1dk> <U202F> : "\""   # U+202F
+
+<own_ergol_1dk> <g> <A> : "Α"   # A
+<own_ergol_1dk> <g> <a> : "α"   # a
+<own_ergol_1dk> <g> <B> : "Β"   # B
+<own_ergol_1dk> <g> <b> : "β"   # b
+<own_ergol_1dk> <g> <D> : "Δ"   # D
+<own_ergol_1dk> <g> <d> : "δ"   # d
+<own_ergol_1dk> <g> <E> : "Ε"   # E
+<own_ergol_1dk> <g> <e> : "ε"   # e
+<own_ergol_1dk> <g> <F> : "Φ"   # F
+<own_ergol_1dk> <g> <f> : "φ"   # f
+<own_ergol_1dk> <g> <G> : "Γ"   # G
+<own_ergol_1dk> <g> <g> : "γ"   # g
+<own_ergol_1dk> <g> <H> : "Η"   # H
+<own_ergol_1dk> <g> <h> : "η"   # h
+<own_ergol_1dk> <g> <I> : "Ι"   # I
+<own_ergol_1dk> <g> <i> : "ι"   # i
+<own_ergol_1dk> <g> <J> : "Θ"   # J
+<own_ergol_1dk> <g> <j> : "θ"   # j
+<own_ergol_1dk> <g> <K> : "Κ"   # K
+<own_ergol_1dk> <g> <k> : "κ"   # k
+<own_ergol_1dk> <g> <L> : "Λ"   # L
+<own_ergol_1dk> <g> <l> : "λ"   # l
+<own_ergol_1dk> <g> <M> : "Μ"   # M
+<own_ergol_1dk> <g> <m> : "μ"   # m
+<own_ergol_1dk> <g> <N> : "Ν"   # N
+<own_ergol_1dk> <g> <n> : "ν"   # n
+<own_ergol_1dk> <g> <O> : "Ο"   # O
+<own_ergol_1dk> <g> <o> : "ο"   # o
+<own_ergol_1dk> <g> <P> : "Π"   # P
+<own_ergol_1dk> <g> <p> : "π"   # p
+<own_ergol_1dk> <g> <Q> : "Χ"   # Q
+<own_ergol_1dk> <g> <q> : "χ"   # q
+<own_ergol_1dk> <g> <R> : "Ρ"   # R
+<own_ergol_1dk> <g> <r> : "ρ"   # r
+<own_ergol_1dk> <g> <S> : "Σ"   # S
+<own_ergol_1dk> <g> <s> : "σ"   # s
+<own_ergol_1dk> <g> <T> : "Τ"   # T
+<own_ergol_1dk> <g> <t> : "τ"   # t
+<own_ergol_1dk> <g> <U> : "Υ"   # U
+<own_ergol_1dk> <g> <u> : "υ"   # u
+<own_ergol_1dk> <g> <W> : "Ω"   # W
+<own_ergol_1dk> <g> <w> : "ω"   # w
+<own_ergol_1dk> <g> <X> : "Ξ"   # X
+<own_ergol_1dk> <g> <x> : "ξ"   # x
+<own_ergol_1dk> <g> <Y> : "Ψ"   # Y
+<own_ergol_1dk> <g> <y> : "ψ"   # y
+<own_ergol_1dk> <g> <Z> : "Ζ"   # Z
+<own_ergol_1dk> <g> <z> : "ζ"   # z
+<own_ergol_1dk> <g> <space> : "µ"   # U+0020
+<own_ergol_1dk> <g> <nobreakspace> : "µ"   # U+00A0
+<own_ergol_1dk> <g> <U202F> : "µ"   # U+202F
