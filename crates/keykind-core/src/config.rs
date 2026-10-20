@@ -356,7 +356,7 @@ pub fn locate_config_dir(exe_dir: &Path, appdata: Option<&Path>) -> io::Result<(
 
 /// The Program Files folders of this machine
 fn program_files_dirs() -> Vec<PathBuf> {
-    ["ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"].iter().filter_map(|v| std::env::var_os(v)).map(PathBuf::from).collect()
+    ["ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"].iter().filter_map(std::env::var_os).map(PathBuf::from).collect()
 }
 
 /// Whether a fresh install may keep its config.json next to the program (portable mode): not if the program is in

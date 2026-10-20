@@ -52,13 +52,17 @@ use windows::Win32::UI::Controls::{
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyState, ReleaseCapture, SetCapture, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT, VK_BACK, VK_DELETE, VK_DOWN, VK_END,
-    VK_ESCAPE, VK_HOME, VK_LEFT, VK_NEXT, VK_PRIOR, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
+    VK_CONTROL, VK_ESCAPE, VK_HOME, VK_LEFT, VK_NEXT, VK_PRIOR, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
+};
+use windows::Win32::UI::Input::Ime::{
+    ImmGetContext, ImmReleaseContext, ImmSetCandidateWindow, ImmSetCompositionWindow, CANDIDATEFORM, CFS_CANDIDATEPOS, CFS_POINT,
+    COMPOSITIONFORM,
 };
 use windows::Win32::UI::Input::Pointer::GetPointerType;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, GetClientRect, LoadCursorW, PostMessageW, RegisterClassW, SendMessageW, SetForegroundWindow,
     SetWindowPos, ShowWindow, CW_USEDEFAULT, HWND_TOPMOST, IDC_ARROW, POINTER_INPUT_TYPE, PT_PEN, PT_TOUCH, SWP_NOACTIVATE, SWP_SHOWWINDOW,
-    SW_HIDE, WA_INACTIVE, WINDOW_STYLE, WM_ACTIVATE, WM_APP, WM_CHAR, WM_CLOSE, WM_GETOBJECT, WM_KEYDOWN, WM_LBUTTONDOWN,
+    SW_HIDE, WA_INACTIVE, WINDOW_STYLE, WM_ACTIVATE, WM_APP, WM_CHAR, WM_CLOSE, WM_GETOBJECT, WM_IME_COMPOSITION, WM_IME_STARTCOMPOSITION, WM_KEYDOWN, WM_LBUTTONDOWN,
     WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_POINTERDOWN, WM_POINTERUP, WM_POINTERUPDATE, WM_SETTINGCHANGE,
     WNDCLASSW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
@@ -800,6 +804,39 @@ fn share_heights(needs: &[f32], available: f32, least: f32) -> Vec<f32> {
     heights
 }
 
+/// The first line of the clipboard's text, trimmed and without control characters; `None` without text
+fn clipboard_line() -> Option<String> {
+    use windows::Win32::System::DataExchange::{CloseClipboard, GetClipboardData, OpenClipboard};
+    use windows::Win32::System::Memory::{GlobalLock, GlobalUnlock};
+    const CF_UNICODETEXT: u32 = 13;
+    // SAFETY: the clipboard is closed again; the locked memory is a NUL-terminated UTF-16 string while locked
+    unsafe {
+        OpenClipboard(None).ok()?;
+        let text = (|| {
+            let handle = GetClipboardData(CF_UNICODETEXT).ok()?;
+            let global = windows::Win32::Foundation::HGLOBAL(handle.0);
+            let ptr = GlobalLock(global).cast::<u16>();
+            if ptr.is_null() {
+                return None;
+            }
+            let mut len = 0;
+            while *ptr.add(len) != 0 {
+                len += 1;
+            }
+            let text = String::from_utf16_lossy(std::slice::from_raw_parts(ptr, len));
+            let _ = GlobalUnlock(global);
+            Some(text)
+        })();
+        let _ = CloseClipboard();
+        text.map(|t| first_line(&t))
+    }
+}
+
+/// The first line of `text`, trimmed, without control characters
+fn first_line(text: &str) -> String {
+    text.lines().next().unwrap_or("").chars().filter(|c| !c.is_control() || *c == '\t').collect::<String>().replace('\t', " ").trim().to_string()
+}
+
 // ─── Window ────────────────────────────────────────────────────────────────────
 
 struct Formats {
@@ -849,6 +886,8 @@ struct Flyout {
     /// The layout page's search text and the caret in it (a byte index)
     search: String,
     caret: usize,
+    /// Ctrl+A selected the whole text: typing or pasting replaces it, Backspace and Delete clear it
+    all_selected: bool,
     /// The first half of a character outside the basic plane, typed as two WM_CHAR
     pending_surrogate: Option<u16>,
     /// Which groups are open, and which were before the search opened every group with a match
@@ -938,6 +977,7 @@ impl Flyout {
             accent: current_accent(),
             search: String::new(),
             caret: 0,
+            all_selected: false,
             pending_surrogate: None,
             open_groups: [true, false, false],
             open_before_search: None,
@@ -1474,6 +1514,7 @@ impl Flyout {
             colors: &colors,
             s,
             search: &self.search,
+            all_selected: self.all_selected,
             caret: self.caret,
             query: self.query(),
         };
@@ -1605,6 +1646,7 @@ impl Flyout {
         if page == Page::Layouts {
             self.search.clear();
             self.caret = 0;
+            self.all_selected = false;
             self.open_before_search = None;
             self.group_scroll = [0.0; 3];
             let current = self.data.selected_layout.and_then(|i| self.data.layouts.get(i)).map_or(0, |(_, group)| group_index(*group));
@@ -1740,6 +1782,7 @@ impl Flyout {
             }
         }
         self.search = search;
+        self.all_selected = false;
         self.caret = caret.min(self.search.len());
         self.group_scroll = [0.0; 3];
         self.place();
@@ -1752,9 +1795,51 @@ impl Flyout {
     }
 
     fn insert(&mut self, typed: &str) {
-        let mut search = self.search.clone();
-        search.insert_str(self.caret, typed);
-        self.set_search(search, self.caret + typed.len());
+        // A selection (all of it) is replaced
+        let (mut search, caret) = if self.all_selected { (String::new(), 0) } else { (self.search.clone(), self.caret) };
+        search.insert_str(caret, typed);
+        self.set_search(search, caret + typed.len());
+    }
+
+    /// Ctrl+V: the first line of the clipboard's text, trimmed
+    fn paste(&mut self) {
+        if self.page != Page::Layouts {
+            return;
+        }
+        if let Some(text) = clipboard_line() {
+            self.focus_search();
+            if !text.is_empty() {
+                self.insert(&text);
+            }
+            self.redraw();
+        }
+    }
+
+    /// Where the IME's composition window goes: the search field's caret, in client pixels (x, bottom of the text)
+    fn caret_point(&self) -> Option<POINT> {
+        let r = self.controls.iter().find(|c| c.kind == Kind::Search)?.rect;
+        let s = self.scale();
+        let area_width = r.right - r.left - 44.0 * s;
+        let caret_x = self.measured(|f| &f.body, &self.search[..self.caret], 0.0);
+        let shift = (caret_x - area_width + 2.0 * s).max(0.0);
+        Some(POINT { x: (r.left + 34.0 * s + caret_x - shift) as i32, y: ((r.top + r.bottom) / 2.0 + 9.0 * s) as i32 })
+    }
+
+    /// Tells the IME where to put its composition and candidate windows (physical pixels, like all our coordinates)
+    fn place_ime_windows(&self) {
+        let Some(point) = self.caret_point() else { return };
+        // SAFETY: plain FFI calls with valid structs; the context is released
+        unsafe {
+            let context = ImmGetContext(self.hwnd);
+            if context.is_invalid() {
+                return;
+            }
+            let composition = COMPOSITIONFORM { dwStyle: CFS_POINT, ptCurrentPos: point, rcArea: Default::default() };
+            let _ = ImmSetCompositionWindow(context, &composition);
+            let candidate = CANDIDATEFORM { dwIndex: 0, dwStyle: CFS_CANDIDATEPOS, ptCurrentPos: point, rcArea: Default::default() };
+            let _ = ImmSetCandidateWindow(context, &candidate);
+            let _ = ImmReleaseContext(self.hwnd, context);
+        }
     }
 
     /// A character typed on the layout page goes into the search field, wherever the focus is
@@ -1782,6 +1867,17 @@ impl Flyout {
 
     /// Caret movement and deletion in the search field
     fn edit_search(&mut self, key: u16) {
+        if self.all_selected {
+            // The selection is all of the text: Backspace and Delete remove it, movement ends it
+            if key == VK_BACK.0 || key == VK_DELETE.0 {
+                self.set_search(String::new(), 0);
+            } else {
+                self.all_selected = false;
+                self.caret = if key == VK_LEFT.0 || key == VK_HOME.0 { 0 } else { self.search.len() };
+            }
+            self.redraw();
+            return;
+        }
         let before = self.search[..self.caret].chars().next_back().map_or(0, char::len_utf8);
         let after = self.search[self.caret..].chars().next().map_or(0, char::len_utf8);
         match key {
@@ -1810,7 +1906,15 @@ impl Flyout {
         let in_list = self.focus.and_then(|i| self.controls.get(i)).is_some_and(Control::in_list);
         let group = self.focus.and_then(|i| self.controls.get(i)).and_then(|c| c.group);
         let list: Vec<usize> = self.controls.iter().enumerate().filter(|(_, c)| c.in_list()).map(|(i, _)| i).collect();
+        // SAFETY: plain FFI call
+        let ctrl = unsafe { GetKeyState(i32::from(VK_CONTROL.0)) } < 0;
         match key {
+            k if ctrl && k == u16::from(b'V') => self.paste(),
+            k if ctrl && k == u16::from(b'A') && self.page == Page::Layouts => {
+                self.focus_search();
+                self.all_selected = !self.search.is_empty();
+                self.redraw();
+            }
             k if k == VK_TAB.0 => {
                 // SAFETY: plain FFI call
                 let back = unsafe { GetKeyState(i32::from(VK_SHIFT.0)) } < 0;
@@ -2055,6 +2159,7 @@ struct Painter<'a> {
     /// The search field's text and caret, and the trimmed text the layouts are filtered by
     search: &'a str,
     caret: usize,
+    all_selected: bool,
     query: &'a str,
 }
 
@@ -2169,6 +2274,12 @@ impl Painter<'_> {
             let caret_x = measure(self.dwrite, &self.formats.body, &self.search[..self.caret])?;
             let shift = (caret_x - (area.right - area.left) + 2.0 * s).max(0.0);
             self.rt.PushAxisAlignedClip(&area, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+            if self.all_selected && !self.search.is_empty() {
+                let middle = (r.top + r.bottom) / 2.0;
+                let end = measure(self.dwrite, &self.formats.body, self.search)?;
+                let selection = D2D_RECT_F { left: area.left - shift, top: middle - 9.0 * s, right: area.left - shift + end, bottom: middle + 9.0 * s };
+                self.rt.FillRectangle(&selection, &self.rt.CreateSolidColorBrush(&color(Rgba { a: 0.35, ..colors.accent }), None)?);
+            }
             if !self.search.is_empty() {
                 let layout = self.dwrite.CreateTextLayout(&wide(self.search), &self.formats.body, 10_000.0, r.bottom - r.top)?;
                 self.rt.DrawTextLayout(Vector2 { X: area.left - shift, Y: r.top }, &layout, &self.rt.CreateSolidColorBrush(&color(colors.text), None)?, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
@@ -2411,6 +2522,9 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
             with_flyout(|flyout| flyout.visible.then(|| flyout.char_typed(unit)));
             return LRESULT(0);
         }
+        WM_IME_STARTCOMPOSITION | WM_IME_COMPOSITION => {
+            with_flyout(|flyout| flyout.place_ime_windows());
+        }
         WM_FOCUS_EVENT => {
             uia::focus_changed(hwnd, accessible_state, wparam.0);
             return LRESULT(0);
@@ -2439,6 +2553,14 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pasted_text_is_one_trimmed_line() {
+        assert_eq!(first_line("  Neo 2 \r\nsecond"), "Neo 2");
+        assert_eq!(first_line("\n\nx"), "");
+        assert_eq!(first_line("a\tb\u{7}"), "a b");
+        assert_eq!(first_line(""), "");
+    }
 
     fn rect(left: i32, top: i32, right: i32, bottom: i32) -> RECT {
         RECT { left, top, right, bottom }
