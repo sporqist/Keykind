@@ -5,9 +5,11 @@
 //! change is checked with Keykind's own rules first ([`Config::from_json`]), so the window never writes a config.json
 //! that Keykind would refuse.
 
+use std::fs;
 use std::path::{Path, PathBuf};
 
 use keykind_core::config::{self, Config};
+use keykind_core::keysym::Keysyms;
 use keykind_core::localization::Language;
 use keykind_core::user_layouts;
 use serde_json::Value;
@@ -27,6 +29,9 @@ pub struct Settings {
     config: Config,
     path: PathBuf,
     pub layouts: Vec<LayoutInfo>,
+    /// Why user-layouts.json can't be used (Keykind starts with the shipped layouts then), for a notice
+    pub own_error: Option<String>,
+    own_file: PathBuf,
 }
 
 impl Settings {
@@ -46,17 +51,39 @@ impl Settings {
         };
         let mut layouts: Vec<LayoutInfo> =
             layouts_json["layouts"].as_array().map(|layouts| layouts.iter().filter_map(|layout| info(layout, false)).collect()).unwrap_or_default();
-        // The user's own layouts, named like Keykind names them. A broken file is left to Keykind to report.
-        if let Ok(Some(text)) = user_layouts::read(&dir) {
-            if let Ok(own) = user_layouts::own_entries(&user_layouts::names(&layouts_json), &text) {
-                layouts.extend(own.iter().filter_map(|layout| info(layout, true)));
+        // The user's own layouts, named like Keykind names them. A broken file is reported, and Keykind goes without it.
+        let mut own_error = None;
+        match user_layouts::read(&dir) {
+            Ok(Some(text)) => {
+                match user_layouts::own_entries(&user_layouts::names(&layouts_json), &text) {
+                    Ok(own) => layouts.extend(own.iter().filter_map(|layout| info(layout, true))),
+                    Err(e) => own_error = Some(e),
+                }
+                // Invalid entries only show when the layouts are really built, which needs the keysyms
+                if own_error.is_none() {
+                    if let (Ok(keysyms), Ok(shipped)) = (fs::read_to_string(data_dir.join("keysymdef.h")), fs::read_to_string(data_dir.join("layouts.json"))) {
+                        let keysyms = Keysyms::parse(&keysyms);
+                        own_error = user_layouts::parse(&shipped, Some(&text), &keysyms).ok().and_then(|loaded| loaded.error);
+                    }
+                }
+                if own_error.is_some() {
+                    layouts.retain(|layout| !layout.own);
+                }
             }
+            Ok(None) => {}
+            Err(e) => own_error = Some(e),
         }
-        Ok(Settings { json, config, path, layouts })
+        let own_file = dir.join(user_layouts::LAYOUTS_FILE);
+        Ok(Settings { json, config, path, layouts, own_error, own_file })
     }
 
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// user-layouts.json, which may not exist
+    pub fn own_layouts_path(&self) -> &Path {
+        &self.own_file
     }
 
     /// The settings as Keykind reads them
@@ -155,7 +182,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("keykind_settings_test_{name}_{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
-        for file in ["config.default.json", "layouts.json"] {
+        for file in ["config.default.json", "layouts.json", "keysymdef.h"] {
             fs::copy(repo.join(file), dir.join(file)).unwrap();
         }
         dir
@@ -195,11 +222,22 @@ mod tests {
         assert!(settings.set_standalone_layout(999).is_err());
 
         // The user's own layouts are listed after the shipped ones and marked
-        fs::write(dir.join(user_layouts::LAYOUTS_FILE), r#"{ "layouts": [{ "name": "Neo" }, { "name": "Tiny Own" }] }"#).unwrap();
+        fs::write(dir.join(user_layouts::LAYOUTS_FILE), r#"{ "layouts": [{ "name": "Neo", "letters": "Bone", "layersFrom": "Neo" }, { "name": "Tiny Own", "letters": "Bone", "layersFrom": "Neo" }] }"#).unwrap();
         let settings = Settings::load(&dir, None).unwrap();
         let own: Vec<&str> = settings.layouts.iter().filter(|layout| layout.own).map(|layout| layout.name.as_str()).collect();
         assert_eq!(own, ["Neo (2)", "Tiny Own"]);
         assert!(!settings.layouts[0].own);
+        assert_eq!(settings.own_error, None);
+
+        // A broken file gives a notice, with the position for bad JSON, and no own layouts
+        fs::write(dir.join(user_layouts::LAYOUTS_FILE), "{ \"layouts\": [").unwrap();
+        let settings = Settings::load(&dir, None).unwrap();
+        assert!(settings.own_error.as_deref().unwrap().contains("line 1 column"), "{:?}", settings.own_error);
+        assert!(settings.layouts.iter().all(|layout| !layout.own));
+        fs::write(dir.join(user_layouts::LAYOUTS_FILE), r#"{ "layouts": [{ "name": "Bad", "letters": "Nope", "layersFrom": "Neo" }] }"#).unwrap();
+        let settings = Settings::load(&dir, None).unwrap();
+        assert!(settings.own_error.as_deref().unwrap().contains("Nope"), "{:?}", settings.own_error);
+        assert!(settings.layouts.iter().all(|layout| !layout.own));
         fs::remove_dir_all(dir).unwrap();
     }
 

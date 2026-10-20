@@ -319,3 +319,5 @@ settings-key-record-note = Keykind merkt sich die Tastenanschläge der letzten M
 settings-key-record-save = Speichern und öffnen
 settings-gpu-render = Bildschirmtastatur und Schnellmenü mit der Grafikkarte zeichnen
 settings-gpu-render-note = Normalerweise zeichnet Keykind sie mit dem Prozessor: Das sieht gleich aus und braucht rund 30 MB weniger Arbeitsspeicher. Einschalten, falls die Bildschirmtastatur auf einem sehr langsamen Gerät ruckelt.
+own-layouts-broken = Deine eigenen Layouts konnten nicht geladen werden. Keykind startet vorerst nur mit den mitgelieferten. Problem: { $error }
+own-layouts-open-file = Datei zum Reparieren öffnen

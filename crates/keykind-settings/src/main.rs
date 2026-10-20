@@ -204,6 +204,8 @@ mod window {
         BlacklistAdd,
         BlacklistRemove(usize),
         OpenConfig,
+        /// user-layouts.json in an editor
+        OpenOwnLayouts,
         /// config.json was edited by hand: read it again here and in Keykind
         ReloadConfig,
         OpenLogFolder,
@@ -393,6 +395,11 @@ mod window {
                         open(settings.path(), true);
                     }
                 }
+                Message::OpenOwnLayouts => {
+                    if let Ok(settings) = &self.settings {
+                        open(settings.own_layouts_path(), true);
+                    }
+                }
                 Message::ReloadConfig => {
                     let Some(dir) = self.settings.as_ref().ok().and_then(|s| s.path().parent().map(Path::to_path_buf)) else { return };
                     self.settings = Settings::load(&dir, None);
@@ -524,6 +531,13 @@ mod window {
                 ("intro".into(), note(&self.t(Text::SettingsLayoutsIntro)).into()),
                 ("driverintro".into(), note(&self.t(Text::DriverIntro)).into()),
             ];
+            if let Some(error) = &settings.own_error {
+                rows.push(("ownerror".into(), info_bar("", &text(self.language(), Text::OwnLayoutsBroken, &[error]), InfoBarSeverity::Warning)));
+                rows.push((
+                    "ownerroropen".into(),
+                    HyperlinkButton::new().on_click(context.message(Message::OpenOwnLayouts)).content(self.t(Text::OwnLayoutsOpenFile)),
+                ));
+            }
             if let Some((severity, message)) = &self.driver_notice {
                 rows.push(("drivernotice".into(), info_bar("", message, *severity)));
             }

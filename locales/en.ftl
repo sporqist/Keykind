@@ -319,3 +319,5 @@ settings-key-record-note = Keykind keeps the key presses of the last few minutes
 settings-key-record-save = Save and open
 settings-gpu-render = Draw the on-screen keyboard and the quick menu with the graphics card
 settings-gpu-render-note = Normally Keykind draws them with the processor: it looks the same and needs about 30 MB less memory. Turn this on if the on-screen keyboard stutters on a very slow device.
+own-layouts-broken = Your own layouts couldn't be loaded. For now Keykind starts with the shipped ones only. Problem: { $error }
+own-layouts-open-file = Open the file to fix it
