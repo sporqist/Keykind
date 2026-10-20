@@ -46,12 +46,9 @@ jobs:
         run: |
           rustup target add aarch64-pc-windows-msvc
           .\scripts\package-rust.ps1 -Version $Env:GITHUB_REF.Substring(10) -Installer -NeoLayout ..\neo-layout -Arch arm64
-      # ReNeo 2.0 builds look for ReNeo-Setup-<tag>.exe; the same setup under that name lets them update into Keykind
-      - name: Copy the setup under ReNeo's name
-        run: Get-ChildItem dist\Keykind-Setup-*.exe | ForEach-Object { Copy-Item $_.FullName (Join-Path dist ($_.Name -replace '^Keykind-', 'ReNeo-')) }
       # Named SHA256SUMS: the automatic update only installs a setup whose hash is listed here
       - name: Create checksums
-        run: Get-FileHash dist\Keykind_*.zip,dist\Keykind-Setup-*.exe,dist\ReNeo-Setup-*.exe -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } | Set-Content -Encoding ascii SHA256SUMS
+        run: Get-FileHash dist\Keykind_*.zip,dist\Keykind-Setup-*.exe -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } | Set-Content -Encoding ascii SHA256SUMS
       - name: Create Release
         uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
         with:
@@ -60,5 +57,4 @@ jobs:
           files: |
             dist/Keykind_*.zip
             dist/Keykind-Setup-*.exe
-            dist/ReNeo-Setup-*.exe
             SHA256SUMS

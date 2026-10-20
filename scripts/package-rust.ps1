@@ -11,11 +11,11 @@ files are included if they exist (the release workflow renders them with Pandoc)
 Builds go to target\package, so a Keykind running from target\release doesn't block the build.
 
 .EXAMPLE
-.\scripts\package-rust.ps1 -Version v2.0.0
+.\scripts\package-rust.ps1 -Version v1.0.0
 
 .EXAMPLE
-.\scripts\package-rust.ps1 -Version v2.0.0 -Installer
-Also builds Keykind-Setup-v2.0.0.exe with Inno Setup (iscc on PATH), which lets the user pick the layout family.
+.\scripts\package-rust.ps1 -Version v1.0.0 -Installer
+Also builds Keykind-Setup-v1.0.0.exe with Inno Setup (iscc on PATH), which lets the user pick the layout family.
 #>
 param(
     # Shown in the tray menu, e.g. the release tag. Empty means development build.

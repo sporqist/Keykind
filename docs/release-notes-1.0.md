@@ -1,9 +1,9 @@
-# Keykind 2.0 – Entwurf der Versionshinweise
+# Keykind 1.0 – Entwurf der Versionshinweise
 
 > Entwurf für die erste Veröffentlichung der Rust-Version. Wird zum Text des Releases und zur Grundlage der
 > überarbeiteten README, sobald die Rust-Version die D-Version ablöst.
 
-Keykind 2.0 ist der Nachfolger von ReNeo, von Grund auf neu geschrieben, in Rust. Das Tippen verhält sich wie in
+Keykind 1.0 ist der Nachfolger von ReNeo, von Grund auf neu geschrieben, in Rust. Das Tippen verhält sich wie in
 ReNeo 1.x (die Tastenlogik wurde Schritt für Schritt übertragen und mit den alten Tests geprüft); neu sind
 Einrichtung, Oberfläche und vieles drumherum.
 

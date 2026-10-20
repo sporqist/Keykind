@@ -584,7 +584,7 @@ mod window {
             if let Some(e) = &self.update_error {
                 rows.push(("updateerror".into(), info_bar(&self.t(Text::DriverFailed), e, InfoBarSeverity::Error)));
             }
-            // "Du hast die neueste Version (2.0.0) · zuletzt nachgesehen vor 2 Stunden", or what's new
+            // "Du hast die neueste Version (1.0.0) · zuletzt nachgesehen vor 2 Stunden", or what's new
             let version = option_env!("KEYKIND_VERSION").and_then(keykind_core::update::Version::parse);
             let status = &self.update_status;
             let headline = match (&status.available, version) {

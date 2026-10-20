@@ -624,7 +624,7 @@ mod tests {
             let consent = text(language, Text::LogConsent, &[&r"C:\logs", &7]);
             assert!(consent.contains(r"C:\logs") && consent.contains('7') && !consent.contains('{'), "{consent}");
         }
-        assert_eq!(text(Language::English, Text::FlyoutUpdate, &[&"2.0.1"]), "Keykind 2.0.1 is ready");
+        assert_eq!(text(Language::English, Text::FlyoutUpdate, &[&"1.0.1"]), "Keykind 1.0.1 is ready");
         assert_eq!(text(Language::German, Text::TrayResumeHint, &[&"Shift+Pause"]), "Shift+Pause zum Fortsetzen");
         assert_eq!(Language::parse("German"), Some(Language::German));
         assert_eq!(Language::parse("klingon"), None);
