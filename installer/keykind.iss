@@ -26,9 +26,12 @@
 #if Arch == "arm64"
   #define Architectures "arm64"
   #define Suffix "-arm64"
+  ; Architecture of the Windows App Runtime that keykind-settings.exe needs
+  #define RuntimeArch "Arm64"
 #else
   #define Architectures "x64compatible"
   #define Suffix ""
+  #define RuntimeArch "X64"
 #endif
 
 [Setup]
@@ -250,7 +253,7 @@ end;
 function RuntimeInstalled: Boolean;
 begin
   Result := PowerShell('if (Get-AppxPackage -Name Microsoft.WindowsAppRuntime.2 | ' +
-    'Where-Object { $_.Version -ge [version]''2.4'' -and $_.Architecture -eq ''X64'' }) { exit 0 } else { exit 1 }') = 0;
+    'Where-Object { $_.Version -ge [version]''2.4'' -and $_.Architecture -eq ''{#RuntimeArch}'' }) { exit 0 } else { exit 1 }') = 0;
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
