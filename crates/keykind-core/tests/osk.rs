@@ -13,8 +13,13 @@ fn layout(name: &str) -> Layout {
     layouts.into_iter().find(|layout| layout.name == name).unwrap()
 }
 
+/// The window's background without transparency (Mica's plain colour on Windows)
+fn ground(appearance: Appearance) -> Rgba {
+    if appearance == Appearance::Dark { Rgba::rgb(0x20, 0x20, 0x20) } else { Rgba::rgb(0xf3, 0xf3, 0xf3) }
+}
+
 fn render(layout: &Layout, layer: usize, capslock: bool, appearance: Appearance, options: &OskOptions) -> Scene {
-    let input = SceneInput { layout: Some(layout), layer, capslock, appearance, language: Language::German, pressed: PressedKeys::default(), mirror: None };
+    let input = SceneInput { layout: Some(layout), layer, capslock, appearance, ground: ground(appearance), language: Language::German, pressed: PressedKeys::default(), mirror: None };
     scene(&input, options)
 }
 
@@ -99,7 +104,7 @@ fn finger_zones_and_home_marks() {
 fn labels_are_readable() {
     // Every label against its key, shown over the window's fallback background (Mica without transparency)
     let neo = layout("Neo");
-    for (appearance, background) in [(Appearance::Light, Rgba::rgb(0xf3, 0xf3, 0xf3)), (Appearance::Dark, Rgba::rgb(0x20, 0x20, 0x20))] {
+    for (appearance, background) in [Appearance::Light, Appearance::Dark].map(|appearance| (appearance, ground(appearance))) {
         for finger_zones in [true, false] {
             for layer in 1..=6 {
                 let options = OskOptions { finger_zones, ..OskOptions::default() };
@@ -122,7 +127,7 @@ fn pressed_keys_are_tinted_and_stay_readable() {
     for appearance in [Appearance::Light, Appearance::Dark] {
         for finger_zones in [true, false] {
             let options = OskOptions { finger_zones, ..OskOptions::default() };
-            let input = SceneInput { layout: Some(&neo), layer: 1, capslock: false, appearance, language: Language::German, pressed, mirror: None };
+            let input = SceneInput { layout: Some(&neo), layer: 1, capslock: false, appearance, ground: ground(appearance), language: Language::German, pressed, mirror: None };
             let scene = scene(&input, &options);
             let key = key(&scene, 0x1E);
             assert!(key.pressed && key.border == scene.accent, "{appearance:?}");
@@ -154,6 +159,7 @@ fn mirroring_shows_the_mirror_image() {
         layer: 1,
         capslock: false,
         appearance: Appearance::Light,
+        ground: ground(Appearance::Light),
         language: Language::German,
         pressed: PressedKeys::default(),
         mirror: Some(Mirror { key: space, map: &map }),

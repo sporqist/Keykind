@@ -728,6 +728,11 @@ impl Osk {
         if self.dark { Appearance::Dark } else { Appearance::Light }
     }
 
+    /// The plain colour Windows draws instead of Mica when transparency is off. Pressed keys are tinted over it.
+    fn ground(&self) -> Rgba {
+        if self.dark { Rgba::rgb(0x20, 0x20, 0x20) } else { Rgba::rgb(0xf3, 0xf3, 0xf3) }
+    }
+
     // ─── Drawing ───────────────────────────────────────────────────────────────
 
     fn paint(&mut self) -> windows::core::Result<()> {
@@ -764,6 +769,7 @@ impl Osk {
             layer: self.state.layer.max(1),
             capslock: self.state.capslock,
             appearance: self.appearance(),
+            ground: self.ground(),
             language: self.setup.language,
             pressed: self.state.pressed,
             mirror: self.state.mirroring.then_some(Mirror { key: self.setup.mirror_key, map: &mirror_map }),

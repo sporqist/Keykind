@@ -120,9 +120,8 @@ impl Rgba {
         }
     }
 
-    /// The colour as it appears over the keyboard's ground (Mica's fallback grey in light or dark)
-    pub fn opaque(self, dark: bool) -> Rgba {
-        let ground = if dark { Rgba::oklch(0.2435, 0.0, 0.0) } else { Rgba::oklch(0.9642, 0.0, 0.0) };
+    /// The colour as it appears over an opaque `ground`
+    pub fn opaque(self, ground: Rgba) -> Rgba {
         let over = |c: f32, g: f32| c * self.a + g * (1.0 - self.a);
         Rgba { r: over(self.r, ground.r), g: over(self.g, ground.g), b: over(self.b, ground.b), a: 1.0 }
     }
@@ -307,6 +306,8 @@ pub struct SceneInput<'a> {
     pub layer: usize,
     pub capslock: bool,
     pub appearance: Appearance,
+    /// The opaque colour behind the keys. It comes from the platform (on Windows, the plain colour Mica falls back to)
+    pub ground: Rgba,
     pub language: Language,
     pub pressed: PressedKeys,
     /// One-handed mode while the mirror key is held: each key shows what its mirror image types, and the mirror key
@@ -389,7 +390,7 @@ pub fn scene(input: &SceneInput, options: &OskOptions) -> Scene {
         }
         if pressed && !held {
             // Tinted towards the accent, with an accent border, so it reads as "down" on every finger zone colour
-            key.fill = key.fill.opaque(dark).mix(accent, if dark { 0.45 } else { 0.35 });
+            key.fill = key.fill.opaque(input.ground).mix(accent, if dark { 0.45 } else { 0.35 });
             key.border = accent;
             key.label_color = if contrast(key.fill, text) >= 4.5 { text } else { accent_text };
         }

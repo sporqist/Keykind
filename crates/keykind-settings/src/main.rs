@@ -33,9 +33,11 @@ mod window {
     use keykind_core::localization::{text, Language, Text};
     use serde_json::Value;
     use windows::core::{w, HSTRING};
+    use windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
     use windows::Win32::UI::Shell::ShellExecuteW;
     use windows::Win32::UI::WindowsAndMessaging::{
-        FindWindowW, MessageBoxW, PostMessageW, RegisterWindowMessageW, MB_ICONWARNING, MB_OK, SW_SHOWNORMAL,
+        FindWindowW, MessageBoxW, PostMessageW, RegisterWindowMessageW, SystemParametersInfoW, MB_ICONWARNING, MB_OK, SPI_GETHIGHCONTRAST,
+        SW_SHOWNORMAL, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
     };
     use windows_reactor::*;
 
@@ -930,7 +932,9 @@ mod window {
         }
     }
 
-    /// A check's result: a coloured sign in front of its title
+    /// A check's result: a coloured sign in front of its title. Errors use WinUI's critical colour. WinUI's success and
+    /// caution colours aren't reachable through windows-reactor yet (its `ThemeBrush` has neither), so ok and warning
+    /// use Keykind's own green and amber, and the theme's text colour in high contrast, where Windows sets the colours.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub(crate) enum Mark {
         Ok,
@@ -941,9 +945,10 @@ mod window {
 
     impl Mark {
         fn symbol(self) -> TextBlock {
+            let own = |color: Color| -> Brush { if high_contrast() { ThemeBrush::PrimaryText.into() } else { color.into() } };
             let (sign, brush): (&str, Brush) = match self {
-                Mark::Ok => ("✓", oklch(0.58, 0.14, 150.0).into()),
-                Mark::Warn => ("!", oklch(0.70, 0.15, 75.0).into()),
+                Mark::Ok => ("✓", own(oklch(0.58, 0.14, 150.0))),
+                Mark::Warn => ("!", own(oklch(0.70, 0.15, 75.0))),
                 Mark::Bad => ("!", ThemeBrush::SystemCritical.into()),
                 Mark::Off => ("–", ThemeBrush::PrimaryText.into()),
             };
@@ -954,6 +959,14 @@ mod window {
     /// A status with its sign, e.g. "✓ Treiber aktiv"
     pub(crate) fn chip(mark: Mark, label: &str) -> View {
         StackPanel::new().orientation(Orientation::Horizontal).spacing(6.0).vertical_alignment(VerticalAlignment::Center).children((mark.symbol(), TextBlock::new().text(label).font_size(12.0)))
+    }
+
+    /// Whether a high contrast theme is on
+    fn high_contrast() -> bool {
+        let mut settings = HIGHCONTRASTW { cbSize: std::mem::size_of::<HIGHCONTRASTW>() as u32, ..Default::default() };
+        // SAFETY: a correctly sized HIGHCONTRASTW
+        let read = unsafe { SystemParametersInfoW(SPI_GETHIGHCONTRAST, settings.cbSize, Some(std::ptr::from_mut(&mut settings).cast()), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)) };
+        read.is_ok() && settings.dwFlags.contains(HCF_HIGHCONTRASTON)
     }
 
     /// Colours are defined in OKLCH, like everywhere in Keykind
