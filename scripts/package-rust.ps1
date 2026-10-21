@@ -67,6 +67,9 @@ $files += @("README.html", "README_EN.html") | Where-Object { Test-Path $_ }
 Copy-Item -Recurse -Path $files -Destination $package
 # Plans are for developers
 Remove-Item -Recurse -Force (Join-Path $package "docs\plans")
+# The license texts of every Rust library compiled in (MIT and Apache-2.0 require them in each copy)
+cargo about generate --locked --fail -o (Join-Path $package "THIRD-PARTY-LICENSES.html") about.hbs
+if ($LASTEXITCODE -ne 0) { throw "cargo about failed (cargo install --locked cargo-about)" }
 if ($NeoLayout) {
     & (Join-Path $PSScriptRoot "build-drivers.ps1") -NeoLayout $NeoLayout -OutDir (Join-Path $package "drivers")
 }
@@ -97,3 +100,13 @@ if ($Installer) {
     Write-Host "Created $(Join-Path $OutDir "Keykind-Setup-$setupVersion$suffix.exe")"
 }
 Remove-Item -Recurse -Force $staging
+
+# SBOM (CycloneDX) of each program for this architecture, published next to the packages
+cargo cyclonedx --format json --spec-version 1.5 --describe binaries --target $rustTarget
+if ($LASTEXITCODE -ne 0) { throw "cargo cyclonedx failed (cargo install --locked cargo-cyclonedx)" }
+foreach ($bin in @(@("keykind-win", "keykind"), @("keykind-settings", "keykind-settings"))) {
+    $bom = Join-Path "crates\$($bin[0])" "$($bin[1])_bin.cdx.json"
+    $sbom = Join-Path $OutDir "Keykind-SBOM-$($bin[1])$suffix.cdx.json"
+    Move-Item -Force $bom $sbom
+    Write-Host "Created $sbom"
+}

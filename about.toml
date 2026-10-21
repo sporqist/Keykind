@@ -1,0 +1,8 @@
+# cargo-about: which licences our Rust dependencies may use (all compatible with GPL-3.0).
+# scripts/package-rust.ps1 renders about.hbs into THIRD-PARTY-LICENSES.html for every package.
+accepted = ["MIT", "Apache-2.0", "Unicode-3.0", "Unlicense"]
+targets = ["x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc"]
+# Our own crates are GPL-3.0 and covered by COPYING
+ignore-dev-dependencies = true
+ignore-build-dependencies = false
+private = { ignore = true }

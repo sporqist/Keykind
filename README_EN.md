@@ -198,4 +198,4 @@ Bundled third-party components:
 - the Windows drivers (kbdneo and relatives) from the [Neo project](https://neo-layout.org), GNU General Public License version 3
 - `keysymdef.h` from the X.Org project, license notice in the file
 - `compose/en_US.module` from the X.Org project, more compose modules from the Neo project; `compose/klingon*.module` by Dennis Heidsiek under CC-BY-SA 3.0 DE (license notices in the files)
-- directly used Rust libraries, each under MIT or Apache-2.0 (their own dependencies are listed in `Cargo.lock`): `windows`, `windows-core`, `windows-numerics`, `windows-reactor` (Microsoft), `serde`, `serde_json`, `regex`, `fluent-bundle`, `unic-langid`
+- Rust libraries under MIT, Apache-2.0, Unicode-3.0 or Unlicense, among them `windows`, `windows-reactor` (Microsoft), `serde`, `regex` and `fluent-bundle`. Every library with its license text is listed in `THIRD-PARTY-LICENSES.html` next to `keykind.exe`

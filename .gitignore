@@ -17,3 +17,4 @@ dist/
 
 # Local secrets (e.g. ZOTERO_TOKEN)
 .env
+*.cdx.json

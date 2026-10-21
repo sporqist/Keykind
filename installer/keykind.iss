@@ -106,6 +106,7 @@ Source: "{#Source}\keykind-settings.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Source}\layouts.json"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Source}\keysymdef.h"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Source}\COPYING"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Source}\THIRD-PARTY-LICENSES.html"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Source}\README*"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Source}\compose\*"; DestDir: "{app}\compose"; Flags: ignoreversion recursesubdirs
 Source: "{#Source}\docs\*"; DestDir: "{app}\docs"; Flags: ignoreversion recursesubdirs

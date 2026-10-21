@@ -38,6 +38,14 @@ jobs:
             if (-not $iscc) { throw "Inno Setup not found on the runner" }
             Add-Content $Env:GITHUB_PATH $iscc.DirectoryName
           }
+      # cargo-about writes the license texts into every package, cargo-deny stops on licences that don't fit
+      # GPL-3.0, known advisories and unknown sources, cargo-cyclonedx writes the SBOM
+      - name: Install license and SBOM tools
+        run: |
+          cargo install --locked cargo-about --features cli
+          cargo install --locked cargo-deny cargo-cyclonedx
+      - name: Check dependency licenses, advisories and sources
+        run: cargo deny --locked check
       # Keykind_<Family>.zip and Keykind-Setup-<tag>.exe, which the automatic update looks for
       - name: Package Rust version
         run: .\scripts\package-rust.ps1 -Version $Env:GITHUB_REF.Substring(10) -Installer -NeoLayout ..\neo-layout
@@ -48,7 +56,7 @@ jobs:
           .\scripts\package-rust.ps1 -Version $Env:GITHUB_REF.Substring(10) -Installer -NeoLayout ..\neo-layout -Arch arm64
       # Named SHA256SUMS: the automatic update only installs a setup whose hash is listed here
       - name: Create checksums
-        run: Get-FileHash dist\Keykind_*.zip,dist\Keykind-Setup-*.exe -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } | Set-Content -Encoding ascii SHA256SUMS
+        run: Get-FileHash dist\Keykind_*.zip,dist\Keykind-Setup-*.exe,dist\Keykind-SBOM-*.cdx.json -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } | Set-Content -Encoding ascii SHA256SUMS
       - name: Create Release
         uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
         with:
@@ -57,4 +65,5 @@ jobs:
           files: |
             dist/Keykind_*.zip
             dist/Keykind-Setup-*.exe
+            dist/Keykind-SBOM-*.cdx.json
             SHA256SUMS

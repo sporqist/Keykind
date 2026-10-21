@@ -1,0 +1,22 @@
+# cargo-deny: stops CI when a dependency's licence doesn't fit GPL-3.0, has a known security advisory, or comes
+# from somewhere other than crates.io. The licence list matches about.toml.
+[graph]
+targets = ["x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc"]
+
+[licenses]
+version = 2
+allow = ["MIT", "Apache-2.0", "Unicode-3.0", "Unlicense", "GPL-3.0-only"]
+confidence-threshold = 0.9
+
+[advisories]
+version = 2
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+# Our own crates point at each other by path
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

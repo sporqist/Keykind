@@ -4,6 +4,7 @@ description = "Keykind for Windows: keyboard hook, input injection, tray and on-
 version.workspace    = true
 edition.workspace    = true
 license.workspace    = true
+publish              = false
 repository.workspace = true
 
 [[bin]]
