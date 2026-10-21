@@ -16,10 +16,10 @@ jobs:
         run: choco install pandoc
       - name: Check Pandoc version
         run: pandoc --version
-      - name: Compile Readme (German) to HTML
-        run: pandoc README.md -f markdown -t html -s --metadata pagetitle="Keykind README" --css docs/gh-pandoc.css -o README.html
       - name: Compile Readme (English) to HTML
-        run: pandoc README_EN.md -f markdown -t html -s --metadata pagetitle="Keykind README" --css docs/gh-pandoc.css -o README_EN.html
+        run: pandoc README.md -f markdown -t html -s --metadata pagetitle="Keykind README" --css docs/gh-pandoc.css -o README.html
+      - name: Compile Readme (German) to HTML
+        run: pandoc README_DE.md -f markdown -t html -s --metadata pagetitle="Keykind README" --css docs/gh-pandoc.css -o README_DE.html
       - name: Run Rust tests
         run: cargo test --workspace --locked
       - name: Run Rust tests with file logging

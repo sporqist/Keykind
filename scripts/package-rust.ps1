@@ -62,8 +62,8 @@ try {
     Remove-Item Env:\KEYKIND_VERSION -ErrorAction SilentlyContinue
 }
 
-$files = @("compose", "docs", "COPYING", "keysymdef.h", "layouts.json", "README.md", "README_EN.md")
-$files += @("README.html", "README_EN.html") | Where-Object { Test-Path $_ }
+$files = @("compose", "docs", "COPYING", "keysymdef.h", "layouts.json", "README.md", "README_DE.md")
+$files += @("README.html", "README_DE.html") | Where-Object { Test-Path $_ }
 Copy-Item -Recurse -Path $files -Destination $package
 # Plans are for developers
 Remove-Item -Recurse -Force (Join-Path $package "docs\plans")

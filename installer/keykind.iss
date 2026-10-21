@@ -99,6 +99,11 @@ Name: "{autoprograms}\Keykind"; Filename: "{app}\keykind.exe"; WorkingDir: "{app
 [Tasks]
 Name: "autostart"; Description: "{cm:TaskAutostart}"
 
+[InstallDelete]
+; The English README was README_EN.md before it became README.md
+Type: files; Name: "{app}\README_EN.md"
+Type: files; Name: "{app}\README_EN.html"
+
 [Files]
 Source: "{#Source}\keykind.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Source}\keykind_debug.exe"; DestDir: "{app}"; Flags: ignoreversion
