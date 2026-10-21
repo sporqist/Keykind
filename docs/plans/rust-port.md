@@ -65,23 +65,29 @@ two disagree and the plan doesn't say otherwise, the D behaviour wins.
 
 Decided 2026-10-04: native UI on every platform, never imitate the platform. Changed 2026-10-21 (review picks U1
 and U4, reneo-docs `process/decisions.md`): the quick menu and the Linux UI get Keykind's own design, the same on every
-OS, because a native WinUI quick menu would cost ~67 MB more memory. Still true: never imitate a platform's look. Runde 5
+OS, because a native WinUI quick menu would cost ~67 MB more memory. Runde 5
 (2026-10-21): everything gets the own design, the settings window too (V1), drawn by our own code: shared controls,
 layout and AccessKit tree, one small painter and window glue per OS (V2). The WinUI settings window ships until the
-new one passes screen-reader and keyboard tests; then the Windows App Runtime dependency goes. Spec: reneo-docs
-`ui/SPEC.md`.
+new one passes screen-reader and keyboard tests; then the Windows App Runtime dependency goes. Runde 7 (2026-10-21,
+X1 A, X2 B): the user wrote "the current flip up menu is beautiful the way it is. I'd love to get a native look on
+all os's." Every window except the OSK keeps Keykind's own layout and drawing code but takes each system's look
+(material, font, colours, corner radii, switch shape), from a table of look values measured on that system. Windows
+keeps today's quick menu. This replaces Runde 5's "same design on every OS". Runde 6: the system's material where it
+has one, solid on Linux (W1 B); the system's title bar and frame for the settings window (W2 A); Wayland first, X11
+later (W3 B); our own screen-reader checklist before WinUI goes (W4 A). Spec: reneo-docs `ui/SPEC.md`. Open: how
+the standing rule on platform colours fits look values measured per system (`ui/SPEC.md` §12).
 
 - **Windows:** the OSK is Win32 + Direct2D, since there is no native keyboard control. Its frameless window draws its
   own bar with smaller, larger, close and mode buttons; it keeps that bar (pick U6) and Keykind's teal for held keys
   (pick U5). The settings window is WinUI 3 through Microsoft's `windows-reactor` (a preview, pinned to an exact
   version). `keykind-settings/src/reveal.rs` works around WinUI showing a black window before its first frame; drop
   it once windows-rs #4530 / microsoft-ui-xaml#10259 are fixed.
-- **Quick menu (tray flyout):** currently imitates Windows with Direct2D (`keykind-win/src/flyout.rs`). It gets
-  Keykind's own design, the same on every OS (pick U1); looks are on the canvas (pick open).
-- **macOS:** AppKit, not specced yet.
-- **Linux:** a Rust-native toolkit that draws its own controls (pick U4; which one is open). Typing: Keykind installs
-  layout files by default, and an optional background service ("full mode") adds every feature (pick U3). Research:
-  reneo-docs `linux/research-2026-10-21.md`.
+- **Quick menu (tray flyout):** drawn with Direct2D in the Windows look (`keykind-win/src/flyout.rs`). It moves onto
+  the shared UI layer unchanged in look and motion (X1); on macOS and Linux the same menu takes that system's look.
+- **macOS:** the shared UI layer with AppKit window glue, the system title bar and blur; not specced in detail yet.
+- **Linux:** the shared UI layer with its own Wayland glue, solid backgrounds, look values measured on GNOME and KDE;
+  X11 after Wayland (W3 B). Typing: Keykind installs layout files by default, and an optional background service
+  ("full mode") adds every feature (pick U3). Research: reneo-docs `linux/research-2026-10-21.md`.
 
 What a UI shows is plain Rust in `keykind-core`, so every platform's UI reuses it: OSK labels and colours (the
 platform passes in its own background), and the settings window's model and description (`keykind_core::settings`:
