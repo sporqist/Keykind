@@ -63,19 +63,22 @@ two disagree and the plan doesn't say otherwise, the D behaviour wins.
 
 ## UI
 
-Native UI on every platform, decided 2026-10-04: use the platform's own controls, never imitate them. Drawing
-something ourselves is allowed only where the platform has no control for it, and is recorded here.
+Decided 2026-10-04: native UI on every platform, never imitate the platform. Changed 2026-10-21 (review picks U1
+and U4, reneo-docs `process/decisions.md`): the quick menu and the Linux UI get Keykind's own design, the same on every
+OS, because a native WinUI quick menu would cost ~67 MB more memory. Still true: never imitate a platform's look. Which
+other parts get the own design and what draws it on all three systems is open (Runde 5).
 
 - **Windows:** the OSK is Win32 + Direct2D, since there is no native keyboard control. Its frameless window draws its
-  own bar with smaller, larger, close and mode buttons; whether close should use the system caption buttons is open
-  (audit F15). The settings window is WinUI 3 through Microsoft's `windows-reactor` (a preview, pinned to an exact
+  own bar with smaller, larger, close and mode buttons; it keeps that bar (pick U6) and Keykind's teal for held keys
+  (pick U5). The settings window is WinUI 3 through Microsoft's `windows-reactor` (a preview, pinned to an exact
   version). `keykind-settings/src/reveal.rs` works around WinUI showing a black window before its first frame; drop
   it once windows-rs #4530 / microsoft-ui-xaml#10259 are fixed.
-- **Quick menu (tray flyout):** currently imitated with Direct2D (`keykind-win/src/flyout.rs`: its own switches, text
-  field, lists, animation and accessibility). To move to native UI; how (WinUI in its own process, a fallback when
-  the runtime is missing) is a decision pending on the review page (audit 2026-10-20, F1 and F8).
+- **Quick menu (tray flyout):** currently imitates Windows with Direct2D (`keykind-win/src/flyout.rs`). It gets
+  Keykind's own design, the same on every OS (pick U1); looks are on the canvas, the renderer is open (Runde 5).
 - **macOS:** AppKit, not specced yet.
-- **Linux:** native; the toolkit and the input approach are to be decided (reneo-docs `linux/research-2026-10-21.md`).
+- **Linux:** a Rust-native toolkit that draws its own controls (pick U4; which one is open). Typing: Keykind installs
+  layout files by default, and an optional background service ("full mode") adds every feature (pick U3). Research:
+  reneo-docs `linux/research-2026-10-21.md`.
 
 What a UI shows is plain Rust in `keykind-core`, so every platform's UI reuses it: OSK labels and colours (the
 platform passes in its own background), and the settings window's model and description (`keykind_core::settings`:
