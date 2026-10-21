@@ -681,7 +681,7 @@ mod window {
                     let top = StackPanel::new().orientation(Orientation::Horizontal).spacing(6.0).children((mark.symbol(), TextBlock::new().text(self.t(title)).font_size(12.0)));
                     let cell = StackPanel::new().spacing(4.0).grid_column(column as i32);
                     // Fixes only for drivers Keykind installed; otherwise the card's own button is the way forward
-                    let fix = fix.filter(|_| card_state == DriverCard::Problem);
+                    let fix = fix.filter(|_| card_state == DriverCard::Problem || status.installed_by_keykind);
                     match fix {
                         Some((label, action)) => cell.children((top, note(&detail), button(label, action, mark == Mark::Bad))),
                         None => cell.children((top, note(&detail))),

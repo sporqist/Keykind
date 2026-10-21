@@ -10,7 +10,7 @@ Keykind is written in Rust (a workspace of three crates):
 
 Build with `cargo build`, test with `cargo test`. The `file-log` feature builds the debug version `keykind_debug.exe`: after asking, it writes a log that can be shared safely in bug reports, because typed text only appears as placeholders. `cargo test -p keykind-win --features file-log` checks this.
 
-`scripts/package-rust.ps1 -Installer` builds the ZIP files and, with [Inno Setup](https://jrsoftware.org/isinfo.php) (`iscc` on the PATH), the setup. With `-NeoLayout <path>` to a checkout of the [Neo repository](https://git.neo-layout.org/neo/neo-layout), `scripts/build-drivers.ps1` builds the Windows drivers too; this needs Visual Studio with the C++ tools for x64, x86 and ARM64. The drivers are built reproducibly: the same source gives the same files.
+`scripts/package-rust.ps1 -Installer` builds the ZIP files and, with [Inno Setup](https://jrsoftware.org/isinfo.php) (`iscc` on the PATH), the setup. It also builds the Windows drivers with `scripts/build-drivers.ps1`, from a checkout of the [Neo repository](https://git.neo-layout.org/neo/neo-layout) given with `-NeoLayout <path>` (default `../neo-layout`); this needs Visual Studio with the C++ tools for x64, x86 and ARM64. Every package contains the drivers, and the build stops if one is missing. The same source and the same compiler version give the same files; another compiler version gives different files with the same layout.
 
 The ARM64 version (`-Arch arm64`) is built but not yet tested on ARM hardware.
 

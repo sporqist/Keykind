@@ -10,7 +10,7 @@ Keykind ist in Rust geschrieben (Workspace mit drei Crates):
 
 Gebaut wird mit `cargo build`, getestet mit `cargo test`. Das Feature `file-log` baut die Debugversion `keykind_debug.exe`: Nach Nachfrage schreibt sie ein Protokoll, das gefahrlos in Fehlerberichten geteilt werden kann, weil getippter Text darin nur als Platzhalter steht. `cargo test -p keykind-win --features file-log` prüft das.
 
-`scripts/package-rust.ps1 -Installer` baut die ZIP-Dateien und mit [Inno Setup](https://jrsoftware.org/isinfo.php) (`iscc` im PATH) das Setup. Mit `-NeoLayout <Pfad>` zu einem Checkout des [Neo-Repositorys](https://git.neo-layout.org/neo/neo-layout) baut `scripts/build-drivers.ps1` die Windows-Treiber mit; dafür braucht es Visual Studio mit den C++-Werkzeugen für x64, x86 und ARM64. Die Treiber werden reproduzierbar gebaut, gleicher Quelltext ergibt gleiche Dateien.
+`scripts/package-rust.ps1 -Installer` baut die ZIP-Dateien und mit [Inno Setup](https://jrsoftware.org/isinfo.php) (`iscc` im PATH) das Setup. Dazu baut `scripts/build-drivers.ps1` die Windows-Treiber, aus einem Checkout des [Neo-Repositorys](https://git.neo-layout.org/neo/neo-layout), angegeben mit `-NeoLayout <Pfad>` (Standard `../neo-layout`); dafür braucht es Visual Studio mit den C++-Werkzeugen für x64, x86 und ARM64. Jedes Paket enthält die Treiber, und der Build bricht ab, wenn einer fehlt. Gleicher Quelltext und gleiche Compiler-Version ergeben gleiche Dateien; eine andere Compiler-Version ergibt andere Dateien mit demselben Layout.
 
 Die ARM64-Version (`-Arch arm64`) wird bisher nur gebaut, nicht auf ARM-Hardware getestet.
 
