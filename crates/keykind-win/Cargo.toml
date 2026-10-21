@@ -64,4 +64,6 @@ windows = { version = "0.62", features = [
     "Win32_UI_Input_Pointer",
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
+    # Accent shades and the transparency setting (src/theme.rs)
+    "UI_ViewManagement",
 ] }

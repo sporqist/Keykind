@@ -708,7 +708,7 @@ fn palette(dark: bool, accent: &AccentShades) -> Palette {
     }
 }
 
-/// The shades of the Windows accent colour, as in Windows' AccentPalette
+/// The shades of the Windows accent colour (UISettings' AccentLight3 to AccentDark3)
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AccentShades {
     pub light3: Rgba,
