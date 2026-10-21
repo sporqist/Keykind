@@ -35,6 +35,14 @@ two disagree and the plan doesn't say otherwise, the D behaviour wins.
   `source/logging.d`. Tested with `cargo test -p keykind-win --features file-log`.
 - **License: GPL-3.0**, like the D version. Every dependency must be GPL-3.0 compatible.
 
+## Standing rules
+
+- GPL-3.0 and dependencies compatible with it only. Keykind is never sold.
+- Colours Keykind defines itself (OSK, icons, website, finger zones) are written in OKLCH. Colours of the platform
+  (accent, backgrounds, text, Acrylic and Mica tints) come from the platform at run time and are never copied.
+- Plain, human wording in every text (canvas thread 62161282): say what happens, no system phrasing, no filler.
+- UI proposals go on the canvas (link under "Streams") first; decisions are picked on the review page.
+
 ## Deliberate deviations from the D version
 
 - Native layout tables are built once per input locale (`native.rs`) instead of calling `VkKeyScanEx` and
@@ -48,19 +56,43 @@ two disagree and the plan doesn't say otherwise, the D behaviour wins.
   hanging window. Blacklist patterns use the `regex` crate (linear time) instead of D's `std.regex`.
 - Hotkeys also accept letters and digits ("Win+A"); D only accepted names of its `VKEY` enum.
 - config.json keeps the key order of config.default.json when it's written back.
-- The tray menu is built from the hook's status each time it opens, instead of patching item texts.
+- The quick menu is built from the hook's status each time it opens, instead of patching item texts.
 - OSK: the light accent for held modifiers is #057a8c instead of the design's #06889c (white labels need 4.5:1).
   The numpad is hidden by default (config.default.json, shared with D). "osk" gains optional "appearance" and
   "homeMark"; "theme" keeps its D values, the coloured ones mean finger zones.
 
 ## UI
 
-Native UI on every platform, decided 2026-10-04: on Windows, the OSK is Win32 + Direct2D and the settings window is
-WinUI 3 through Microsoft's `windows-reactor` (a preview, pinned to an exact version); macOS later gets AppKit. What a
-UI shows (OSK labels and colours, the settings model in `crates/keykind-settings/src/model.rs`) is plain Rust, so the
-macOS UI reuses it. The settings window is its own program: the key handling process never loads the WinUI
-runtime, and a crash there can't affect typing. It uses the Windows App Runtime installed with Windows
-(framework-dependent) instead of bundling it, which keeps the GPL's system library exception applicable.
+Native UI on every platform, decided 2026-10-04: use the platform's own controls, never imitate them. Drawing
+something ourselves is allowed only where the platform has no control for it, and is recorded here.
+
+- **Windows:** the OSK is Win32 + Direct2D, since there is no native keyboard control. Its frameless window draws its
+  own bar with smaller, larger, close and mode buttons; whether close should use the system caption buttons is open
+  (audit F15). The settings window is WinUI 3 through Microsoft's `windows-reactor` (a preview, pinned to an exact
+  version). `keykind-settings/src/reveal.rs` works around WinUI showing a black window before its first frame; drop
+  it once windows-rs #4530 / microsoft-ui-xaml#10259 are fixed.
+- **Quick menu (tray flyout):** currently imitated with Direct2D (`keykind-win/src/flyout.rs`: its own switches, text
+  field, lists, animation and accessibility). To move to native UI; how (WinUI in its own process, a fallback when
+  the runtime is missing) is a decision pending on the review page (audit 2026-10-20, F1 and F8).
+- **macOS:** AppKit, not specced yet.
+- **Linux:** native; the toolkit and the input approach are to be decided (reneo-docs `linux/research-2026-10-21.md`).
+
+What a UI shows is plain Rust in `keykind-core`, so every platform's UI reuses it: OSK labels and colours (the
+platform passes in its own background), and the settings window's model and description (`keykind_core::settings`:
+which settings exist, their keys, choices and ranges, the pages and the first start's steps). The settings window is
+its own program: the key handling process never loads the WinUI runtime, and a crash there can't affect typing.
+
+It needs the Windows App Runtime, which does not come with Windows: the installer checks for it and links
+Microsoft's download (`installer/keykind.iss`), and without it the settings open as config.json in an editor.
+Keykind uses the runtime framework-dependent instead of bundling it. Whether that keeps GPL-3.0's system library
+exception applicable is to check: the exception covers libraries that come with the operating system, and a runtime
+downloaded separately may not count as one.
+
+Known port task for macOS and Linux: the engine, layouts.json and the OSK use Windows set-1 scancodes as key codes
+and Windows virtual-key codes as layout actions, and the output is `SendInput` batches. They stay the canonical
+internal codes (layouts.json is shared with the D version); each platform needs mapping tables to its own key codes
+and its own output, with Windows quirks (AltGr's fake LCtrl, shortcuts through the Windows layout) behind `Platform`
+or flags.
 
 ## Streams
 
@@ -76,10 +108,12 @@ runtime, and a crash there can't affect typing. It uses the Windows App Runtime 
 | port/08 | Parity gate: all ported tests pass, one to two weeks of daily use, then Rust replaces D. Release ZIPs via `scripts/package-rust.ps1` (`Keykind_*.zip`, also a CI artifact) | in progress |
 | ui/01 | OSK, native per platform: Win32 + Direct2D (Mica, light/dark from Windows, finger zones, UI Automation per key, short layer fade) | landed |
 | ui/02 | Settings window `crates/keykind-settings`: WinUI 3 via windows-reactor, separate process, changes applied right away | landed |
-| ui/03 | Tray flyout (left click), dark tray menus | landed |
+| ui/03 | Tray quick menu (flyout design B; every click opens it, the old tray menu is gone). Imitated with Direct2D, to move to native UI (see "UI") | landed |
 | ui/04 | Auto-update (check, download, install; updates page) | landed |
-| ui/05+ | Keyboards page (per-keyboard rules), more layouts and layer modules, learning mode, layout guide (specs in reneo-docs), macOS (AppKit + Core Graphics) | specced, not started |
+| ui/05+ | Keyboards page (per-keyboard rules), more layouts and layer modules, learning mode, layout guide (specs in reneo-docs) | specced, not started |
+| ui/mac | macOS: AppKit, input, OSK, tray, permissions, packaging | not specced |
+| ui/linux | Linux: native toolkit, input (Wayland and X11), OSK window, tray, packaging (research: reneo-docs `linux/research-2026-10-21.md`) | not specced |
 | ui/icon | A proper new program icon (today the tray tile, design A, stands in: res/keykind.ico). References in the Neo repository's `grafik/logos` (CC-BY-SA 3.0, attribution required): a gradient from Neo teal #06889c (our accent's origin) to #4aa44a with the white wordmark as one flowing line, matching icons for Bone and NeoQwertz. Ours should nod to that look without passing as the official Neo icon; the family icons could appear in the layout list, credited | not started |
 
-Designs: [ReNeo UI designs](https://claude.ai/artifact/Nj2wCtn5fpKUXZLveUTv4g) (approved: icon A, menu flyout C,
-OSK Fluent light/dark with finger zones and numpad toggle, settings window).
+Designs: [ReNeo UI designs](https://claude.ai/artifact/Nj2wCtn5fpKUXZLveUTv4g) (approved: icon A, quick menu B,
+OSK Fluent light/dark with finger zones and numpad toggle, settings window, update notification).
