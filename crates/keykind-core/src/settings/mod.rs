@@ -1,18 +1,24 @@
-//! The settings shown in the window, read from and written to config.json.
+//! The settings shown in the settings window, read from and written to config.json.
 //!
-//! Plain Rust without WinUI, so it can be tested and later shared with the macOS settings window. Like Keykind itself,
+//! Shared by every platform's settings window: which settings exist and how they are grouped ([`pages`]), the first
+//! start's steps ([`onboarding`]) and reading and saving them (here). Each window only draws them. Like Keykind itself,
 //! it works on config.default.json with the user's config.json merged on top, and writes the combination back. Every
 //! change is checked with Keykind's own rules first ([`Config::from_json`]), so the window never writes a config.json
 //! that Keykind would refuse.
 
+pub mod onboarding;
+pub mod pages;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use keykind_core::config::{self, Config};
-use keykind_core::keysym::Keysyms;
-use keykind_core::localization::Language;
-use keykind_core::user_layouts;
 use serde_json::Value;
+
+use crate::config::{self, Config};
+use crate::keysym::Keysyms;
+use crate::localization::Language;
+use crate::user_layouts;
+use pages::Setting;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LayoutInfo {
@@ -106,6 +112,21 @@ impl Settings {
 
     pub fn string(&self, pointer: &str) -> &str {
         self.value(pointer).as_str().unwrap_or_default()
+    }
+
+    /// Whether a toggle setting is on
+    pub fn is_on(&self, setting: &Setting) -> bool {
+        setting.is_on(self.value(setting.pointer))
+    }
+
+    /// The current choice of a choice setting
+    pub fn choice(&self, setting: &Setting) -> Option<usize> {
+        setting.choice_of(self.value(setting.pointer))
+    }
+
+    /// The number a number setting shows
+    pub fn number(&self, setting: &Setting) -> f64 {
+        setting.shown_number(self.value(setting.pointer))
     }
 
     pub fn standalone_layout(&self) -> Option<usize> {
@@ -213,7 +234,7 @@ mod tests {
         let config = config::load(&dir, None).unwrap().config;
         assert!(!config.auto_numlock);
         assert_eq!(config.standalone_layout, "Neo");
-        assert_eq!(config.osk.options.home_mark, keykind_core::osk::HomeMark::Ring);
+        assert_eq!(config.osk.options.home_mark, crate::osk::HomeMark::Ring);
         assert_eq!(config.hotkeys.toggle_osk.map(|h| h.vk), Some(0x7B));
         assert!(config.blacklist[0].is_match("Remote Desktop Connection"));
 
@@ -254,6 +275,71 @@ mod tests {
         assert!(settings.blacklist().is_empty());
         assert_eq!(fs::read_to_string(dir.join("config.default.json")).unwrap(), before);
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn every_setting_on_every_page_can_be_set_and_read_back() {
+        use pages::{Entry, Kind, Page};
+        let dir = program_folder("pages");
+        let mut settings = Settings::load(&dir, None).unwrap();
+        let all: Vec<Setting> = Page::ALL.iter().flat_map(|page| page.entries()).filter_map(|entry| match entry {
+            Entry::Setting(setting) => Some(*setting),
+            _ => None,
+        }).collect();
+        assert_eq!(all.len(), 23);
+        for setting in all {
+            let key = setting.key;
+            match setting.kind {
+                Kind::Toggle(_) => {
+                    for on in [true, false, true] {
+                        settings.set(setting.pointer, setting.toggled(on)).unwrap_or_else(|e| panic!("{key}: {e}"));
+                        assert_eq!(settings.is_on(&setting), on, "{key}");
+                    }
+                }
+                Kind::Choice { choices, default, .. } => {
+                    assert!(settings.choice(&setting).is_some() || default.is_none(), "{key}: the default config has no known choice");
+                    for i in 0..choices.len() {
+                        settings.set(setting.pointer, setting.chosen(i).unwrap()).unwrap_or_else(|e| panic!("{key}: {e}"));
+                        assert_eq!(settings.choice(&setting), Some(i), "{key}");
+                    }
+                    assert_eq!(setting.choice_labels(Language::English).len(), choices.len());
+                }
+                Kind::Number { min, max, .. } => {
+                    for shown in [min, max, (min + max) / 2.0] {
+                        let value = setting.number(shown).unwrap();
+                        settings.set(setting.pointer, value).unwrap_or_else(|e| panic!("{key}: {e}"));
+                        assert!((settings.number(&setting) - shown).abs() <= 5.0, "{key}: {shown}");
+                    }
+                    assert_eq!(setting.number(f64::NAN), None);
+                    assert_eq!(setting.number(max + 1000.0), setting.number(max));
+                }
+                Kind::Hotkey => {
+                    settings.set(setting.pointer, setting.hotkey(" Ctrl+Alt+F11 ")).unwrap_or_else(|e| panic!("{key}: {e}"));
+                    assert_eq!(settings.string(setting.pointer), "Ctrl+Alt+F11");
+                    settings.set(setting.pointer, setting.hotkey("  ")).unwrap();
+                    assert!(settings.value(setting.pointer).is_null());
+                }
+            }
+        }
+        // The opacity is shown in percent on steps of 5 and stored as a fraction
+        let opacity = Page::Osk.entries().iter().find_map(|entry| match entry {
+            Entry::Setting(setting) if setting.key == "opacity" => Some(*setting),
+            _ => None,
+        }).unwrap();
+        assert_eq!(opacity.number(73.0), Some(Value::from(0.75)));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn onboarding_steps_go_forward_and_back() {
+        use onboarding::Step;
+        let mut step = Step::Layout;
+        for number in 1..=Step::COUNT {
+            assert_eq!(step.number(), number);
+            step = step.next();
+        }
+        assert_eq!(step, Step::Try);
+        assert_eq!(Step::Try.back().back().back().back(), Step::Layout);
     }
 
     #[test]

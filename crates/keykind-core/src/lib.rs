@@ -14,5 +14,6 @@ pub mod localization;
 pub mod native_layout;
 pub mod osk;
 pub mod recorder;
+pub mod settings;
 pub mod update;
 pub mod user_layouts;

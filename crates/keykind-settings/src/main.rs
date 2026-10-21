@@ -6,7 +6,6 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod model;
 #[cfg(windows)]
 mod drivers;
 #[cfg(windows)]
@@ -43,11 +42,9 @@ mod window {
 
     use crate::drivers::{self, Action};
     use crate::updates;
-    use crate::model::{LayoutInfo, Settings};
     use keykind_core::driver::{DriverStatus, FileState};
-
-    const SOURCE_URL: &str = "https://github.com/sporqist/Keykind";
-    const NEO_URL: &str = "https://neo-layout.org";
+    use keykind_core::settings::pages::{Command, DriverCard, Entry, Kind, Page, Setting, HOTKEYS};
+    use keykind_core::settings::{LayoutInfo, Settings};
 
     pub fn run() {
         let data_dir = match data_dir() {
@@ -127,73 +124,20 @@ mod window {
 
     // ─── Component ─────────────────────────────────────────────────────────────
 
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    enum Page {
-        General,
-        Layouts,
-        Osk,
-        Hotkeys,
-        Blacklist,
-        OneHanded,
-        Security,
-        Updates,
-        About,
-    }
-
-    impl Page {
-        const ALL: [Page; 9] =
-            [Page::General, Page::Layouts, Page::Osk, Page::Hotkeys, Page::Blacklist, Page::OneHanded, Page::Security, Page::Updates, Page::About];
-
-        fn tag(self) -> &'static str {
-            match self {
-                Page::General => "general",
-                Page::Layouts => "layouts",
-                Page::Osk => "osk",
-                Page::Hotkeys => "hotkeys",
-                Page::Blacklist => "blacklist",
-                Page::OneHanded => "onehanded",
-                Page::Security => "security",
-                Page::Updates => "updates",
-                Page::About => "about",
-            }
-        }
-
-        fn title(self) -> Text {
-            match self {
-                Page::General => Text::NavGeneral,
-                Page::Layouts => Text::NavLayouts,
-                Page::Osk => Text::NavOsk,
-                Page::Hotkeys => Text::NavHotkeys,
-                Page::Blacklist => Text::NavBlacklist,
-                Page::OneHanded => Text::NavOneHanded,
-                Page::Security => Text::NavSecurity,
-                Page::Updates => Text::NavUpdates,
-                Page::About => Text::NavAbout,
-            }
-        }
-
-        fn icon(self) -> Symbol {
-            match self {
-                Page::General => Symbol::Setting,
-                Page::Layouts => Symbol::Globe,
-                Page::Osk => Symbol::Keyboard,
-                Page::Hotkeys => Symbol::Character,
-                Page::Blacklist => Symbol::BlockContact,
-                Page::OneHanded => Symbol::TouchPointer,
-                Page::Security => Symbol::Permissions,
-                Page::Updates => Symbol::Download,
-                Page::About => Symbol::Help,
-            }
+    /// The page's icon in the navigation
+    fn icon(page: Page) -> Symbol {
+        match page {
+            Page::General => Symbol::Setting,
+            Page::Layouts => Symbol::Globe,
+            Page::Osk => Symbol::Keyboard,
+            Page::Hotkeys => Symbol::Character,
+            Page::Blacklist => Symbol::BlockContact,
+            Page::OneHanded => Symbol::TouchPointer,
+            Page::Security => Symbol::Permissions,
+            Page::Updates => Symbol::Download,
+            Page::About => Symbol::Help,
         }
     }
-
-    /// The three configurable hotkeys: config.json key and label
-    const HOTKEYS: [(&str, Text); 4] = [
-        ("/hotkeys/toggleActivation", Text::SettingsHotkeyActivation),
-        ("/hotkeys/toggleOSK", Text::SettingsHotkeyOsk),
-        ("/hotkeys/toggleOskEvade", Text::SettingsHotkeyOskEvade),
-        ("/hotkeys/toggleOneHandedMode", Text::SettingsHotkeyOneHanded),
-    ];
 
     #[derive(Clone)]
     enum Message {
@@ -284,14 +228,14 @@ mod window {
             let appdata = std::env::var_os("APPDATA").map(PathBuf::from);
             let settings = Settings::load(data_dir, appdata.as_deref());
             let update_status = settings.as_ref().map(|s| updates::load(&update_state(s))).unwrap_or_default();
-            let hotkeys = HOTKEYS.map(|(pointer, _)| settings.as_ref().map(|s| s.string(pointer).to_string()).unwrap_or_default());
+            let hotkeys = HOTKEYS.map(|hotkey| settings.as_ref().map(|s| s.string(hotkey.pointer).to_string()).unwrap_or_default());
             SettingsWindow {
                 settings,
                 // "--page layouts" opens a page directly (the tray could use it, and it makes screenshots easy)
                 page: std::env::args()
                     .skip_while(|arg| arg != "--page")
                     .nth(1)
-                    .and_then(|tag| Page::ALL.into_iter().find(|page| page.tag() == tag))
+                    .and_then(|tag| Page::by_tag(&tag))
                     .unwrap_or(Page::General),
                 error: None,
                 applied: None,
@@ -356,7 +300,7 @@ mod window {
                     };
                 }
                 Message::Navigate(tag) => {
-                    if let Some(page) = Page::ALL.into_iter().find(|page| Some(page.tag()) == tag.as_deref()) {
+                    if let Some(page) = tag.as_deref().and_then(Page::by_tag) {
                         self.page = page;
                     }
                 }
@@ -369,10 +313,10 @@ mod window {
                 Message::Layout(None) => {}
                 Message::Hotkey(i, typed) => {
                     // Saved as soon as it's valid; empty means no hotkey
-                    let value = if typed.trim().is_empty() { Value::Null } else { Value::String(typed.trim().to_string()) };
+                    let value = HOTKEYS[i].hotkey(&typed);
                     self.hotkeys[i] = typed;
                     let Ok(settings) = &mut self.settings else { return };
-                    match settings.set(HOTKEYS[i].0, value) {
+                    match settings.set(HOTKEYS[i].pointer, value) {
                         Ok(changed) => {
                             self.hotkey_errors[i] = None;
                             if changed {
@@ -405,7 +349,7 @@ mod window {
                 Message::ReloadConfig => {
                     let Some(dir) = self.settings.as_ref().ok().and_then(|s| s.path().parent().map(Path::to_path_buf)) else { return };
                     self.settings = Settings::load(&dir, None);
-                    self.hotkeys = HOTKEYS.map(|(pointer, _)| self.settings.as_ref().map(|s| s.string(pointer).to_string()).unwrap_or_default());
+                    self.hotkeys = HOTKEYS.map(|hotkey| self.settings.as_ref().map(|s| s.string(hotkey.pointer).to_string()).unwrap_or_default());
                     self.hotkey_errors = [None, None, None, None];
                     if let Err(e) = &self.settings {
                         self.error = Some(e.clone());
@@ -443,7 +387,7 @@ mod window {
                 .map(|page| {
                     let item = NavigationViewItem::new().tag(page.tag()).is_selected(page == self.page).slots([
                         SlotView::new(NavigationViewItemSlot::Content, TextBlock::new().text(self.t(page.title()))),
-                        SlotView::new(NavigationViewItemSlot::Icon, SymbolIcon::new().symbol(page.icon())),
+                        SlotView::new(NavigationViewItemSlot::Icon, SymbolIcon::new().symbol(icon(page))),
                     ]);
                     KeyedView::new(page.tag(), item)
                 })
@@ -479,17 +423,9 @@ mod window {
                     if let Some(e) = &self.error {
                         rows.push(("error".into(), info_bar(&self.t(Text::SettingsRefused), e, InfoBarSeverity::Error)));
                     }
-                    rows.extend(match self.page {
-                        Page::General => self.general(settings, context),
-                        Page::Layouts => self.layouts(settings, context),
-                        Page::Osk => self.osk(settings, context),
-                        Page::Hotkeys => self.hotkey_page(context),
-                        Page::Blacklist => self.blacklist(settings, context),
-                        Page::OneHanded => self.one_handed(context),
-                        Page::Security => self.security(settings, context),
-                        Page::Updates => self.updates(settings, context),
-                        Page::About => self.about(context),
-                    });
+                    for (i, entry) in self.page.entries().iter().enumerate() {
+                        rows.extend(self.entry(i, entry, settings, context));
+                    }
                     if let Some(applied) = self.applied {
                         let path = settings.path().display().to_string();
                         let status = text(self.language(), if applied { Text::SettingsApplied } else { Text::SettingsSavedNotRunning }, &[&path]);
@@ -500,39 +436,106 @@ mod window {
             ScrollView::new().content(StackPanel::new().spacing(6.0).margin(Thickness::from(28.0)).max_width(900.0).keyed_children(rows))
         }
 
-        fn general(&self, settings: &Settings, context: &mut ViewContext<Self>) -> Rows {
-            let config = settings.config();
-            let mode = RadioButtons::new()
-                .items_source([self.t(Text::SettingsModeStandalone), self.t(Text::SettingsModeExtension)])
-                .selected_index(if config.standalone_mode { 0 } else { 1 })
-                .on_selection_changed(context.callback(|i: Option<usize>| Message::Set("/standaloneMode", Value::Bool(i == Some(0)))));
-            let layout = ComboBox::new()
-                .items_source(settings.layouts.iter().map(|layout| layout.name.clone()).collect::<Vec<_>>())
-                .selected_index(settings.standalone_layout())
-                .is_enabled(config.standalone_mode)
-                .on_selection_changed(context.callback(Message::Layout));
-            let language = choice(
-                context,
-                "/language",
-                &[("german", "Deutsch".to_string()), ("english", "English".to_string())],
-                settings.string("/language"),
-            );
-            vec![
-                ("mode".into(), card(StackPanel::new().spacing(8.0).children((TextBlock::new().text(self.t(Text::SettingsMode)).font_weight(FontWeight::SEMI_BOLD), mode)))),
-                ("layout".into(), setting_row(&self.t(Text::SettingsLayout), &self.t(Text::SettingsLayoutNote), layout)),
-                ("language".into(), setting_row(&self.t(Text::SettingsLanguage), &self.t(Text::SettingsLanguageNote), language)),
-                ("mod4".into(), self.toggle(context, settings, "/enableMod4Lock", Text::SettingsMod4Lock, Text::SettingsMod4LockNote)),
-                ("numlock".into(), self.toggle(context, settings, "/autoNumlock", Text::SettingsAutoNumlock, Text::SettingsAutoNumlockNote)),
-                ("filter".into(), self.toggle(context, settings, "/filterNeoModifiers", Text::SettingsFilterNeo, Text::SettingsFilterNeoNote)),
-            ]
+        /// The rows of one entry of the page's description (keykind_core::settings::pages)
+        fn entry(&self, i: usize, entry: &Entry, settings: &Settings, context: &mut ViewContext<Self>) -> Rows {
+            match *entry {
+                Entry::Setting(setting) => vec![(setting.key.into(), self.setting(setting, settings, context))],
+                Entry::Intro(id) => vec![(format!("intro-{i}"), note(&self.t(id)).into())],
+                Entry::Explanation(id) => vec![(format!("explanation-{i}"), card(note(&self.t(id))))],
+                Entry::StandaloneLayout => {
+                    let layout = ComboBox::new()
+                        .items_source(settings.layouts.iter().map(|layout| layout.name.clone()).collect::<Vec<_>>())
+                        .selected_index(settings.standalone_layout())
+                        .is_enabled(settings.config().standalone_mode)
+                        .on_selection_changed(context.callback(Message::Layout));
+                    vec![("layout".into(), setting_row(&self.t(Text::SettingsLayout), &self.t(Text::SettingsLayoutNote), layout))]
+                }
+                Entry::LayoutCards => self.layouts(settings, context),
+                Entry::Blacklist => self.blacklist(settings, context),
+                Entry::UpdateStatus => self.update_status(context),
+                Entry::Version => {
+                    let version = match option_env!("KEYKIND_VERSION") {
+                        Some(version) if !version.is_empty() => text(self.language(), Text::SettingsVersion, &[&version]),
+                        _ => self.t(Text::MenuDevelopmentVersion),
+                    };
+                    let lines = StackPanel::new().spacing(4.0).children((TextBlock::new().text(version).font_weight(FontWeight::SEMI_BOLD), note(&self.t(Text::SettingsLicense))));
+                    vec![("version".into(), card(lines))]
+                }
+                Entry::Command { command, label, row } => {
+                    let message = match command {
+                        Command::OpenConfig => Message::OpenConfig,
+                        Command::ReloadConfig => Message::ReloadConfig,
+                        Command::OpenLogFolder => Message::OpenLogFolder,
+                        Command::SaveKeyRecord => Message::SaveKeyRecord,
+                        Command::OpenSource | Command::OpenNeoWebsite => Message::OpenWebsite(command.url().unwrap_or_default()),
+                    };
+                    let view = match row {
+                        Some((title, detail)) => setting_row(&self.t(title), &self.t(detail), Button::new().on_click(context.message(message)).content(self.t(label))),
+                        None => HyperlinkButton::new().on_click(context.message(message)).content(self.t(label)),
+                    };
+                    vec![(format!("command-{i}"), view)]
+                }
+            }
+        }
+
+        /// One setting with the WinUI control for its kind
+        fn setting(&self, setting: Setting, settings: &Settings, context: &mut ViewContext<Self>) -> View {
+            let (title, detail) = (self.t(setting.title), setting.note.map(|id| self.t(id)).unwrap_or_default());
+            let pointer = setting.pointer;
+            match setting.kind {
+                Kind::Toggle(_) => {
+                    let toggle = ToggleSwitch::new().is_on(settings.is_on(&setting)).on_toggled(context.callback(move |on: bool| Message::Set(pointer, setting.toggled(on))));
+                    setting_row(&title, &detail, toggle)
+                }
+                Kind::Choice { all_visible: true, .. } => {
+                    let radios = RadioButtons::new()
+                        .items_source(setting.choice_labels(self.language()))
+                        .selected_index(settings.choice(&setting))
+                        .on_selection_changed(context.callback(move |i: Option<usize>| set_or_nothing(pointer, i.and_then(|i| setting.chosen(i)))));
+                    card(StackPanel::new().spacing(8.0).children((TextBlock::new().text(title).font_weight(FontWeight::SEMI_BOLD), radios)))
+                }
+                Kind::Choice { .. } => {
+                    let list = ComboBox::new()
+                        .items_source(setting.choice_labels(self.language()))
+                        .selected_index(settings.choice(&setting))
+                        .on_selection_changed(context.callback(move |i: Option<usize>| set_or_nothing(pointer, i.and_then(|i| setting.chosen(i)))));
+                    setting_row(&title, &detail, list)
+                }
+                // A share reads best on a slider, a count in a number field
+                Kind::Number { min, max, step, percent: true } => {
+                    let slider = Slider::new()
+                        .minimum(min)
+                        .maximum(max)
+                        .step_frequency(step)
+                        .value(settings.number(&setting))
+                        .width(200.0)
+                        .on_value_changed(context.callback(move |shown: f64| set_or_nothing(pointer, setting.number(shown))));
+                    setting_row(&title, &detail, slider)
+                }
+                Kind::Number { min, max, .. } => {
+                    let field = NumberBox::new()
+                        .minimum(min)
+                        .maximum(max)
+                        .value(settings.number(&setting))
+                        .width(120.0)
+                        .on_value_changed(context.callback(move |shown: Option<f64>| set_or_nothing(pointer, shown.and_then(|shown| setting.number(shown)))));
+                    setting_row(&title, &detail, field)
+                }
+                Kind::Hotkey => {
+                    let i = HOTKEYS.iter().position(|hotkey| hotkey.pointer == pointer).unwrap_or(0);
+                    let field = TextBox::new()
+                        .text(self.hotkeys[i].clone())
+                        .placeholder_text("Ctrl+Alt+F12")
+                        .width(220.0)
+                        .on_text_changed(context.callback(move |typed: String| Message::Hotkey(i, typed)));
+                    setting_row(&title, self.hotkey_errors[i].as_deref().unwrap_or_default(), field)
+                }
+            }
         }
 
         /// The layouts, each with its native driver's checks (approved design: driver management on this page)
         fn layouts(&self, settings: &Settings, context: &mut ViewContext<Self>) -> Rows {
-            let mut rows: Rows = vec![
-                ("intro".into(), note(&self.t(Text::SettingsLayoutsIntro)).into()),
-                ("driverintro".into(), note(&self.t(Text::DriverIntro)).into()),
-            ];
+            let mut rows: Rows = Vec::new();
             if let Some(error) = &settings.own_error {
                 rows.push(("ownerror".into(), info_bar("", &text(self.language(), Text::OwnLayoutsBroken, &[error]), InfoBarSeverity::Warning)));
                 rows.push((
@@ -554,35 +557,9 @@ mod window {
             rows
         }
 
-        /// Variant B of the approved design: how often to look, what to do with a new version, and the status
-        fn updates(&self, settings: &Settings, context: &mut ViewContext<Self>) -> Rows {
-            let config = settings.config();
-            let check = choice(
-                context,
-                "/updates/check",
-                &[
-                    ("never", self.t(Text::SettingsCheckNever)),
-                    ("daily", self.t(Text::SettingsCheckDaily)),
-                    ("weekly", self.t(Text::SettingsCheckWeekly)),
-                    ("monthly", self.t(Text::SettingsCheckMonthly)),
-                ],
-                config.update_check.name(),
-            );
-            let action = choice(
-                context,
-                "/updates/action",
-                &[
-                    ("notify", self.t(Text::SettingsActionNotify)),
-                    ("download", self.t(Text::SettingsActionDownload)),
-                    ("installAtNextStart", self.t(Text::SettingsActionNextStart)),
-                    ("installNow", self.t(Text::SettingsActionNow)),
-                ],
-                config.update_action.name(),
-            );
-            let mut rows: Rows = vec![
-                ("check".into(), setting_row(&self.t(Text::SettingsUpdateCheck), &self.t(Text::SettingsUpdateCheckNote), check)),
-                ("action".into(), setting_row(&self.t(Text::SettingsUpdateAction), &self.t(Text::SettingsUpdateActionNote), action)),
-            ];
+        /// The update status under the two choices of variant B of the approved design
+        fn update_status(&self, context: &mut ViewContext<Self>) -> Rows {
+            let mut rows: Rows = Vec::new();
             if let Some(e) = &self.update_error {
                 rows.push(("updateerror".into(), info_bar(&self.t(Text::DriverFailed), e, InfoBarSeverity::Error)));
             }
@@ -638,14 +615,14 @@ mod window {
                 return card(Grid::new().columns([GridLength::STAR, GridLength::Auto]).column_spacing(16.0).children((labels, state)));
             };
             let file = status.spec.file;
-            let card_state = CardState::of(status);
+            let card_state = DriverCard::of(status);
             let (mark, state_text) = match card_state {
-                CardState::NotInstalled => (Mark::Off, Text::DriverStateNone),
-                CardState::Leftover => (Mark::Warn, Text::DriverStateLeftover),
-                CardState::Other => (Mark::Warn, Text::DriverStateOther),
-                CardState::Problem => (Mark::Bad, Text::DriverStateProblem),
-                CardState::Installed => (Mark::Ok, Text::DriverStateInstalled),
-                CardState::Active => (Mark::Ok, Text::DriverStateActive),
+                DriverCard::NotInstalled => (Mark::Off, Text::DriverStateNone),
+                DriverCard::Leftover => (Mark::Warn, Text::DriverStateLeftover),
+                DriverCard::Other => (Mark::Warn, Text::DriverStateOther),
+                DriverCard::Problem => (Mark::Bad, Text::DriverStateProblem),
+                DriverCard::Installed => (Mark::Ok, Text::DriverStateInstalled),
+                DriverCard::Active => (Mark::Ok, Text::DriverStateActive),
             };
             let button = |label: Text, action: Action, accent: bool| {
                 let button = Button::new().is_enabled(!self.driver_busy).on_click(context.message(Message::Driver(action)));
@@ -653,8 +630,8 @@ mod window {
                 button.content(self.t(label))
             };
             let action = match card_state {
-                CardState::NotInstalled | CardState::Leftover => Some(button(Text::DriverInstall, Action::Install(file, false), true)),
-                CardState::Other => Some(button(Text::DriverReplace, Action::Install(file, true), false)),
+                DriverCard::NotInstalled | DriverCard::Leftover => Some(button(Text::DriverInstall, Action::Install(file, false), true)),
+                DriverCard::Other => Some(button(Text::DriverReplace, Action::Install(file, true), false)),
                 _ if status.installed_by_keykind => Some(button(Text::DriverRemove, Action::Remove(file), false)),
                 _ => None,
             };
@@ -664,7 +641,7 @@ mod window {
                 None => right.children((chip(mark, &self.t(state_text)),)),
             };
             let header = Grid::new().columns([GridLength::STAR, GridLength::Auto]).column_spacing(16.0).children((labels, right));
-            if card_state == CardState::NotInstalled {
+            if card_state == DriverCard::NotInstalled {
                 return card(header);
             }
 
@@ -696,7 +673,7 @@ mod window {
                     let top = StackPanel::new().orientation(Orientation::Horizontal).spacing(6.0).children((mark.symbol(), TextBlock::new().text(self.t(title)).font_size(12.0)));
                     let cell = StackPanel::new().spacing(4.0).grid_column(column as i32);
                     // Fixes only for drivers Keykind installed; otherwise the card's own button is the way forward
-                    let fix = fix.filter(|_| card_state == CardState::Problem);
+                    let fix = fix.filter(|_| card_state == DriverCard::Problem);
                     match fix {
                         Some((label, action)) => cell.children((top, note(&detail), button(label, action, mark == Mark::Bad))),
                         None => cell.children((top, note(&detail))),
@@ -708,88 +685,9 @@ mod window {
             card(StackPanel::new().spacing(12.0).children((header, matrix)))
         }
 
-        fn osk(&self, settings: &Settings, context: &mut ViewContext<Self>) -> Rows {
-            let options = &settings.config().osk.options;
-            let appearance = choice(
-                context,
-                "/osk/appearance",
-                &[
-                    ("system", self.t(Text::SettingsAppearanceSystem)),
-                    ("light", self.t(Text::SettingsAppearanceLight)),
-                    ("dark", self.t(Text::SettingsAppearanceDark)),
-                ],
-                match settings.string("/osk/appearance") {
-                    "" => "system",
-                    other => other,
-                },
-            );
-            // The D version knows only these theme names: the coloured ones mean finger zones
-            let zones = ToggleSwitch::new().is_on(options.finger_zones).on_toggled(
-                context.callback(|on: bool| Message::Set("/osk/theme", Value::String(if on { "ColorClassic" } else { "Grey" }.into()))),
-            );
-            let mark = choice(
-                context,
-                "/osk/homeMark",
-                &[
-                    ("nub", self.t(Text::SettingsHomeMarkNub)),
-                    ("bar", self.t(Text::SettingsHomeMarkBar)),
-                    ("ring", self.t(Text::SettingsHomeMarkRing)),
-                    ("underline", self.t(Text::SettingsHomeMarkUnderline)),
-                ],
-                match settings.string("/osk/homeMark") {
-                    "" => "nub",
-                    other => other,
-                },
-            );
-            let shape = choice(
-                context,
-                "/osk/layout",
-                &[("iso", self.t(Text::SettingsShapeIso)), ("ansi", self.t(Text::SettingsShapeAnsi))],
-                if options.iso { "iso" } else { "ansi" },
-            );
-            let names = choice(
-                context,
-                "/osk/modifierNames",
-                &[("standard", self.t(Text::SettingsModifierNamesStandard)), ("three", self.t(Text::SettingsModifierNamesThree))],
-                if options.three_modifier_names { "three" } else { "standard" },
-            );
-            // Percent on the slider, a fraction in config.json
-            let opacity = Slider::new()
-                .minimum(f64::from(keykind_core::config::MIN_OSK_OPACITY) * 100.0)
-                .maximum(100.0)
-                .step_frequency(5.0)
-                .value((f64::from(settings.config().osk.opacity) * 100.0).round())
-                .width(200.0)
-                .on_value_changed(context.callback(|percent: f64| Message::Set("/osk/opacity", Value::from((percent / 5.0).round() * 5.0 / 100.0))));
-            vec![
-                ("appearance".into(), setting_row(&self.t(Text::SettingsAppearance), "", appearance)),
-                ("zones".into(), setting_row(&self.t(Text::SettingsFingerZones), &self.t(Text::SettingsFingerZonesNote), zones)),
-                ("mark".into(), setting_row(&self.t(Text::SettingsHomeMark), &self.t(Text::SettingsHomeMarkNote), mark)),
-                ("numpad".into(), self.toggle(context, settings, "/osk/numpad", Text::SettingsNumpad, Text::SettingsNumpad)),
-                ("numberrow".into(), self.toggle(context, settings, "/osk/numberRow", Text::SettingsNumberRow, Text::SettingsNumberRow)),
-                ("shape".into(), setting_row(&self.t(Text::SettingsKeyboardShape), "", shape)),
-                ("ortho".into(), self.toggle(context, settings, "/osk/ortholinear", Text::SettingsOrtholinear, Text::SettingsOrtholinearNote)),
-                ("opacity".into(), setting_row(&self.t(Text::SettingsOskOpacity), &self.t(Text::SettingsOskOpacityNote), opacity)),
-                ("names".into(), setting_row(&self.t(Text::SettingsModifierNames), "", names)),
-            ]
-        }
-
-        fn hotkey_page(&self, context: &mut ViewContext<Self>) -> Rows {
-            let mut rows: Rows = vec![("intro".into(), note(&self.t(Text::SettingsHotkeysIntro)).into())];
-            for (i, (_, label)) in HOTKEYS.iter().enumerate() {
-                let field = TextBox::new()
-                    .text(self.hotkeys[i].clone())
-                    .placeholder_text("Ctrl+Alt+F12")
-                    .width(220.0)
-                    .on_text_changed(context.callback(move |typed: String| Message::Hotkey(i, typed)));
-                let detail = self.hotkey_errors[i].clone().unwrap_or_default();
-                rows.push((format!("hotkey-{i}"), setting_row(&self.t(*label), &detail, field)));
-            }
-            rows
-        }
-
+        /// The patterns with a button each to remove them, and a field to add one
         fn blacklist(&self, settings: &Settings, context: &mut ViewContext<Self>) -> Rows {
-            let mut rows: Rows = vec![("intro".into(), note(&self.t(Text::SettingsBlacklistIntro)).into())];
+            let mut rows: Rows = Vec::new();
             let entries = settings.blacklist();
             if entries.is_empty() {
                 rows.push(("empty".into(), card(TextBlock::new().text(self.t(Text::SettingsBlacklistEmpty)))));
@@ -807,68 +705,6 @@ mod window {
             rows.push(("add".into(), card(StackPanel::new().orientation(Orientation::Horizontal).spacing(8.0).children((field, add)))));
             rows
         }
-
-        fn one_handed(&self, context: &mut ViewContext<Self>) -> Rows {
-            vec![
-                ("intro".into(), card(note(&self.t(Text::SettingsOneHandedIntro)))),
-                ("config".into(), HyperlinkButton::new().on_click(context.message(Message::OpenConfig)).content(self.t(Text::SettingsOpenConfig))),
-            ]
-        }
-
-        fn security(&self, settings: &Settings, context: &mut ViewContext<Self>) -> Rows {
-            let days = NumberBox::new()
-                .minimum(1.0)
-                .maximum(365.0)
-                .value(f64::from(settings.config().debug_log_retention_days))
-                .width(120.0)
-                .on_value_changed(context.callback(|days: Option<f64>| match days {
-                    Some(days) if days.is_finite() => Message::Set("/debugLogRetentionDays", Value::from(days.round().clamp(1.0, 365.0) as u64)),
-                    _ => Message::Navigate(None),
-                }));
-            vec![
-                (
-                    "renderer".into(),
-                    setting_row(
-                        &self.t(Text::SettingsGpuRender),
-                        &self.t(Text::SettingsGpuRenderNote),
-                        ToggleSwitch::new().is_on(settings.string("/renderer").eq_ignore_ascii_case("hardware")).on_toggled(context.callback(|on: bool| {
-                            Message::Set("/renderer", Value::String(if on { "hardware" } else { "software" }.into()))
-                        })),
-                    ),
-                ),
-                ("warn".into(), self.toggle(context, settings, "/warnUnprotectedInstallation", Text::SettingsWarnUnprotected, Text::SettingsWarnUnprotectedNote)),
-                ("days".into(), setting_row(&self.t(Text::SettingsLogRetention), &self.t(Text::SettingsLogRetentionNote), days)),
-                ("logs".into(), HyperlinkButton::new().on_click(context.message(Message::OpenLogFolder)).content(self.t(Text::SettingsOpenLogFolder))),
-                (
-                    "record".into(),
-                    setting_row(
-                        &self.t(Text::SettingsKeyRecord),
-                        &self.t(Text::SettingsKeyRecordNote),
-                        Button::new().on_click(context.message(Message::SaveKeyRecord)).content(self.t(Text::SettingsKeyRecordSave)),
-                    ),
-                ),
-            ]
-        }
-
-        fn about(&self, context: &mut ViewContext<Self>) -> Rows {
-            let version = match option_env!("KEYKIND_VERSION") {
-                Some(version) if !version.is_empty() => text(self.language(), Text::SettingsVersion, &[&version]),
-                _ => self.t(Text::MenuDevelopmentVersion),
-            };
-            vec![
-                ("version".into(), card(StackPanel::new().spacing(4.0).children((TextBlock::new().text(version).font_weight(FontWeight::SEMI_BOLD), note(&self.t(Text::SettingsLicense)))))),
-                ("source".into(), HyperlinkButton::new().on_click(context.message(Message::OpenWebsite(SOURCE_URL))).content(self.t(Text::SettingsSource))),
-                ("neo".into(), HyperlinkButton::new().on_click(context.message(Message::OpenWebsite(NEO_URL))).content(self.t(Text::SettingsNeoWebsite))),
-                ("config".into(), HyperlinkButton::new().on_click(context.message(Message::OpenConfig)).content(self.t(Text::SettingsOpenConfig))),
-                ("reload".into(), HyperlinkButton::new().on_click(context.message(Message::ReloadConfig)).content(self.t(Text::SettingsReload))),
-            ]
-        }
-
-        fn toggle(&self, context: &mut ViewContext<Self>, settings: &Settings, pointer: &'static str, title: Text, detail: Text) -> View {
-            let toggle = ToggleSwitch::new().is_on(settings.flag(pointer)).on_toggled(context.callback(move |on: bool| Message::Set(pointer, Value::Bool(on))));
-            let detail = if detail == title { String::new() } else { self.t(detail) };
-            setting_row(&self.t(title), &detail, toggle)
-        }
     }
 
     /// update.json, next to config.json
@@ -876,16 +712,12 @@ mod window {
         settings.path().with_file_name("update.json")
     }
 
-    /// A combo box whose choices are JSON strings for one setting
-    fn choice(context: &mut ViewContext<SettingsWindow>, pointer: &'static str, choices: &[(&'static str, String)], current: &str) -> ComboBox {
-        let values: Vec<&'static str> = choices.iter().map(|(value, _)| *value).collect();
-        ComboBox::new()
-            .items_source(choices.iter().map(|(_, label)| label.clone()).collect::<Vec<_>>())
-            .selected_index(values.iter().position(|value| value.eq_ignore_ascii_case(current)))
-            .on_selection_changed(context.callback(move |i: Option<usize>| match i.and_then(|i| values.get(i)) {
-                Some(value) => Message::Set(pointer, Value::String((*value).to_string())),
-                None => Message::Navigate(None),
-            }))
+    /// Saves a control's new value; nothing when it has none (e.g. a cleared number field)
+    fn set_or_nothing(pointer: &'static str, value: Option<Value>) -> Message {
+        match value {
+            Some(value) => Message::Set(pointer, value),
+            None => Message::Navigate(None),
+        }
     }
 
     pub(crate) fn note(text: &str) -> TextBlock {
@@ -898,38 +730,6 @@ mod window {
         let labels = if detail.is_empty() { labels.children((TextBlock::new().text(title),)) } else { labels.children((TextBlock::new().text(title), note(detail))) };
         let control = Border::new().grid_column(1).vertical_alignment(VerticalAlignment::Center).content(control.into());
         card(Grid::new().columns([GridLength::STAR, GridLength::Auto]).column_spacing(16.0).children((labels, control)))
-    }
-
-    /// How a layout card looks, from its driver's status
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    enum CardState {
-        NotInstalled,
-        /// Files of a removal by hand, no registered layout
-        Leftover,
-        /// Installed by someone else (by hand, the Neo installer)
-        Other,
-        Problem,
-        Installed,
-        Active,
-    }
-
-    impl CardState {
-        fn of(status: &DriverStatus) -> CardState {
-            let by_someone_else = !status.installed_by_keykind && status.file64 == FileState::Other;
-            if !status.installed() {
-                CardState::NotInstalled
-            } else if by_someone_else && !status.registered {
-                CardState::Leftover
-            } else if by_someone_else {
-                CardState::Other
-            } else if status.file64 == FileState::Missing || status.file32 == FileState::Missing || !status.registered || !status.in_list {
-                CardState::Problem
-            } else if status.active {
-                CardState::Active
-            } else {
-                CardState::Installed
-            }
-        }
     }
 
     /// A check's result: a coloured sign in front of its title. Errors use WinUI's critical colour. WinUI's success and

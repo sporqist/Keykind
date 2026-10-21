@@ -1,38 +1,17 @@
-//! The first start (approved design "Ersteinrichtung mit Treiber"): choose a layout, choose whether Neo runs with the
-//! Windows driver, set it up, try it. Keykind opens it with `keykind-settings --onboarding` when it starts without a
+//! The first start (approved design "Ersteinrichtung mit Treiber"), drawn with WinUI: the steps themselves are in
+//! `keykind_core::settings::onboarding`. Keykind opens it with `keykind-settings --onboarding` when it starts without a
 //! config.json.
 
 use std::path::PathBuf;
 
 use keykind_core::driver::DriverSpec;
 use keykind_core::localization::{text, Language, Text};
+use keykind_core::settings::onboarding::{Step, FAMILIES};
+use keykind_core::settings::Settings;
 use windows_reactor::*;
 
 use crate::drivers::{self, Action};
-use crate::model::Settings;
 use crate::window::{apply_in_keykind, card, chip, info_bar, note, Mark};
-
-/// The layout families offered on the first page, with a line about each
-const FAMILIES: [(&str, Text); 4] = [("Neo", Text::OnbNeo), ("Bone", Text::OnbBone), ("NeoQwertz", Text::OnbNeoQwertz), ("Noted", Text::OnbNoted)];
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Step {
-    Layout,
-    How,
-    Setup,
-    Try,
-}
-
-impl Step {
-    fn number(self) -> usize {
-        match self {
-            Step::Layout => 1,
-            Step::How => 2,
-            Step::Setup => 3,
-            Step::Try => 4,
-        }
-    }
-}
 
 #[derive(Clone, Debug)]
 pub enum Message {
@@ -138,22 +117,12 @@ impl Component for Onboarding {
             Message::Family(i) => self.family = i,
             Message::WithDriver(with) => self.with_driver = with,
             Message::Next => {
-                self.step = match self.step {
-                    Step::Layout => Step::How,
-                    Step::How => {
-                        self.start_setup(context);
-                        Step::Setup
-                    }
-                    Step::Setup | Step::Try => Step::Try,
+                if self.step == Step::How {
+                    self.start_setup(context);
                 }
+                self.step = self.step.next();
             }
-            Message::Back => {
-                self.step = match self.step {
-                    Step::Layout | Step::How => Step::Layout,
-                    Step::Setup => Step::How,
-                    Step::Try => Step::Setup,
-                }
-            }
+            Message::Back => self.step = self.step.back(),
             Message::DriverDone(result) => self.driver = Some(result),
             Message::SkipDriver => {
                 self.with_driver = false;
@@ -170,7 +139,7 @@ impl Component for Onboarding {
     fn view(&self, _data_dir: &PathBuf, context: &mut ViewContext<Self>) -> View {
         context.window_title(self.t(Text::OnbTitle));
         context.window_visuals(WindowVisuals::new().backdrop(WindowBackdrop::Mica).theme(WindowTheme::System).client_size(640.0, 600.0));
-        let step = text(self.language(), Text::OnbStep, &[&self.step.number(), &4]);
+        let step = text(self.language(), Text::OnbStep, &[&self.step.number(), &Step::COUNT]);
         let label = TextBlock::new().text(step).font_size(12.0).font_weight(FontWeight::SEMI_BOLD).foreground(ThemeBrush::AccentText);
         let heading = |id| TextBlock::new().text(self.t(id)).font_size(26.0).font_weight(FontWeight::SEMI_BOLD);
         let rows: Vec<(String, View)> = match self.step {
