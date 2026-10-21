@@ -603,10 +603,16 @@ mod window {
             if current {
                 name = format!("{name} · {}", self.t(Text::DriverCurrent));
             }
-            let detail = match &layout.dll_name {
+            let mut detail = match &layout.dll_name {
                 Some(file) => text(self.language(), Text::DriverFile, &[file]),
                 None => self.t(Text::DriverNoneAvailable),
             };
+            // A package without driver files can't install them; say so instead of asking for an admin password
+            let shipped = layout.dll_name.as_deref().is_none_or(drivers::shipped);
+            if !shipped {
+                detail = format!("{detail}
+{}", self.t(Text::DriverNotShipped));
+            }
             let labels = StackPanel::new().spacing(2.0).grid_column(0).children((TextBlock::new().text(name).font_weight(FontWeight::SEMI_BOLD), note(&detail)));
             let Some(status) = status else {
                 // No driver for this layout, or the status isn't known (yet)
@@ -630,8 +636,9 @@ mod window {
                 button.content(self.t(label))
             };
             let action = match card_state {
-                DriverCard::NotInstalled | DriverCard::Leftover => Some(button(Text::DriverInstall, Action::Install(file, false), true)),
-                DriverCard::Other => Some(button(Text::DriverReplace, Action::Install(file, true), false)),
+                DriverCard::NotInstalled | DriverCard::Leftover if shipped => Some(button(Text::DriverInstall, Action::Install(file, false), true)),
+                DriverCard::Other if shipped => Some(button(Text::DriverReplace, Action::Install(file, true), false)),
+                DriverCard::NotInstalled | DriverCard::Leftover | DriverCard::Other => None,
                 _ if status.installed_by_keykind => Some(button(Text::DriverRemove, Action::Remove(file), false)),
                 _ => None,
             };
@@ -665,7 +672,8 @@ mod window {
                 (false, false) => (Mark::Off, self.t(Text::DriverNotInList), None),
             };
             let active = if status.active { (Mark::Ok, self.t(Text::DriverActive), None) } else { (Mark::Off, self.t(Text::DriverNotActive), None) };
-            let checks = [(Text::DriverCheckFiles, files), (Text::DriverCheckRegistered, registered), (Text::DriverCheckList, in_list), (Text::DriverCheckActive, active)];
+            let checks = [(Text::DriverCheckFiles, files), (Text::DriverCheckRegistered, registered), (Text::DriverCheckList, in_list), (Text::DriverCheckActive, active)]
+                .map(|(title, (mark, detail, fix))| (title, (mark, detail, fix.filter(|(_, action)| shipped || !matches!(action, Action::Install(..))))));
             let cells: Vec<View> = checks
                 .into_iter()
                 .enumerate()

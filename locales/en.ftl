@@ -242,6 +242,7 @@ driver-installed = Installed. Sign out once so programs that are already running
 driver-removed = Removed. After you next sign out, the driver is gone completely.
 driver-failed = That didn't work
 driver-unknown = The driver status couldn't be read
+driver-not-shipped = This Keykind package has no driver files. Keykind still types the layout itself while it runs.
 onb-title = Set up Keykind
 onb-step = Step { $step } of { $count }
 onb-welcome = Welcome to Keykind

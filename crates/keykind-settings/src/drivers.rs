@@ -6,7 +6,7 @@ use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::Command;
 
-use keykind_core::driver::DriverStatus;
+use keykind_core::driver::{DriverStatus, Manifest};
 use serde_json::Value;
 use windows::core::{w, HSTRING, PCWSTR};
 use windows::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
@@ -32,6 +32,18 @@ fn keykind_exe() -> Result<PathBuf, String> {
     Ok(exe.with_file_name("keykind.exe"))
 }
 
+/// Whether this package has the driver's files: keykind.exe only installs from the `drivers` folder next to it, and
+/// only files that drivers.json lists for System32 and SysWOW64. Checked before Windows asks for an admin password,
+/// so a package without drivers says so instead of failing after the password.
+pub fn shipped(file: &str) -> bool {
+    let Some(dir) = keykind_exe().ok().and_then(|exe| exe.parent().map(|dir| dir.join("drivers"))) else { return false };
+    let Some(manifest) = std::fs::read_to_string(dir.join("drivers.json")).ok().and_then(|json| Manifest::parse(&json).ok()) else {
+        return false;
+    };
+    let system32 = if cfg!(target_arch = "aarch64") { "arm64" } else { "x64" };
+    [system32, "wow64"].iter().all(|arch| manifest.hash(arch, file).is_some() && dir.join(arch).join(file).is_file())
+}
+
 /// The status of every driver
 pub fn status() -> Result<Vec<DriverStatus>, String> {
     let output = Command::new(keykind_exe()?).args(["--driver", "status"]).creation_flags(CREATE_NO_WINDOW).output().map_err(|e| e.to_string())?;
@@ -54,6 +66,9 @@ pub fn run(action: Action) -> Result<(), String> {
     let mut args = vec!["--driver".to_string(), command.to_string(), file.to_string(), "--out".to_string(), out.display().to_string()];
     if replace {
         args.push("--replace".into());
+    }
+    if command == "install" && !shipped(file) {
+        return Err("this Keykind package has no driver files".into());
     }
     let elevated_needed = command != "add";
     if elevated_needed {

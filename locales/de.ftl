@@ -242,6 +242,7 @@ driver-installed = Installiert. Damit Programme, die schon laufen, den Treiber s
 driver-removed = Entfernt. Nach dem nächsten Abmelden ist der Treiber ganz weg.
 driver-failed = Das hat nicht geklappt
 driver-unknown = Der Treiberstatus konnte nicht gelesen werden
+driver-not-shipped = Dieses Keykind-Paket enthält keine Treiberdateien. Keykind tippt das Layout trotzdem selbst, solange es läuft.
 onb-title = Keykind einrichten
 onb-step = Schritt { $step } von { $count }
 onb-welcome = Willkommen bei Keykind

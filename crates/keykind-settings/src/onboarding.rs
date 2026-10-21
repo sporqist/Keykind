@@ -51,6 +51,11 @@ impl Onboarding {
         DriverSpec::by_layout(FAMILIES[self.family].0).map(|spec| spec.file)
     }
 
+    /// False only when the chosen family has a driver and this package lacks its files
+    fn driver_shipped(&self) -> bool {
+        self.driver_file().is_none_or(drivers::shipped)
+    }
+
     /// Saves the layout, then installs the driver in the background if wanted
     fn start_setup(&mut self, context: &ComponentContext<Self>) {
         let family = FAMILIES[self.family].0;
@@ -109,13 +114,18 @@ impl Component for Onboarding {
         // Start with the family the setup put into the defaults
         let current = settings.as_ref().ok().and_then(|s| s.standalone_layout()).and_then(|i| s_name(&settings, i));
         let family = current.and_then(|name| FAMILIES.iter().position(|(family, _)| *family == name)).unwrap_or(0);
-        Onboarding { settings, step: Step::Layout, family, with_driver: true, driver: None, applied: false, typed: String::new() }
+        let mut onboarding = Onboarding { settings, step: Step::Layout, family, with_driver: true, driver: None, applied: false, typed: String::new() };
+        onboarding.with_driver = onboarding.driver_shipped();
+        onboarding
     }
 
     fn update(&mut self, message: Message, context: &ComponentContext<Self>) {
         match message {
-            Message::Family(i) => self.family = i,
-            Message::WithDriver(with) => self.with_driver = with,
+            Message::Family(i) => {
+                self.family = i;
+                self.with_driver = self.driver_shipped();
+            }
+            Message::WithDriver(with) => self.with_driver = with && self.driver_shipped(),
             Message::Next => {
                 if self.step == Step::How {
                     self.start_setup(context);
@@ -159,10 +169,12 @@ impl Component for Onboarding {
             Step::How => vec![
                 ("label".into(), label.into()),
                 ("heading".into(), heading(Text::OnbHow).into()),
-                (
-                    "driver".into(),
-                    self.option(context, self.with_driver, Message::WithDriver(true), self.t(Text::OnbWithDriver), &[self.t(Text::OnbWithDriverText), self.t(Text::OnbWithDriverNote)]),
-                ),
+                if self.driver_shipped() {
+                    ("driver".into(), self.option(context, self.with_driver, Message::WithDriver(true), self.t(Text::OnbWithDriver), &[self.t(Text::OnbWithDriverText), self.t(Text::OnbWithDriverNote)]))
+                } else {
+                    // A package without driver files: say so up front instead of failing after the admin password
+                    ("driver".into(), note(&self.t(Text::DriverNotShipped)).into())
+                },
                 (
                     "only".into(),
                     self.option(context, !self.with_driver, Message::WithDriver(false), self.t(Text::OnbOnlyKeykind), &[self.t(Text::OnbOnlyKeykindText), self.t(Text::OnbOnlyKeykindNote)]),
