@@ -65,8 +65,11 @@ two disagree and the plan doesn't say otherwise, the D behaviour wins.
 
 Decided 2026-10-04: native UI on every platform, never imitate the platform. Changed 2026-10-21 (review picks U1
 and U4, reneo-docs `process/decisions.md`): the quick menu and the Linux UI get Keykind's own design, the same on every
-OS, because a native WinUI quick menu would cost ~67 MB more memory. Still true: never imitate a platform's look. Which
-other parts get the own design and what draws it on all three systems is open (Runde 5).
+OS, because a native WinUI quick menu would cost ~67 MB more memory. Still true: never imitate a platform's look. Runde 5
+(2026-10-21): everything gets the own design, the settings window too (V1), drawn by our own code: shared controls,
+layout and AccessKit tree, one small painter and window glue per OS (V2). The WinUI settings window ships until the
+new one passes screen-reader and keyboard tests; then the Windows App Runtime dependency goes. Spec: reneo-docs
+`ui/SPEC.md`.
 
 - **Windows:** the OSK is Win32 + Direct2D, since there is no native keyboard control. Its frameless window draws its
   own bar with smaller, larger, close and mode buttons; it keeps that bar (pick U6) and Keykind's teal for held keys
@@ -74,7 +77,7 @@ other parts get the own design and what draws it on all three systems is open (R
   version). `keykind-settings/src/reveal.rs` works around WinUI showing a black window before its first frame; drop
   it once windows-rs #4530 / microsoft-ui-xaml#10259 are fixed.
 - **Quick menu (tray flyout):** currently imitates Windows with Direct2D (`keykind-win/src/flyout.rs`). It gets
-  Keykind's own design, the same on every OS (pick U1); looks are on the canvas, the renderer is open (Runde 5).
+  Keykind's own design, the same on every OS (pick U1); looks are on the canvas (pick open).
 - **macOS:** AppKit, not specced yet.
 - **Linux:** a Rust-native toolkit that draws its own controls (pick U4; which one is open). Typing: Keykind installs
   layout files by default, and an optional background service ("full mode") adds every feature (pick U3). Research:
