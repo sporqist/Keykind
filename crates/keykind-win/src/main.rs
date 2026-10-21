@@ -44,6 +44,8 @@ mod kbd_file;
 #[cfg(windows)]
 mod theme;
 #[cfg(windows)]
+mod toast;
+#[cfg(windows)]
 mod tray;
 #[cfg(windows)]
 mod uia;

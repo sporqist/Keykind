@@ -31,6 +31,7 @@ use crate::hook::{Command, HookSetup, HookThread, Snapshot, UiNotice, WM_HOOK_NO
 use crate::flyout::{self, FlyoutAction, FlyoutData, WM_FLYOUT_ACTION};
 use crate::osk::{self, OskSetup, OskState};
 use crate::setup::{self, Setup};
+use crate::toast::{self, Toast};
 use crate::tray::{TrayIcon, TrayIcons, TrayState, NIN_BALLOONUSERCLICK, NIN_KEYSELECT, NIN_SELECT, WM_TRAYICON};
 use crate::update;
 
@@ -150,6 +151,7 @@ pub fn run(data_dir: PathBuf, setup: Setup, log_dir: PathBuf) -> Result<(), Box<
         quitting: false,
         updates: std::sync::mpsc::channel(),
         notification: None,
+        toast: None,
     };
     app.register_hotkeys();
     app.refresh();
@@ -230,6 +232,10 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
         }
         WM_UPDATE_DONE => {
             with_app(App::update_finished);
+            return LRESULT(0);
+        }
+        WM_UPDATE_INSTALL => {
+            with_app(App::install_update);
             return LRESULT(0);
         }
         WM_TIMER if wparam.0 == UPDATE_TIMER || wparam.0 == UPDATE_FIRST_TIMER => {
@@ -352,8 +358,10 @@ struct App {
     quitting: bool,
     /// A finished update check, from its background thread
     updates: (std::sync::mpsc::Sender<UpdateResult>, std::sync::mpsc::Receiver<UpdateResult>),
-    /// What a click on the last notification does
+    /// What a click on the last tray balloon does
     notification: Option<NotificationClick>,
+    /// The last update toast, kept so its buttons keep working
+    toast: Option<windows::UI::Notifications::ToastNotification>,
 }
 
 type UpdateResult = Result<update::Outcome, String>;
@@ -366,6 +374,8 @@ enum NotificationClick {
 
 /// Posted when an update check finished
 const WM_UPDATE_DONE: u32 = WM_APP + 18;
+/// Posted when "Jetzt installieren" was clicked in the update toast
+const WM_UPDATE_INSTALL: u32 = WM_APP + 20;
 /// Looks every hour whether a check is due (the interval itself comes from the settings)
 const UPDATE_TIMER: usize = 7;
 const UPDATE_TIMER_MS: u32 = 60 * 60 * 1000;
@@ -576,18 +586,39 @@ impl App {
             }
         };
         let language = self.language();
+        let say = |id: Text| text(language, id, &[]);
         let title = text(language, Text::UpdateAvailable, &[&available.version]);
+        let whats_new = say(Text::UpdateWhatsNew);
+        let page = Some((available.page.as_str(), whats_new.as_str()));
         match (self.config.update_action, available.setup.is_some()) {
             (UpdateAction::InstallNow, true) => self.install_update(),
-            (UpdateAction::InstallAtNextStart, true) => self.tray.notify(&title, &text(language, Text::UpdateAtNextStart, &[])),
+            (UpdateAction::InstallAtNextStart, true) => {
+                let message = say(Text::UpdateAtNextStart);
+                self.notify(&Toast { title: &title, text: Some(&message), install: None, page }, &message, None);
+            }
             (UpdateAction::DownloadAndAsk, true) => {
-                self.notification = Some(NotificationClick::Install);
-                self.tray.notify(&title, &text(language, Text::UpdateReady, &[]));
+                let (message, install, later) = (say(Text::UpdateReady), say(Text::UpdateInstallNow), say(Text::UpdateLater));
+                let toast = Toast { title: &title, text: Some(&message), install: Some((&install, &later)), page };
+                self.notify(&toast, &format!("{message} {}", say(Text::UpdateClickToInstall)), Some(NotificationClick::Install));
             }
             _ => {
-                self.notification = Some(NotificationClick::OpenPage(available.page.clone()));
-                self.tray.notify(&title, &text(language, Text::UpdateSeeNews, &[]));
+                let toast = Toast { title: &title, text: None, install: None, page };
+                self.notify(&toast, &say(Text::UpdateSeeNews), Some(NotificationClick::OpenPage(available.page.clone())));
             }
+        }
+    }
+
+    /// Shows a Windows notification with buttons, or a tray balloon where Windows won't show it (a copy without the
+    /// installer's Start menu entry): `balloon` is its text, `click` what a click on it does
+    fn notify(&mut self, notification: &Toast, balloon: &str, click: Option<NotificationClick>) {
+        let hwnd = self.hwnd.0 as isize;
+        self.toast = toast::show(notification, move || {
+            // SAFETY: plain FFI call; if the window is gone, nobody installs
+            let _ = unsafe { PostMessageW(Some(HWND(hwnd as _)), WM_UPDATE_INSTALL, WPARAM(0), LPARAM(0)) };
+        });
+        if self.toast.is_none() {
+            self.notification = click;
+            self.tray.notify(notification.title, balloon);
         }
     }
 

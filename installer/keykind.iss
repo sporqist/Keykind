@@ -92,8 +92,9 @@ en.RuntimeMissing=The settings window needs the Windows App Runtime 2.4, which i
 en.RemoveSettings=Also delete your settings?%n%n%1
 
 [Icons]
-; In the Start menu, so Windows search finds Keykind; started again while it runs, it opens the settings
-Name: "{autoprograms}\Keykind"; Filename: "{app}\keykind.exe"; WorkingDir: "{app}"; Comment: "{cm:ShortcutComment}"
+; In the Start menu, so Windows search finds Keykind; started again while it runs, it opens the settings. Its app ID
+; lets Windows show Keykind's update notifications with buttons (toast.rs APP_ID).
+Name: "{autoprograms}\Keykind"; Filename: "{app}\keykind.exe"; WorkingDir: "{app}"; Comment: "{cm:ShortcutComment}"; AppUserModelID: "Keykind"
 
 [Tasks]
 Name: "autostart"; Description: "{cm:TaskAutostart}"

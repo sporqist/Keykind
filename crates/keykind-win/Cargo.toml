@@ -64,6 +64,9 @@ windows = { version = "0.62", features = [
     "Win32_UI_Input_Pointer",
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
+    # Update notifications with buttons (src/toast.rs)
+    "Data_Xml_Dom",
+    "UI_Notifications",
     # Accent shades and the transparency setting (src/theme.rs)
     "UI_ViewManagement",
 ] }
