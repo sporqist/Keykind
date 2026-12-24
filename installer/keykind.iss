@@ -106,6 +106,9 @@ Name: "autostart"; Description: "{cm:TaskAutostart}"
 ; The English README was README_EN.md before it became README.md
 Type: files; Name: "{app}\README_EN.md"
 Type: files; Name: "{app}\README_EN.html"
+; Not shipped any more: CC BY-SA 3.0 does not fit GPL-3.0
+Type: files; Name: "{app}\compose\klingon.module"
+Type: files; Name: "{app}\compose\klingon-kp.module"
 
 [Files]
 Source: "{#Source}\keykind.exe"; DestDir: "{app}"; Flags: ignoreversion
