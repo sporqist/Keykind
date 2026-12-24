@@ -2,8 +2,8 @@
 
 **Status: in-flight** (started 2026-09-30)
 
-ReNeo is ported from D to Rust. The D version (`source/`, branch `modernize`) stays the daily driver and
-only gets bug fixes until the Rust version passes the parity gate (port/08). New UI work happens only in Rust.
+ReNeo is ported from D to Rust. The Rust version has been the daily driver since 2026-10-05; on 2026-12-24 the D
+version was removed from this branch. It stays on the branch `modernize`, where `source/` paths below point.
 On 2026-10-15 the Rust version was renamed to Keykind (crates `keykind-*`, `keykind.exe`); the D version stays ReNeo.
 
 Both versions read the same data files: `layouts.json`, `compose/*.module` / `*.remove`, `keysymdef.h`,
@@ -20,7 +20,7 @@ two disagree and the plan doesn't say otherwise, the D behaviour wins.
   config, logging. Uses `windows` 0.62. The hook runs on its own thread (`hook.rs`), which owns the engine; the
   UI thread (`app.rs`: tray, menu, hotkeys) sends it commands, gets posted notices, and reads what it shows from
   atomics. The `file-log` feature builds the debug version shipped with releases (D's `debug-log` build type).
-  `build.rs` links the tracked `res/keykind.res` (icons, manifest; the D version includes them via `res/reneo.rc`).
+  `build.rs` links the tracked `res/keykind.res` (icons, manifest).
 
 ## Invariants
 
@@ -97,8 +97,9 @@ its own program: the key handling process never loads the WinUI runtime, and a c
 It needs the Windows App Runtime, which does not come with Windows: the installer checks for it and links
 Microsoft's download (`installer/keykind.iss`), and without it the settings open as config.json in an editor.
 Keykind uses the runtime framework-dependent instead of bundling it. Whether that keeps GPL-3.0's system library
-exception applicable is to check: the exception covers libraries that come with the operating system, and a runtime
-downloaded separately may not count as one.
+exception applicable is open: the exception covers libraries that come with the operating system, and a runtime
+downloaded separately may not count as one. So no public packages with the WinUI settings window (2026-12-24): CI
+doesn't upload them, and the first release waits for Keykind's own settings window or a clear answer.
 
 Known port task for macOS and Linux: the engine, layouts.json and the OSK use Windows set-1 scancodes as key codes
 and Windows virtual-key codes as layout actions, and the output is `SendInput` batches. They stay the canonical
@@ -117,7 +118,7 @@ or flags.
 | port/05 | keykind-win: hook thread, injector, native layout tables, layout detection, watchdog, session recovery | landed |
 | port/06 | Config (incl. `%APPDATA%` fallback), window blacklist, redacted logging, elevation check, DLL hardening (`SetDefaultDllDirectories`), localization | landed |
 | port/07 | Tray: icon A states, native menu, tooltip, global hotkeys (`RegisterHotKey`), reload, open settings / log folder | landed |
-| port/08 | Parity gate: all ported tests pass, one to two weeks of daily use, then Rust replaces D. Release ZIPs via `scripts/package-rust.ps1` (`Keykind_*.zip`, also a CI artifact) | in progress |
+| port/08 | Parity gate: all ported tests pass, one to two weeks of daily use, then Rust replaces D. Release ZIPs via `scripts/package-rust.ps1` (`Keykind_*.zip`; CI builds them but doesn't upload them, see "UI") | D removed 2026-12-24, no release yet |
 | ui/01 | OSK, native per platform: Win32 + Direct2D (Mica, light/dark from Windows, finger zones, UI Automation per key, short layer fade) | landed |
 | ui/02 | Settings window `crates/keykind-settings`: WinUI 3 via windows-reactor, separate process, changes applied right away | landed |
 | ui/03 | Tray quick menu (flyout design B; every click opens it, the old tray menu is gone). Imitated with Direct2D, to move to native UI (see "UI") | landed |

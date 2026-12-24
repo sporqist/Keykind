@@ -14,7 +14,7 @@ Gebaut wird mit `cargo build`, getestet mit `cargo test`. Das Feature `file-log`
 
 Die ARM64-Version (`-Arch arm64`) wird bisher nur gebaut, nicht auf ARM-Hardware getestet.
 
-Die Version in D (`source/`) ist die Vorgängerin und dient als Referenz für das Tastenverhalten.
+Der Vorgänger, ReNeo in D, liegt auf dem Branch `modernize`. Kommentare wie „ported from source/app.d“ beziehen sich darauf.
 
 ## Release
 

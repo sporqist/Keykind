@@ -1,2 +1,0 @@
-// Resources of the old ReNeo D build (dub.json, CI): the same as keykind.rc
-#include "keykind.rc"

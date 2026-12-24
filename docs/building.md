@@ -14,7 +14,7 @@ Build with `cargo build`, test with `cargo test`. The `file-log` feature builds 
 
 The ARM64 version (`-Arch arm64`) is built but not yet tested on ARM hardware.
 
-The D version (`source/`) is the predecessor and serves as the reference for key handling behaviour.
+The predecessor, ReNeo in D, is on the branch `modernize`. Comments such as "ported from source/app.d" refer to it.
 
 ## Release
 

@@ -1,6 +1,5 @@
-//! Links the resources (res/keykind.rc: program and tray icons, manifest with DPI awareness; the old ReNeo D build
-//! includes the same file through res/reneo.rc). The compiled res/keykind.res is tracked, so no resource compiler is
-//! needed to build.
+//! Links the resources (res/keykind.rc: program and tray icons, manifest with DPI awareness). The compiled
+//! res/keykind.res is tracked, so no resource compiler is needed to build.
 
 use std::path::Path;
 
