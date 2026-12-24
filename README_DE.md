@@ -81,4 +81,4 @@ Mitgelieferte Komponenten Dritter:
 - die Windows-Treiber (kbdneo und Verwandte) aus dem [Neo-Projekt](https://neo-layout.org), GNU General Public License Version 3
 - `keysymdef.h` aus dem X.Org-Projekt, Lizenzhinweis in der Datei
 - `compose/en_US.module` aus dem X.Org-Projekt, weitere Compose-Module vom Neo-Projekt; davon sind `compose/lang.module` (IPA) und `compose/cyrillic.module` von aleχ, 2009, unter [CC BY-SA 3.0 DE](https://creativecommons.org/licenses/by-sa/3.0/de/) (Lizenzhinweise jeweils in den Dateien)
-- Rust-Bibliotheken unter MIT, Apache-2.0, Unicode-3.0 oder Unlicense, darunter `windows`, `windows-reactor` (Microsoft), `serde`, `regex` und `fluent-bundle`. Jede Bibliothek steht mit ihrem Lizenztext in `THIRD-PARTY-LICENSES.html` neben `keykind.exe`
+- Rust-Bibliotheken unter MIT, Apache-2.0, Unicode-3.0, Unlicense oder Zlib, darunter `windows`, `windows-reactor` (Microsoft), `serde`, `regex` und `fluent-bundle`. Jede Bibliothek steht mit ihrem Lizenztext in `THIRD-PARTY-LICENSES.html` neben `keykind.exe`
