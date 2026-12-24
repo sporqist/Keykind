@@ -19,8 +19,8 @@ There are two ways to use Keykind:
 
 ## Installation
 
-1. Download `Keykind-Setup-<version>.exe` from the [releases page](https://github.com/sporqist/Keykind/releases/latest) and run it.
-2. Choose the layout family (Neo, NeoQwertz, Bone, 3l or Noted). The setup installs to `C:\Program Files\Keykind` and starts Keykind with Windows, with administrator rights, so it also works in programs that run as administrator.
+1. Download `Keykind-Setup-<version>.msi` from the [releases page](https://github.com/sporqist/Keykind/releases/latest) and run it.
+2. Choose the layout (Neo, NeoQwertz, Bone, 3l or Noted) and whether Keykind is for the whole PC or only for you. For the whole PC it starts with administrator rights at sign-in, so it also works in programs that run as administrator; only for you, it needs no administrator. More, also for silent installs: [docs/install.md](docs/install.md).
 3. On the first start, Keykind guides you through four steps: layout, with or without the Windows driver, setup, try it out.
 
 Keykind needs Windows 10 or 11. The settings window needs the Windows App Runtime, which current Windows versions include. Without it, `config.json` opens in an editor instead.

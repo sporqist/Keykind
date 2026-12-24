@@ -16,6 +16,10 @@ Builds go to target\package, so a Keykind running from target\release doesn't bl
 .EXAMPLE
 .\scripts\package-rust.ps1 -Version v1.0.0 -Installer
 Also builds Keykind-Setup-v1.0.0.exe with Inno Setup (iscc on PATH), which lets the user pick the layout family.
+
+.EXAMPLE
+.\scripts\package-rust.ps1 -Version v1.0.0 -Msi
+Also builds Keykind-Setup-v1.0.0.msi with WiX (wix on PATH).
 #>
 param(
     # Shown in the tray menu, e.g. the release tag. Empty means development build.
@@ -23,6 +27,12 @@ param(
     [string]$OutDir = "dist",
     # Also build the setup program (installer\keykind.iss)
     [switch]$Installer,
+    # Also build the installer package (installer\msi) with WiX 7, see scripts\build-msi.ps1
+    [switch]$Msi,
+    # And a second one, dist\test\other.msi, so scripts\test-msi.ps1 can test updating
+    [switch]$SecondMsi,
+    # Counts up in CI, so a newer development MSI replaces an older one
+    [int]$Build = 1,
     # Checkout of the Neo project's repository: builds its native layout drivers into the package's drivers folder.
     # Every package has them; empty means ..\neo-layout.
     [string]$NeoLayout = "",
@@ -64,6 +74,7 @@ try {
     # The settings window. Needs the Windows App Runtime 2.4; without it, it opens config.json instead.
     Build "keykind-settings" @()
     Copy-Item "$release\keykind-settings.exe" (Join-Path $package "keykind-settings.exe")
+    if ($Msi) { Build "keykind-install-helper" @() }
 } finally {
     Remove-Item Env:\KEYKIND_VERSION -ErrorAction SilentlyContinue
 }
@@ -104,13 +115,27 @@ foreach ($family in $families.Keys) {
     }
     Write-Host "Created $zip"
 }
-if ($Installer) {
+if ($Installer -or $Msi) {
     $familyDir = Join-Path $staging "families"
     New-Item -ItemType Directory -Force $familyDir | Out-Null
     foreach ($family in $families.Keys) {
         Copy-Item $families[$family] (Join-Path $familyDir "$family.json")
     }
     $setupVersion = if ($Version) { $Version } else { "dev" }
+}
+if ($Msi) {
+    $msis = @("Keykind-Setup-$setupVersion$suffix.msi")
+    if ($SecondMsi) {
+        New-Item -ItemType Directory -Force (Join-Path $OutDir "test") | Out-Null
+        $msis += "test\other.msi"
+    }
+    foreach ($name in $msis) {
+        & (Join-Path $PSScriptRoot "build-msi.ps1") -Source (Resolve-Path $package).Path -Families (Resolve-Path $familyDir).Path `
+            -Helper (Resolve-Path "$release\keykind-install-helper.exe").Path -Version $setupVersion -Build $Build -Arch $Arch `
+            -Out (Join-Path (Resolve-Path $OutDir).Path $name) -WorkDir (Join-Path (Resolve-Path $targetDir).Path "msi-$Arch")
+    }
+}
+if ($Installer) {
     iscc /Q "/DSource=$((Resolve-Path $package).Path)" "/DFamilies=$((Resolve-Path $familyDir).Path)" "/DAppVersion=$setupVersion" "/DArch=$Arch" "/O$((Resolve-Path $OutDir).Path)" installer\keykind.iss
     if ($LASTEXITCODE -ne 0) { throw "iscc failed" }
     Write-Host "Created $(Join-Path $OutDir "Keykind-Setup-$setupVersion$suffix.exe")"
@@ -120,9 +145,26 @@ Remove-Item -Recurse -Force $staging
 # SBOM (CycloneDX) of each program for this architecture, published next to the packages
 cargo cyclonedx --format json --spec-version 1.5 --describe binaries --target $rustTarget
 if ($LASTEXITCODE -ne 0) { throw "cargo cyclonedx failed (cargo install --locked cargo-cyclonedx)" }
-foreach ($bin in @(@("keykind-win", "keykind"), @("keykind-settings", "keykind-settings"))) {
+$binaries = @(@("keykind-win", "keykind"), @("keykind-settings", "keykind-settings"), @("keykind-install-helper", "keykind-install-helper"))
+foreach ($bin in $binaries) {
     $bom = Join-Path "crates\$($bin[0])" "$($bin[1])_bin.cdx.json"
     $sbom = Join-Path $OutDir "Keykind-SBOM-$($bin[1])$suffix.cdx.json"
     Move-Item -Force $bom $sbom
+    Write-Host "Created $sbom"
+}
+if ($Msi) {
+    # The MSI's pages are compiled from WixUI, which no Cargo.lock knows about
+    $wixUi = [ordered]@{
+        type = "library"; name = "WixToolset.UI.wixext"; version = "7.0.0"; purl = "pkg:nuget/WixToolset.UI.wixext@7.0.0"
+        licenses = @(@{ license = @{ id = "MS-RL" } })
+        externalReferences = @(@{ type = "vcs"; url = "https://github.com/wixtoolset/wix/tree/v7.0.0/src/ext/UI/wixlib" })
+    }
+    $bom = [ordered]@{
+        bomFormat = "CycloneDX"; specVersion = "1.5"; version = 1
+        metadata = @{ component = @{ type = "application"; name = "Keykind-Setup"; version = $setupVersion } }
+        components = @($wixUi)
+    }
+    $sbom = Join-Path $OutDir "Keykind-SBOM-setup$suffix.cdx.json"
+    $bom | ConvertTo-Json -Depth 8 | Set-Content -Encoding utf8 $sbom
     Write-Host "Created $sbom"
 }

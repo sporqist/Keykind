@@ -16,8 +16,10 @@ use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 pub fn read(exe_dir: &Path) -> Install {
     [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE]
         .into_iter()
-        .find_map(|root| Install::from_values(exe_dir, |name| string(root, name)))
-        .map(|install| Install { account: account_sid(), ..install })
+        .find_map(|root| {
+            let install = Install::from_values(exe_dir, |name| string(root, name))?;
+            Some(Install { account: account_sid(), only_account: root == HKEY_CURRENT_USER, ..install })
+        })
         .unwrap_or_default()
 }
 

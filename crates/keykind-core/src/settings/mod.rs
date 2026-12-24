@@ -17,8 +17,9 @@ use serde_json::Value;
 use crate::config::{self, Config, Install};
 use crate::keysym::Keysyms;
 use crate::localization::Language;
+use crate::update::UpdatePolicy;
 use crate::user_layouts;
-use pages::{Entry, Setting, START_AT_SIGN_IN};
+use pages::{Entry, Setting, START_AT_SIGN_IN, UPDATE_ACTION, UPDATE_CHECK};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LayoutInfo {
@@ -52,7 +53,7 @@ impl Settings {
         if path.is_file() {
             config::merge(&config::read_json(&path, Language::default())?, &mut json);
         }
-        let config = Config::from_json(&json)?;
+        let config = Config::from_json(&json)?.under(install);
         let layouts_json = config::read_json(&data_dir.join("layouts.json"), config.language)?;
         let info = |layout: &Value, own: bool| {
             let name = layout["name"].as_str()?.to_string();
@@ -136,8 +137,26 @@ impl Settings {
         !matches!(entry, Entry::Setting(setting) if setting.pointer == START_AT_SIGN_IN) || self.install.autostart
     }
 
+    /// Set by an administrator, so the window shows it but it can't be changed here. How often to look stays the account's
+    /// choice, unless looking is off.
+    pub fn fixed(&self, setting: &Setting) -> bool {
+        match self.install.updates {
+            None => false,
+            Some(policy) => setting.pointer == UPDATE_ACTION.pointer || (policy == UpdatePolicy::Off && setting.pointer == UPDATE_CHECK.pointer),
+        }
+    }
+
+    /// Whether "look now" does anything: not if an administrator turned updates off
+    pub fn may_update(&self) -> bool {
+        self.install.updates != Some(UpdatePolicy::Off)
+    }
+
     /// The current choice of a choice setting
     pub fn choice(&self, setting: &Setting) -> Option<usize> {
+        if self.fixed(setting) {
+            let name = if setting.pointer == UPDATE_CHECK.pointer { self.config.update_check.name() } else { self.config.update_action.name() };
+            return setting.choice_of(&Value::from(name));
+        }
         setting.choice_of(self.value(setting.pointer))
     }
 
@@ -153,6 +172,10 @@ impl Settings {
     /// Sets the value at a JSON pointer and saves, if Keykind accepts the result. Returns whether anything changed:
     /// controls report their initial state as a change too, which must not write anything. Errors are for the user.
     pub fn set(&mut self, pointer: &str, value: Value) -> Result<bool, String> {
+        // The window doesn't offer it; a control reporting what it shows must not write either
+        if self.install.updates.is_some() && pointer == UPDATE_ACTION.pointer || !self.may_update() && pointer == UPDATE_CHECK.pointer {
+            return Ok(false);
+        }
         // The switch shows the installer's default until the account chooses; reporting that back is no choice
         if pointer == START_AT_SIGN_IN && self.value(pointer).is_null() && value.as_bool() == Some(self.install.starts_for_account()) {
             return Ok(false);
@@ -162,7 +185,7 @@ impl Settings {
         if candidate == self.json {
             return Ok(false);
         }
-        let config = Config::from_json(&candidate)?;
+        let config = Config::from_json(&candidate)?.under(&self.install);
         config::write_json(&self.path, &candidate).map_err(|e| format!("{}: {e}", self.path.display()))?;
         self.json = candidate;
         self.config = config;
@@ -308,6 +331,25 @@ mod tests {
 
         let portable = Settings::load(&dir, None, &Install::default()).unwrap();
         assert!(!portable.shows(entry));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn updates_set_by_an_administrator_cant_be_changed() {
+        let dir = program_folder("policy");
+        fs::write(dir.join("config.json"), r#"{ "updates": { "check": "daily", "action": "installNow" } }"#).unwrap();
+        let mut settings = Settings::load(&dir, None, &Install { updates: Some(UpdatePolicy::Notify), ..Install::default() }).unwrap();
+        assert!(settings.fixed(&UPDATE_ACTION) && !settings.fixed(&UPDATE_CHECK) && settings.may_update());
+        assert_eq!(settings.choice(&UPDATE_ACTION), UPDATE_ACTION.choice_of(&Value::from("notify")));
+        assert_eq!(settings.config().update_action, crate::update::UpdateAction::Notify);
+        assert!(!settings.set(UPDATE_ACTION.pointer, Value::from("download")).unwrap());
+        assert!(settings.set(UPDATE_CHECK.pointer, Value::from("monthly")).unwrap());
+        // The account's own choice is still there for when the administrator lets go
+        assert!(fs::read_to_string(settings.path()).unwrap().contains("installNow"));
+
+        let settings = Settings::load(&dir, None, &Install { updates: Some(UpdatePolicy::Off), ..Install::default() }).unwrap();
+        assert!(settings.fixed(&UPDATE_CHECK) && !settings.may_update());
+        assert_eq!(settings.choice(&UPDATE_CHECK), UPDATE_CHECK.choice_of(&Value::from("never")));
         fs::remove_dir_all(dir).unwrap();
     }
 

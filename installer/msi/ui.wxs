@@ -1,0 +1,141 @@
+<!-- Copyright (c) .NET Foundation and contributors. All rights reserved. Licensed under the Microsoft Reciprocal License. See LICENSE.TXT file in the project root for full license information. -->
+<!-- Changed for Keykind: this set of pages started as WixUI_Minimal, and the options, maintenance and last page as
+     InstallScopeDlg, MaintenanceTypeDlg and ExitDialog, of the WiX Toolset 7.0.0 (src/ext/UI/wixlib). This file stays under
+     the Microsoft Reciprocal License: installer/msi/MS-RL.txt.
+
+     New install: WelcomeDlg, OptionsPage, ProgressDlg, LastPage. Opened again: MaintenancePage, ProgressDlg, LastPage. -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Fragment>
+    <WixVariable Id="WixUIBannerBmp" Value="$(Images)\banner.bmp" />
+    <WixVariable Id="WixUIDialogBmp" Value="$(Images)\dialog.bmp" />
+
+    <UI Id="KeykindUI">
+      <TextStyle Id="WixUI_Font_Normal" FaceName="Segoe UI" Size="8" />
+      <TextStyle Id="WixUI_Font_Bigger" FaceName="Segoe UI" Size="13" />
+      <TextStyle Id="WixUI_Font_Title" FaceName="Segoe UI" Size="9" Bold="yes" />
+      <Property Id="DefaultUIFont" Value="WixUI_Font_Normal" />
+      <Property Id="PageScope" Value="pc" />
+      <Property Id="PageStart" Value="1" />
+      <Property Id="PageRemoveDrivers" Value="1" />
+
+      <DialogRef Id="ErrorDlg" />
+      <DialogRef Id="FatalError" />
+      <DialogRef Id="FilesInUse" />
+      <DialogRef Id="MsiRMFilesInUse" />
+      <DialogRef Id="PrepareDlg" />
+      <DialogRef Id="ProgressDlg" />
+      <DialogRef Id="ResumeDlg" />
+      <DialogRef Id="UserExit" />
+      <DialogRef Id="WelcomeDlg" />
+
+      <Dialog Id="OptionsPage" Width="370" Height="270" Title="!(loc.WindowTitle)">
+        <Control Id="LayoutLabel" Type="Text" X="20" Y="56" Width="330" Height="12" NoPrefix="yes" Text="!(loc.OptionsLayout)" />
+        <Control Id="Layout" Type="ComboBox" X="20" Y="69" Width="330" Height="90" Property="KEYKIND_FAMILY" ComboList="yes" Sorted="yes">
+          <ComboBox Property="KEYKIND_FAMILY">
+            <ListItem Value="Neo" Text="Neo" />
+            <ListItem Value="NeoQwertz" Text="!(loc.OptionsNeoQwertz)" />
+            <ListItem Value="Bone" Text="Bone" />
+            <ListItem Value="3l" Text="3l" />
+            <ListItem Value="Noted" Text="Noted" />
+          </ComboBox>
+        </Control>
+        <Control Id="LayoutHint" Type="Text" X="20" Y="87" Width="330" Height="12" NoPrefix="yes" Text="!(loc.OptionsLayoutHint)" />
+        <!-- An installed Keykind stays where it is: changing sides would leave a second copy -->
+        <Control Id="Scope" Type="RadioButtonGroup" X="20" Y="110" Width="330" Height="36" Property="PageScope"
+                 DisableCondition="PC_FOLDER OR MY_FOLDER OR OLD_SETUP OR RENEO_SETUP">
+          <RadioButtonGroup Property="PageScope">
+            <RadioButton Value="pc" X="0" Y="0" Width="330" Height="16" Text="!(loc.OptionsForThePc)" />
+            <RadioButton Value="my" X="0" Y="18" Width="330" Height="16" Text="!(loc.OptionsForMe)" />
+          </RadioButtonGroup>
+        </Control>
+        <Control Id="Autostart" Type="CheckBox" X="20" Y="160" Width="330" Height="16" Property="PageAutostart" CheckBoxValue="1" Text="!(loc.OptionsAutostart)" />
+        <Control Id="OnlyMe" Type="CheckBox" X="32" Y="178" Width="318" Height="16" Property="PageOnlyMe" CheckBoxValue="1" Text="!(loc.OptionsOnlyMe)"
+                 EnableCondition="PageScope = &quot;pc&quot; AND PageAutostart = 1" DisableCondition="PageScope &lt;&gt; &quot;pc&quot; OR NOT (PageAutostart = 1)" />
+        <Control Id="Back" Type="PushButton" X="156" Y="243" Width="56" Height="17" Text="!(loc.WixUIBack)">
+          <Publish Event="NewDialog" Value="WelcomeDlg" />
+        </Control>
+        <!-- With Windows' shield if it will ask for an administrator -->
+        <Control Id="Install" Type="PushButton" ElevationShield="yes" X="212" Y="243" Width="80" Height="17" Default="yes" Text="!(loc.Install)"
+                 ShowCondition="PageScope = &quot;pc&quot;" HideCondition="PageScope &lt;&gt; &quot;pc&quot;">
+          <Publish Property="ALLUSERS" Value="1" Order="1" />
+          <Publish Property="MSIINSTALLPERUSER" Value="{}" Order="2" />
+          <Publish Property="KEYKIND_AUTOSTART" Value="1" Order="3" Condition="PageAutostart = 1" />
+          <Publish Property="KEYKIND_AUTOSTART" Value="0" Order="4" Condition="NOT (PageAutostart = 1)" />
+          <Publish Property="KEYKIND_ONLY_ME" Value="1" Order="5" Condition="PageOnlyMe = 1 AND PageAutostart = 1" />
+          <Publish Property="KEYKIND_ONLY_ME" Value="0" Order="6" Condition="NOT (PageOnlyMe = 1 AND PageAutostart = 1)" />
+          <Publish Event="EndDialog" Value="Return" Order="9" />
+        </Control>
+        <Control Id="InstallForMe" Type="PushButton" X="212" Y="243" Width="80" Height="17" Text="!(loc.Install)" Hidden="yes"
+                 ShowCondition="PageScope = &quot;my&quot;" HideCondition="PageScope &lt;&gt; &quot;my&quot;" DefaultCondition="PageScope = &quot;my&quot;">
+          <Publish Property="ALLUSERS" Value="2" Order="1" />
+          <Publish Property="MSIINSTALLPERUSER" Value="1" Order="2" />
+          <Publish Property="KEYKIND_AUTOSTART" Value="1" Order="3" Condition="PageAutostart = 1" />
+          <Publish Property="KEYKIND_AUTOSTART" Value="0" Order="4" Condition="NOT (PageAutostart = 1)" />
+          <Publish Property="KEYKIND_ONLY_ME" Value="0" Order="5" />
+          <Publish Event="EndDialog" Value="Return" Order="9" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="!(loc.WixUICancel)">
+          <Publish Event="SpawnDialog" Value="CancelDlg" />
+        </Control>
+        <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no" Text="WixUI_Bmp_Banner" />
+        <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="373" Height="0" />
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="373" Height="0" />
+        <Control Id="Title" Type="Text" X="20" Y="15" Width="290" Height="15" Transparent="yes" NoPrefix="yes" Text="!(loc.OptionsTitle)" />
+      </Dialog>
+
+      <Dialog Id="MaintenancePage" Width="370" Height="270" Title="!(loc.WindowTitle)">
+        <Control Id="RepairButton" Type="PushButton" X="20" Y="60" Width="90" Height="17" Default="yes" Text="!(loc.Repair)">
+          <Publish Property="WixUI_InstallMode" Value="Repair" Order="1" />
+          <Publish Event="ReinstallMode" Value="ecmus" Order="2" />
+          <Publish Event="Reinstall" Value="ALL" Order="3" />
+          <Publish Event="EndDialog" Value="Return" Order="9" />
+        </Control>
+        <Control Id="RepairText" Type="Text" X="20" Y="82" Width="330" Height="24" NoPrefix="yes" Text="!(loc.RepairText)" />
+        <Control Id="RemoveButton" Type="PushButton" X="20" Y="120" Width="90" Height="17" Text="!(loc.Remove)">
+          <Publish Property="WixUI_InstallMode" Value="Remove" Order="1" />
+          <Publish Property="KEEP_DRIVERS" Value="1" Order="2" Condition="NOT (PageRemoveDrivers = 1)" />
+          <Publish Event="Remove" Value="ALL" Order="3" />
+          <Publish Event="EndDialog" Value="Return" Order="9" />
+        </Control>
+        <Control Id="RemoveText" Type="Text" X="20" Y="142" Width="330" Height="24" NoPrefix="yes" Text="!(loc.RemoveText)" />
+        <!-- Drivers are for the whole PC; an account's own Keykind can't remove them without an administrator -->
+        <Control Id="RemoveDrivers" Type="CheckBox" X="20" Y="168" Width="330" Height="16" Property="PageRemoveDrivers" CheckBoxValue="1" Text="!(loc.RemoveDriversToo)"
+                 HideCondition="NOT (ALLUSERS = 1)" />
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="!(loc.WixUICancel)">
+          <Publish Event="SpawnDialog" Value="CancelDlg" />
+        </Control>
+        <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no" Text="WixUI_Bmp_Banner" />
+        <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="373" Height="0" />
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="373" Height="0" />
+        <Control Id="Title" Type="Text" X="20" Y="15" Width="290" Height="15" Transparent="yes" NoPrefix="yes" Text="!(loc.MaintenanceTitle)" />
+      </Dialog>
+
+      <Dialog Id="LastPage" Width="370" Height="270" Title="!(loc.WindowTitle)">
+        <Control Id="Finish" Type="PushButton" X="304" Y="243" Width="56" Height="17" Default="yes" Cancel="yes" Text="!(loc.Close)">
+          <Publish Event="DoAction" Value="StartKeykind" Order="1" Condition="PageStart = 1 AND NOT Installed" />
+          <Publish Event="EndDialog" Value="Return" Order="9" />
+        </Control>
+        <!-- In the grey strip at the bottom: a checkbox can't be transparent and would be a grey box on the white page -->
+        <Control Id="Start" Type="CheckBox" X="10" Y="243" Width="280" Height="17" Property="PageStart" CheckBoxValue="1" Text="!(loc.StartNow)" HideCondition="Installed" />
+        <Control Id="Bitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="234" TabSkip="no" Text="WixUI_Bmp_Dialog" />
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="373" Height="0" />
+        <Control Id="Title" Type="Text" X="135" Y="20" Width="220" Height="40" Transparent="yes" NoPrefix="yes" Text="!(loc.LastInstalled)" HideCondition="Installed" />
+        <Control Id="TitleRepaired" Type="Text" X="135" Y="20" Width="220" Height="40" Transparent="yes" NoPrefix="yes" Hidden="yes" Text="!(loc.LastRepaired)" ShowCondition="Installed AND NOT (REMOVE = &quot;ALL&quot;)" />
+        <Control Id="TitleRemoved" Type="Text" X="135" Y="20" Width="220" Height="40" Transparent="yes" NoPrefix="yes" Hidden="yes" Text="!(loc.LastRemoved)" ShowCondition="REMOVE = &quot;ALL&quot;" />
+        <Control Id="Description" Type="Text" X="135" Y="70" Width="220" Height="60" Transparent="yes" NoPrefix="yes" Text="!(loc.LastInstalledText)" HideCondition="Installed" />
+        <Control Id="DescriptionRemoved" Type="Text" X="135" Y="70" Width="220" Height="60" Transparent="yes" NoPrefix="yes" Hidden="yes" Text="!(loc.LastRemovedText)" ShowCondition="REMOVE = &quot;ALL&quot;" />
+      </Dialog>
+
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="OptionsPage" />
+
+      <InstallUISequence>
+        <Show Dialog="MaintenancePage" Before="ProgressDlg" Condition="Installed AND NOT RESUME AND NOT Preselected AND NOT PATCH" />
+        <Show Dialog="LastPage" OnExit="success" />
+      </InstallUISequence>
+      <AdminUISequence>
+        <Show Dialog="LastPage" OnExit="success" />
+      </AdminUISequence>
+    </UI>
+    <UIRef Id="WixUI_Common" />
+  </Fragment>
+</Wix>

@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<WixLocalization Culture="en-us" Codepage="1252" xmlns="http://wixtoolset.org/schemas/v4/wxl">
+  <String Id="Language" Value="1033" />
+  <String Id="SummaryDescription" Value="Neo and other keyboard layouts for Windows" />
+  <String Id="ShortcutComment" Value="Neo and other keyboard layouts for Windows" />
+  <String Id="WindowTitle" Value="Install Keykind" />
+  <String Id="NewerInstalled" Value="A newer version of Keykind is already installed." />
+  <String Id="WindowsTooOld" Value="Keykind needs Windows 10 version 1809 or newer, 64-bit." />
+  <String Id="OnlyForMeExists" Value="Keykind is already installed only for your account. To install it for the whole PC, uninstall that one first; your settings stay." />
+  <String Id="ForThePcExists" Value="Keykind is already installed for the whole PC. Your account can use it too: open it from the Start menu." />
+  <String Id="OptionsTitle" Value="{\WixUI_Font_Title}How do you want to use Keykind?" />
+  <String Id="OptionsLayout" Value="Keyboard layout" />
+  <String Id="OptionsLayoutHint" Value="You can change it any time in Keykind." />
+  <String Id="OptionsNeoQwertz" Value="NeoQwertz: letters like QWERTZ, plus Neo's layers 3 to 6" />
+  <String Id="OptionsForThePc" Value="For all accounts on this PC" />
+  <String Id="OptionsForMe" Value="Only for me, without administrator rights" />
+  <String Id="OptionsAutostart" Value="Start at sign-in" />
+  <String Id="OptionsOnlyMe" Value="Other accounts start without Keykind" />
+  <String Id="Install" Value="&amp;Install" />
+  <String Id="Repair" Value="&amp;Repair" />
+  <String Id="RepairText" Value="Puts back files and settings of the installation that are missing or damaged." />
+  <String Id="Remove" Value="Re&amp;move" />
+  <String Id="RemoveText" Value="Removes Keykind from this PC. Your settings stay." />
+  <String Id="RemoveDriversToo" Value="Also remove the Neo drivers Keykind installed" />
+  <String Id="MaintenanceTitle" Value="{\WixUI_Font_Title}Keykind is already installed" />
+  <String Id="Close" Value="&amp;Close" />
+  <String Id="StartNow" Value="Start Keykind now" />
+  <String Id="LastInstalled" Value="{\WixUI_Font_Bigger}Keykind is installed" />
+  <String Id="LastRepaired" Value="{\WixUI_Font_Bigger}Keykind is repaired" />
+  <String Id="LastRemoved" Value="{\WixUI_Font_Bigger}Keykind is removed" />
+  <String Id="LastInstalledText" Value="You find it in the Start menu and, while it runs, next to the clock." />
+  <String Id="LastRemovedText" Value="Your settings stay, in case you install it again." />
+  <!-- WixUI's own pages -->
+  <String Id="WelcomeDlgTitle" Value="{\WixUI_Font_Bigger}Keykind" />
+  <String Id="WelcomeDlgDescription" Value="Neo and other keyboard layouts for Windows. Free software under the GNU General Public License 3; the text is installed with it." />
+  <String Id="PrepareDlgTitle" Value="{\WixUI_Font_Bigger}Keykind" />
+  <String Id="PrepareDlgDescription" Value="One moment, please." />
+  <String Id="CancelDlgText" Value="Stop installing?" />
+  <String Id="ProgressDlgTextInstalling" Value="This takes a few seconds." />
+  <String Id="ProgressDlgTextChanging" Value="This takes a few seconds." />
+  <String Id="ProgressDlgTextRepairing" Value="This takes a few seconds." />
+  <String Id="ProgressDlgTextRemoving" Value="This takes a few seconds." />
+  <String Id="ProgressDlgTextUpdating" Value="This takes a few seconds." />
+  <String Id="FatalErrorTitle" Value="{\WixUI_Font_Bigger}That didn't work" />
+  <String Id="FatalErrorDescription1" Value="An error stopped the installer. Your PC is as it was before." />
+  <String Id="FatalErrorDescription2" Value="To try again, open the installer again." />
+  <String Id="UserExitTitle" Value="{\WixUI_Font_Bigger}Cancelled" />
+  <String Id="UserExitDescription1" Value="Your PC is as it was before." />
+  <String Id="UserExitDescription2" Value="To install Keykind later, open the installer again." />
+  <String Id="ResumeDlgTitle" Value="{\WixUI_Font_Bigger}Continue installing Keykind" />
+  <String Id="ResumeDlgDescription" Value="The last time was interrupted." />
+  <String Id="FilesInUseText" Value="Close these programs, then choose Retry." />
+  <String Id="FilesInUseDescription" Value="Some programs are using files of Keykind." />
+  <String Id="MsiRMFilesInUseText" Value="These programs are using files of Keykind. They can be closed and opened again for you." />
+  <String Id="MsiRMFilesInUseDescription" Value="Some programs are using files of Keykind." />
+  <String Id="WixUIFinish" Value="&amp;Close" />
+  <String Id="WelcomeDlg_Title" Value="Install Keykind" />
+  <String Id="PrepareDlg_Title" Value="Install Keykind" />
+  <String Id="CancelDlg_Title" Value="Install Keykind" />
+  <String Id="ProgressDlg_Title" Value="Install Keykind" />
+  <String Id="FatalError_Title" Value="Install Keykind" />
+  <String Id="UserExit_Title" Value="Install Keykind" />
+  <String Id="ResumeDlg_Title" Value="Install Keykind" />
+  <String Id="FilesInUse_Title" Value="Install Keykind" />
+  <String Id="MsiRMFilesInUse_Title" Value="Install Keykind" />
+  <String Id="ErrorDlg_Title" Value="Install Keykind" />
+</WixLocalization>

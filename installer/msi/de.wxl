@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<WixLocalization Culture="de-de" Codepage="1252" xmlns="http://wixtoolset.org/schemas/v4/wxl">
+  <String Id="Language" Value="1031" />
+  <String Id="SummaryDescription" Value="Neo und andere Tastaturlayouts für Windows" />
+  <String Id="ShortcutComment" Value="Neo und andere Tastaturlayouts für Windows" />
+  <String Id="WindowTitle" Value="Keykind installieren" />
+  <String Id="NewerInstalled" Value="Eine neuere Version von Keykind ist schon installiert." />
+  <String Id="WindowsTooOld" Value="Keykind braucht Windows 10 ab Version 1809, 64 Bit." />
+  <String Id="OnlyForMeExists" Value="Keykind ist schon nur für dein Konto installiert. Deinstalliere es zuerst, wenn du es für den ganzen PC installieren willst. Deine Einstellungen bleiben erhalten." />
+  <String Id="ForThePcExists" Value="Keykind ist schon für den ganzen PC installiert. Dein Konto kann es mitbenutzen: Öffne es im Startmenü." />
+  <String Id="OptionsTitle" Value="{\WixUI_Font_Title}Wie möchtest du Keykind benutzen?" />
+  <String Id="OptionsLayout" Value="Tastaturlayout" />
+  <String Id="OptionsLayoutHint" Value="Du kannst es in Keykind jederzeit ändern." />
+  <String Id="OptionsNeoQwertz" Value="NeoQwertz: Buchstaben wie QWERTZ, dazu Neos Ebenen 3 bis 6" />
+  <String Id="OptionsForThePc" Value="Für alle Konten auf diesem PC" />
+  <String Id="OptionsForMe" Value="Nur für mich, ohne Administratorrechte" />
+  <String Id="OptionsAutostart" Value="Beim Anmelden starten" />
+  <String Id="OptionsOnlyMe" Value="Andere Konten starten ohne Keykind" />
+  <String Id="Install" Value="&amp;Installieren" />
+  <String Id="Repair" Value="&amp;Reparieren" />
+  <String Id="RepairText" Value="Stellt fehlende oder beschädigte Dateien der Installation wieder her." />
+  <String Id="Remove" Value="&amp;Entfernen" />
+  <String Id="RemoveText" Value="Entfernt Keykind von diesem PC. Deine Einstellungen bleiben erhalten." />
+  <String Id="RemoveDriversToo" Value="Auch die Neo-Treiber entfernen, die Keykind installiert hat" />
+  <String Id="MaintenanceTitle" Value="{\WixUI_Font_Title}Keykind ist schon installiert" />
+  <String Id="Close" Value="&amp;Schließen" />
+  <String Id="StartNow" Value="Keykind jetzt starten" />
+  <String Id="LastInstalled" Value="{\WixUI_Font_Bigger}Keykind ist installiert" />
+  <String Id="LastRepaired" Value="{\WixUI_Font_Bigger}Keykind ist repariert" />
+  <String Id="LastRemoved" Value="{\WixUI_Font_Bigger}Keykind ist entfernt" />
+  <String Id="LastInstalledText" Value="Du findest es im Startmenü und, solange es läuft, neben der Uhr." />
+  <String Id="LastRemovedText" Value="Deine Einstellungen bleiben erhalten, falls du es wieder installierst." />
+  <!-- Die Seiten von WixUI -->
+  <String Id="WelcomeDlgTitle" Value="{\WixUI_Font_Bigger}Keykind" />
+  <String Id="WelcomeDlgDescription" Value="Neo und andere Tastaturlayouts für Windows. Freie Software unter der GNU General Public License 3; der Text wird mitinstalliert." />
+  <String Id="PrepareDlgTitle" Value="{\WixUI_Font_Bigger}Keykind" />
+  <String Id="PrepareDlgDescription" Value="Einen Moment bitte." />
+  <String Id="CancelDlgText" Value="Installation abbrechen?" />
+  <String Id="ProgressDlgTextInstalling" Value="Das dauert ein paar Sekunden." />
+  <String Id="ProgressDlgTextChanging" Value="Das dauert ein paar Sekunden." />
+  <String Id="ProgressDlgTextRepairing" Value="Das dauert ein paar Sekunden." />
+  <String Id="ProgressDlgTextRemoving" Value="Das dauert ein paar Sekunden." />
+  <String Id="ProgressDlgTextUpdating" Value="Das dauert ein paar Sekunden." />
+  <String Id="FatalErrorTitle" Value="{\WixUI_Font_Bigger}Das hat nicht geklappt" />
+  <String Id="FatalErrorDescription1" Value="Ein Fehler hat die Installation gestoppt. Dein PC ist so wie vorher." />
+  <String Id="FatalErrorDescription2" Value="Öffne die Installationsdatei noch einmal, um es erneut zu versuchen." />
+  <String Id="UserExitTitle" Value="{\WixUI_Font_Bigger}Abgebrochen" />
+  <String Id="UserExitDescription1" Value="Dein PC ist so wie vorher." />
+  <String Id="UserExitDescription2" Value="Öffne die Installationsdatei noch einmal, wenn du Keykind später installieren willst." />
+  <String Id="ResumeDlgTitle" Value="{\WixUI_Font_Bigger}Installation von Keykind fortsetzen" />
+  <String Id="ResumeDlgDescription" Value="Beim letzten Mal wurde sie unterbrochen." />
+  <String Id="FilesInUseText" Value="Schließe diese Programme und wähle dann „Wiederholen“." />
+  <String Id="FilesInUseDescription" Value="Einige Programme benutzen gerade Dateien von Keykind." />
+  <String Id="MsiRMFilesInUseText" Value="Diese Programme benutzen gerade Dateien von Keykind. Sie können für dich geschlossen und wieder geöffnet werden." />
+  <String Id="MsiRMFilesInUseDescription" Value="Einige Programme benutzen gerade Dateien von Keykind." />
+  <String Id="WixUIFinish" Value="&amp;Schließen" />
+  <String Id="WelcomeDlg_Title" Value="Keykind installieren" />
+  <String Id="PrepareDlg_Title" Value="Keykind installieren" />
+  <String Id="CancelDlg_Title" Value="Keykind installieren" />
+  <String Id="ProgressDlg_Title" Value="Keykind installieren" />
+  <String Id="FatalError_Title" Value="Keykind installieren" />
+  <String Id="UserExit_Title" Value="Keykind installieren" />
+  <String Id="ResumeDlg_Title" Value="Keykind installieren" />
+  <String Id="FilesInUse_Title" Value="Keykind installieren" />
+  <String Id="MsiRMFilesInUse_Title" Value="Keykind installieren" />
+  <String Id="ErrorDlg_Title" Value="Keykind installieren" />
+</WixLocalization>

@@ -452,7 +452,7 @@ const LOG_RETENTION: Setting = Setting {
     kind: Kind::Number { min: 1.0, max: 365.0, step: 1.0, percent: false },
 };
 
-const UPDATE_CHECK: Setting = named(
+pub const UPDATE_CHECK: Setting = named(
     "check",
     "/updates/check",
     Text::SettingsUpdateCheck,
@@ -466,7 +466,7 @@ const UPDATE_CHECK: Setting = named(
     None,
 );
 
-const UPDATE_ACTION: Setting = named(
+pub const UPDATE_ACTION: Setting = named(
     "action",
     "/updates/action",
     Text::SettingsUpdateAction,

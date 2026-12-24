@@ -123,6 +123,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "keykind-install-helper"
+version = "1.0.0-dev"
+dependencies = [
+ "windows",
+]
+
+[[package]]
 name = "keykind-settings"
 version = "1.0.0-dev"
 dependencies = [

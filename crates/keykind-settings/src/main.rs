@@ -457,7 +457,7 @@ mod window {
                 }
                 Entry::LayoutCards => self.layouts(settings, context),
                 Entry::Blacklist => self.blacklist(settings, context),
-                Entry::UpdateStatus => self.update_status(context),
+                Entry::UpdateStatus => self.update_status(settings, context),
                 Entry::Version => {
                     let version = match option_env!("KEYKIND_VERSION") {
                         Some(version) if !version.is_empty() => text(self.language(), Text::SettingsVersion, &[&version]),
@@ -485,7 +485,9 @@ mod window {
 
         /// One setting with the WinUI control for its kind
         fn setting(&self, setting: Setting, settings: &Settings, context: &mut ViewContext<Self>) -> View {
-            let (title, detail) = (self.t(setting.title), setting.note.map(|id| self.t(id)).unwrap_or_default());
+            let fixed = settings.fixed(&setting);
+            let note = if fixed { Some(Text::SettingsSetByAdministrator) } else { setting.note };
+            let (title, detail) = (self.t(setting.title), note.map(|id| self.t(id)).unwrap_or_default());
             let pointer = setting.pointer;
             match setting.kind {
                 Kind::Toggle(_) => {
@@ -503,6 +505,7 @@ mod window {
                     let list = ComboBox::new()
                         .items_source(setting.choice_labels(self.language()))
                         .selected_index(settings.choice(&setting))
+                        .is_enabled(!fixed)
                         .on_selection_changed(context.callback(move |i: Option<usize>| set_or_nothing(pointer, i.and_then(|i| setting.chosen(i)))));
                     setting_row(&title, &detail, list)
                 }
@@ -563,7 +566,7 @@ mod window {
         }
 
         /// The update status under the two choices of variant B of the approved design
-        fn update_status(&self, context: &mut ViewContext<Self>) -> Rows {
+        fn update_status(&self, settings: &Settings, context: &mut ViewContext<Self>) -> Rows {
             let mut rows: Rows = Vec::new();
             if let Some(e) = &self.update_error {
                 rows.push(("updateerror".into(), info_bar(&self.t(Text::DriverFailed), e, InfoBarSeverity::Error)));
@@ -586,10 +589,10 @@ mod window {
             };
             let line = note(&format!("{headline} · {checked}")).grid_column(0).vertical_alignment(VerticalAlignment::Center);
             let button = if status.available.as_ref().is_some_and(|(_, downloaded)| *downloaded) {
-                Button::new().style(ButtonStyle::Accent).is_enabled(!self.update_busy).on_click(context.message(Message::InstallUpdate)).content(self.t(Text::UpdateInstallNow))
+                Button::new().style(ButtonStyle::Accent).is_enabled(!self.update_busy && settings.may_update()).on_click(context.message(Message::InstallUpdate)).content(self.t(Text::UpdateInstallNow))
             } else {
                 let label = if self.update_busy { Text::SettingsChecking } else { Text::SettingsCheckNow };
-                Button::new().is_enabled(!self.update_busy && version.is_some()).on_click(context.message(Message::CheckForUpdates)).content(self.t(label))
+                Button::new().is_enabled(!self.update_busy && version.is_some() && settings.may_update()).on_click(context.message(Message::CheckForUpdates)).content(self.t(label))
             };
             let button = Border::new().grid_column(1).content(button);
             rows.push(("status".into(), Grid::new().columns([GridLength::STAR, GridLength::Auto]).column_spacing(16.0).margin(Thickness::from(4.0)).children((line, button))));

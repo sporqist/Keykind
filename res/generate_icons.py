@@ -1,5 +1,6 @@
 """Generates the icons in res/ (design "Ebenen, geschärft", colour scheme Petrol, chosen 2026-10-16): keykind.ico
-(the program icon, also the tray icon's active state), the other tray states, and the setup's small wizard image.
+(the program icon, also the tray icon's active state), the other tray states, the setup's small wizard image and the MSI's
+backgrounds.
 
 Three offset tiles are the layers; the light bar on the front tile is the home row. Colours are defined in OKLCH and
 converted here. Every size is drawn on its own (8x supersampled) instead of scaling one image, so the small tray
@@ -89,6 +90,17 @@ def main():
             # The setup shows the icon at the top right of every page, at 100 % and 200 %
             for px in (64, 128):
                 draw_icon(px, state).save(OUT / f"setup_small_{px}.png")
+    msi_images()
+
+
+def msi_images():
+    """The white backgrounds of the MSI's pages (sizes from WixUI): the first and last page with the icon at the left,
+    the pages between with a small one at the right of the strip at the top"""
+    for name, size, icon, place in [("dialog", (493, 312), 96, (42, 40)), ("banner", (493, 58), 40, (440, 9))]:
+        image = Image.new("RGB", size, "white")
+        tile = draw_icon(icon, "active")
+        image.paste(tile, place, tile)
+        image.save(OUT.parent / "installer" / "msi" / f"{name}.bmp")
 
 
 if __name__ == "__main__":

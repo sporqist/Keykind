@@ -295,6 +295,7 @@ settings-check-weekly = Weekly
 settings-check-monthly = Monthly
 settings-update-action = New versions
 settings-update-action-note = Only updates from the Keykind project are accepted, checked against their checksum
+settings-set-by-administrator = Set by your administrator
 settings-action-notify = Just let me know
 settings-action-download = Download and ask first
 settings-action-next-start = Install at the next start

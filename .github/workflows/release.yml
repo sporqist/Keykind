@@ -31,13 +31,8 @@ jobs:
         run: |
           git clone --quiet https://git.neo-layout.org/neo/neo-layout.git ..\neo-layout
           git -C ..\neo-layout checkout --quiet $Env:NEO_LAYOUT_COMMIT
-      - name: Find Inno Setup
-        run: |
-          if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) {
-            $iscc = Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup *\ISCC.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
-            if (-not $iscc) { throw "Inno Setup not found on the runner" }
-            Add-Content $Env:GITHUB_PATH $iscc.DirectoryName
-          }
+      - name: Install WiX
+        run: dotnet tool install --global wix --version 7.0.0
       # cargo-about writes the license texts into every package, cargo-deny stops on licences that don't fit
       # GPL-3.0, known advisories and unknown sources, cargo-cyclonedx writes the SBOM
       - name: Install license and SBOM tools
@@ -46,17 +41,23 @@ jobs:
           cargo install --locked cargo-deny cargo-cyclonedx
       - name: Check dependency licenses, advisories and sources
         run: cargo deny --locked check
-      # Keykind_<Family>.zip and Keykind-Setup-<tag>.exe, which the automatic update looks for
+      # Keykind_<Family>.zip and Keykind-Setup-<tag>.msi, which the automatic update looks for
       - name: Package Rust version
-        run: .\scripts\package-rust.ps1 -Version $Env:GITHUB_REF.Substring(10) -Installer -NeoLayout ..\neo-layout
-      # Native Windows on ARM build: Keykind_<Family>-arm64.zip and Keykind-Setup-<tag>-arm64.exe
+        run: .\scripts\package-rust.ps1 -Version $Env:GITHUB_REF.Substring(10) -Msi -NeoLayout ..\neo-layout
+      # Native Windows on ARM build: Keykind_<Family>-arm64.zip and Keykind-Setup-<tag>-arm64.msi
       - name: Package Rust version for ARM64
         run: |
           rustup target add aarch64-pc-windows-msvc
-          .\scripts\package-rust.ps1 -Version $Env:GITHUB_REF.Substring(10) -Installer -NeoLayout ..\neo-layout -Arch arm64
+          .\scripts\package-rust.ps1 -Version $Env:GITHUB_REF.Substring(10) -Msi -NeoLayout ..\neo-layout -Arch arm64
+      # The installer's pages contain WixUI, whose licence (MS-RL) asks for its source next to what we hand out
+      - name: Pack the WixUI source
+        run: |
+          git clone --quiet --depth 1 --branch v7.0.0 --filter=blob:none --sparse https://github.com/wixtoolset/wix ..\wix
+          git -C ..\wix sparse-checkout set src/ext/UI/wixlib
+          Compress-Archive -Path ..\wix\src\ext\UI\wixlib, ..\wix\LICENSE.TXT, installer\msi\MS-RL.txt -DestinationPath dist\WixUI-7.0.0-source.zip
       # Named SHA256SUMS: the automatic update only installs a setup whose hash is listed here
       - name: Create checksums
-        run: Get-FileHash dist\Keykind_*.zip,dist\Keykind-Setup-*.exe,dist\Keykind-SBOM-*.cdx.json -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } | Set-Content -Encoding ascii SHA256SUMS
+        run: Get-FileHash dist\Keykind_*.zip,dist\Keykind-Setup-*.msi,dist\Keykind-SBOM-*.cdx.json -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } | Set-Content -Encoding ascii SHA256SUMS
       - name: Create Release
         uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
         with:
@@ -64,6 +65,7 @@ jobs:
           prerelease: false
           files: |
             dist/Keykind_*.zip
-            dist/Keykind-Setup-*.exe
+            dist/Keykind-Setup-*.msi
             dist/Keykind-SBOM-*.cdx.json
+            dist/WixUI-7.0.0-source.zip
             SHA256SUMS

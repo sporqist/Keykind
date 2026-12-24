@@ -90,6 +90,40 @@ impl UpdateAction {
     }
 }
 
+/// What an administrator set for every account (KEYKIND_UPDATES of the installer). Wins over the account's own settings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UpdatePolicy {
+    /// Install new versions, at the next start
+    Install,
+    /// Only tell about them
+    Notify,
+    /// Don't look for them
+    Off,
+}
+
+impl UpdatePolicy {
+    pub fn parse(name: &str) -> Option<UpdatePolicy> {
+        Some(match name.to_ascii_lowercase().as_str() {
+            "install" => UpdatePolicy::Install,
+            "notify" => UpdatePolicy::Notify,
+            "off" => UpdatePolicy::Off,
+            _ => return None,
+        })
+    }
+
+    /// The settings that hold under it. How often to look stays the account's choice, except
+    /// that it can't be never.
+    pub fn applied(self, check: CheckInterval) -> (CheckInterval, UpdateAction) {
+        let looking = if check == CheckInterval::Never { CheckInterval::default() } else { check };
+        match self {
+            UpdatePolicy::Install => (looking, UpdateAction::InstallAtNextStart),
+            UpdatePolicy::Notify => (looking, UpdateAction::Notify),
+            // Not even one that was downloaded before
+            UpdatePolicy::Off => (CheckInterval::Never, UpdateAction::Notify),
+        }
+    }
+}
+
 // ─── Versions ──────────────────────────────────────────────────────────────────
 
 /// A release version like "v2.1.0" or "2.1". Development builds ("dev-…", empty) have none and never update.
@@ -129,17 +163,17 @@ pub struct Release {
     pub tag: String,
     /// The release page, for "Was ist neu?"
     pub page: String,
-    /// Download address of Keykind-Setup-<tag>.exe
+    /// Download address of Keykind-Setup-<tag>.msi
     pub setup_url: String,
     pub setup_name: String,
     /// Download address of SHA256SUMS
     pub checksums_url: String,
 }
 
-/// The setup's file name in a release: "Keykind-Setup-v2.1.0.exe" for x64 (which also runs on ARM64 Windows),
-/// "Keykind-Setup-v2.1.0-arm64.exe" for the native ARM64 build
+/// The setup's file name in a release: "Keykind-Setup-v2.1.0.msi" for x64 (which also runs on ARM64 Windows),
+/// "Keykind-Setup-v2.1.0-arm64.msi" for the native ARM64 build
 pub fn setup_name(tag: &str, arch: &str) -> String {
-    if arch == "arm64" { format!("Keykind-Setup-{tag}-arm64.exe") } else { format!("Keykind-Setup-{tag}.exe") }
+    if arch == "arm64" { format!("Keykind-Setup-{tag}-arm64.msi") } else { format!("Keykind-Setup-{tag}.msi") }
 }
 
 /// Reads GitHub's answer for the latest release, for the running build's architecture ("x64" or "arm64").

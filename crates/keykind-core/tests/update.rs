@@ -38,7 +38,7 @@ const RELEASE: &str = r#"{
   "draft": false, "prerelease": false,
   "assets": [
     {"name": "Keykind-Rust_Neo.zip", "browser_download_url": "https://example.org/neo.zip"},
-    {"name": "Keykind-Setup-v2.1.0.exe", "browser_download_url": "https://example.org/setup.exe"},
+    {"name": "Keykind-Setup-v2.1.0.msi", "browser_download_url": "https://example.org/setup.exe"},
     {"name": "SHA256SUMS", "browser_download_url": "https://example.org/SHA256SUMS"}
   ]
 }"#;
@@ -49,7 +49,7 @@ fn releases() {
     assert_eq!(release.version, Version(2, 1, 0));
     assert_eq!(release.setup_url, "https://example.org/setup.exe");
     assert_eq!(release.checksums_url, "https://example.org/SHA256SUMS");
-    assert_eq!(release.setup_name, "Keykind-Setup-v2.1.0.exe");
+    assert_eq!(release.setup_name, "Keykind-Setup-v2.1.0.msi");
 
     assert!(newer(Some(Version(2, 0, 0)), release.clone()).is_some());
     assert!(newer(Some(Version(2, 1, 0)), release.clone()).is_none());
@@ -59,15 +59,15 @@ fn releases() {
 
     assert!(parse_release(&RELEASE.replace(r#""prerelease": false"#, r#""prerelease": true"#), "x64").is_none());
     assert!(parse_release(&RELEASE.replace("SHA256SUMS", "checksums.txt"), "x64").is_none());
-    assert!(parse_release(&RELEASE.replace("Keykind-Setup-v2.1.0.exe", "setup.exe"), "x64").is_none());
+    assert!(parse_release(&RELEASE.replace("Keykind-Setup-v2.1.0.msi", "setup.exe"), "x64").is_none());
     assert!(parse_release("{\"message\": \"Not Found\"}", "x64").is_none());
 
     // The native ARM64 build looks for its own setup
-    assert_eq!(setup_name("v2.1.0", "arm64"), "Keykind-Setup-v2.1.0-arm64.exe");
+    assert_eq!(setup_name("v2.1.0", "arm64"), "Keykind-Setup-v2.1.0-arm64.msi");
     assert!(parse_release(RELEASE, "arm64").is_none());
     let both = RELEASE.replace(
         r#"{"name": "SHA256SUMS""#,
-        r#"{"name": "Keykind-Setup-v2.1.0-arm64.exe", "browser_download_url": "https://example.org/setup-arm64.exe"},
+        r#"{"name": "Keykind-Setup-v2.1.0-arm64.msi", "browser_download_url": "https://example.org/setup-arm64.exe"},
     {"name": "SHA256SUMS""#,
     );
     assert_eq!(parse_release(&both, "arm64").unwrap().setup_url, "https://example.org/setup-arm64.exe");
@@ -77,9 +77,20 @@ fn releases() {
 #[test]
 fn checksums() {
     let hash = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
-    let sums = format!("{hash}  Keykind-Setup-v2.1.0.exe\n{}  Keykind-Rust_Neo.zip\n", "0".repeat(64));
-    assert_eq!(checksum_for(&sums, "Keykind-Setup-v2.1.0.exe").as_deref(), Some(hash));
-    assert_eq!(checksum_for(&format!("{} *Keykind-Setup-v2.1.0.exe", hash.to_uppercase()), "Keykind-Setup-v2.1.0.exe").as_deref(), Some(hash));
+    let sums = format!("{hash}  Keykind-Setup-v2.1.0.msi\n{}  Keykind-Rust_Neo.zip\n", "0".repeat(64));
+    assert_eq!(checksum_for(&sums, "Keykind-Setup-v2.1.0.msi").as_deref(), Some(hash));
+    assert_eq!(checksum_for(&format!("{} *Keykind-Setup-v2.1.0.msi", hash.to_uppercase()), "Keykind-Setup-v2.1.0.msi").as_deref(), Some(hash));
     assert_eq!(checksum_for(&sums, "missing.exe"), None);
-    assert_eq!(checksum_for("abc  Keykind-Setup-v2.1.0.exe", "Keykind-Setup-v2.1.0.exe"), None);
+    assert_eq!(checksum_for("abc  Keykind-Setup-v2.1.0.msi", "Keykind-Setup-v2.1.0.msi"), None);
+}
+
+#[test]
+fn an_administrators_choice_wins() {
+    use keykind_core::update::UpdatePolicy;
+    let (never, daily) = (CheckInterval::Never, CheckInterval::Daily);
+    let applied = |policy, check| UpdatePolicy::parse(policy).unwrap().applied(check);
+    assert_eq!(applied("install", daily), (daily, UpdateAction::InstallAtNextStart));
+    assert_eq!(applied("Notify", never), (CheckInterval::Weekly, UpdateAction::Notify));
+    assert_eq!(applied("off", daily), (never, UpdateAction::Notify));
+    assert_eq!(UpdatePolicy::parse("sometimes"), None);
 }

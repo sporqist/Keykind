@@ -295,6 +295,7 @@ settings-check-weekly = Wöchentlich
 settings-check-monthly = Monatlich
 settings-update-action = Neue Versionen
 settings-update-action-note = Es werden nur Updates des Keykind-Projekts angenommen, geprüft mit ihrer Prüfsumme
+settings-set-by-administrator = Von der Administration festgelegt
 settings-action-notify = Nur Bescheid sagen
 settings-action-download = Herunterladen und vorher fragen
 settings-action-next-start = Beim nächsten Start installieren

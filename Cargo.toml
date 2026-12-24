@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members  = ["crates/keykind-core", "crates/keykind-settings", "crates/keykind-win"]
+members  = ["crates/keykind-core", "crates/keykind-install-helper", "crates/keykind-settings", "crates/keykind-win"]
 
 [workspace.package]
 version    = "1.0.0-dev"

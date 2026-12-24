@@ -19,8 +19,8 @@ Es gibt zwei Arten, Keykind zu nutzen:
 
 ## Installation
 
-1. Das Setup `Keykind-Setup-<Version>.exe` von der [Release-Seite](https://github.com/sporqist/Keykind/releases/latest) herunterladen und starten.
-2. Layout-Familie wählen (Neo, NeoQwertz, Bone, 3l oder Noted). Das Setup installiert nach `C:\Program Files\Keykind` und startet Keykind mit Windows, mit Administratorrechten, damit es auch in Programmen mit Administratorrechten funktioniert.
+1. Das Setup `Keykind-Setup-<Version>.msi` von der [Release-Seite](https://github.com/sporqist/Keykind/releases/latest) herunterladen und starten.
+2. Das Layout wählen (Neo, NeoQwertz, Bone, 3l oder Noted) und ob Keykind für den ganzen PC oder nur für dich ist. Für den ganzen PC startet es beim Anmelden mit Administratorrechten und funktioniert damit auch in Programmen, die als Administrator laufen; nur für dich braucht es keine Administratorrechte. Mehr dazu, auch zum Installieren ohne Rückfragen: [docs/install_DE.md](docs/install_DE.md).
 3. Beim ersten Start führt Keykind in vier Schritten durch die Einrichtung: Layout, mit oder ohne Windows-Treiber, einrichten, ausprobieren.
 
 Voraussetzung ist Windows 10 oder 11. Das Einstellungsfenster braucht die Windows App Runtime, die bei aktuellen Windows-Versionen dabei ist. Fehlt sie, öffnet sich stattdessen `config.json` im Editor.

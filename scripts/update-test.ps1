@@ -7,7 +7,7 @@ Builds two test setups (-UpdateTest: they fetch updates from http://127.0.0.1:87
 v1.99.1, and serves v1.99.1 like a GitHub release (releases/latest, the setup, SHA256SUMS) on 127.0.0.1:8765.
 
   1. .\scripts\update-test.ps1 -NeoLayout ..\neo-layout       builds both and starts the server (leave it running)
-  2. install dist\update-test\Keykind-Setup-v1.99.0.exe         (admin)
+  2. install dist\update-test\Keykind-Setup-v1.99.0.msi         (admin)
   3. Settings, Updates: "check now", then install; or wait for the check after start
   4. the tray shows v1.99.1 afterwards; the server window logs the requests
 
@@ -26,10 +26,10 @@ $server = Join-Path $out "server"
 if (-not $ServeOnly) {
     if (Test-Path $out) { Remove-Item -Recurse -Force $out }
     foreach ($version in "v1.99.0", "v1.99.1") {
-        & (Join-Path $PSScriptRoot "package-rust.ps1") -Version $version -OutDir $out -Installer -NeoLayout $NeoLayout -UpdateTest
+        & (Join-Path $PSScriptRoot "package-rust.ps1") -Version $version -OutDir $out -Msi -NeoLayout $NeoLayout -UpdateTest
     }
     New-Item -ItemType Directory -Force (Join-Path $server "releases") | Out-Null
-    $setup = "Keykind-Setup-v1.99.1.exe"
+    $setup = "Keykind-Setup-v1.99.1.msi"
     Copy-Item (Join-Path $out $setup) $server
     $hash = (Get-FileHash (Join-Path $server $setup) -Algorithm SHA256).Hash.ToLower()
     Set-Content -Encoding ascii (Join-Path $server "SHA256SUMS") "$hash  $setup"

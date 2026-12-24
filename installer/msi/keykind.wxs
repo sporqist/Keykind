@@ -1,0 +1,207 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Keykind's installer (reneo-docs installer/msi-SPEC.md). Built by scripts/build-msi.ps1 with WiX 7.
+
+     One package for the whole PC (the default) or only for one account. For the whole PC it installs to Program Files,
+     which matters because Keykind then starts with the highest rights at sign-in; only for one account it needs no
+     administrator, goes to %LOCALAPPDATA%\Programs and never gets more rights than that account.
+
+     Properties for silent installs, remembered for updates: KEYKIND_FAMILY, KEYKIND_AUTOSTART, KEYKIND_NEW_ACCOUNTS,
+     KEYKIND_ONLY_ME, KEYKIND_UPDATES. Not remembered: KEYKIND_START, KEEP_DRIVERS. See docs/install.md. -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+  <Package Name="Keykind" Manufacturer="Keykind contributors" Version="$(Version)" ProductCode="$(ProductCode)"
+           UpgradeCode="{0E8B7A52-6C1D-4F0E-9B57-3D2A64C8F1E9}" Language="!(loc.Language)" Codepage="1252"
+           Scope="perMachineOrUser" InstallerVersion="500" Compressed="yes">
+    <SummaryInformation Description="!(loc.SummaryDescription)" Codepage="1252" />
+    <MajorUpgrade Schedule="afterInstallInitialize" AllowSameVersionUpgrades="yes" DowngradeErrorMessage="!(loc.NewerInstalled)" />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <Icon Id="Keykind.ico" SourceFile="$(Res)\keykind.ico" />
+    <Property Id="ARPPRODUCTICON" Value="Keykind.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/sporqist/Keykind" />
+    <!-- The helper stops Keykind itself; Windows' question about open programs would only confuse -->
+    <Property Id="MSIRESTARTMANAGERCONTROL" Value="Disable" />
+
+    <!-- ─── Choices ─────────────────────────────────────────────────────────────── -->
+
+    <Property Id="KEYKIND_FAMILY" Secure="yes" />
+    <Property Id="KEYKIND_AUTOSTART" Secure="yes" />
+    <Property Id="KEYKIND_NEW_ACCOUNTS" Secure="yes" />
+    <Property Id="KEYKIND_ONLY_ME" Secure="yes" />
+    <Property Id="KEYKIND_ENABLED_ACCOUNTS" Secure="yes" />
+    <Property Id="KEYKIND_UPDATES" Secure="yes" />
+    <Property Id="KEYKIND_START" Secure="yes" />
+    <Property Id="KEEP_DRIVERS" Secure="yes" />
+
+    <!-- What was chosen last time -->
+    <Property Id="PC_FOLDER"><RegistrySearch Id="PcFolder" Root="HKLM" Key="Software\Keykind" Name="InstallDir" Type="raw" /></Property>
+    <Property Id="PC_FAMILY"><RegistrySearch Id="PcFamily" Root="HKLM" Key="Software\Keykind" Name="Family" Type="raw" /></Property>
+    <Property Id="PC_AUTOSTART"><RegistrySearch Id="PcAutostart" Root="HKLM" Key="Software\Keykind" Name="Autostart" Type="raw" /></Property>
+    <Property Id="PC_NEW_ACCOUNTS"><RegistrySearch Id="PcNewAccounts" Root="HKLM" Key="Software\Keykind" Name="NewAccounts" Type="raw" /></Property>
+    <Property Id="PC_ENABLED_ACCOUNTS"><RegistrySearch Id="PcEnabledAccounts" Root="HKLM" Key="Software\Keykind" Name="EnabledAccounts" Type="raw" /></Property>
+    <Property Id="PC_UPDATES"><RegistrySearch Id="PcUpdates" Root="HKLM" Key="Software\Keykind" Name="Updates" Type="raw" /></Property>
+    <Property Id="MY_FOLDER"><RegistrySearch Id="MyFolder" Root="HKCU" Key="Software\Keykind" Name="InstallDir" Type="raw" /></Property>
+    <Property Id="MY_FAMILY"><RegistrySearch Id="MyFamily" Root="HKCU" Key="Software\Keykind" Name="Family" Type="raw" /></Property>
+    <Property Id="MY_AUTOSTART"><RegistrySearch Id="MyAutostart" Root="HKCU" Key="Software\Keykind" Name="Autostart" Type="raw" /></Property>
+    <Property Id="MY_UPDATES"><RegistrySearch Id="MyUpdates" Root="HKCU" Key="Software\Keykind" Name="Updates" Type="raw" /></Property>
+    <!-- Keykind's setup program before the MSI, and ReNeo's (Keykind's old name). Setups before the registry record kept
+         the layout family here. -->
+    <Property Id="OLD_SETUP"><RegistrySearch Id="OldSetup" Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\Uninstall\{2CD52E1D-A0E4-4031-BE85-9E460B0E72BD}_is1" Name="UninstallString" Type="raw" /></Property>
+    <Property Id="OLD_FAMILY"><RegistrySearch Id="OldFamily" Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\Uninstall\{2CD52E1D-A0E4-4031-BE85-9E460B0E72BD}_is1" Name="Inno Setup CodeFile: Family" Type="raw" /></Property>
+    <Property Id="OLD_TASKS"><RegistrySearch Id="OldTasks" Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\Uninstall\{2CD52E1D-A0E4-4031-BE85-9E460B0E72BD}_is1" Name="Inno Setup: Selected Tasks" Type="raw" /></Property>
+    <Property Id="RENEO_SETUP"><RegistrySearch Id="ReneoSetup" Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\Uninstall\{6B1E4C0A-2F7D-4D1C-9B3E-5A8F2C7D9E41}_is1" Name="UninstallString" Type="raw" /></Property>
+    <Property Id="RENEO_FAMILY"><RegistrySearch Id="ReneoFamily" Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\Uninstall\{6B1E4C0A-2F7D-4D1C-9B3E-5A8F2C7D9E41}_is1" Name="Inno Setup CodeFile: Family" Type="raw" /></Property>
+    <Property Id="WINDOWS_BUILD"><RegistrySearch Id="WindowsBuild" Root="HKLM" Key="SOFTWARE\Microsoft\Windows NT\CurrentVersion" Name="CurrentBuildNumber" Type="raw" /></Property>
+    <Launch Condition="Installed OR (VersionNT64 AND WINDOWS_BUILD &gt;= 17763)" Message="!(loc.WindowsTooOld)" />
+
+    <!-- Passed on the command line, else as last time, else as in the old setup, else the default. Each step only fills
+         what is still empty. Without a screen (updates) this happens in the execute sequence; with screens it happens
+         first, and the options page starts from it. -->
+    <CustomAction Id="ScopeAsLastTime" Property="MSIINSTALLPERUSER" Value="1" />
+    <CustomAction Id="FamilyPc" Property="KEYKIND_FAMILY" Value="[PC_FAMILY]" />
+    <CustomAction Id="FamilyMy" Property="KEYKIND_FAMILY" Value="[MY_FAMILY]" />
+    <CustomAction Id="FamilyOld" Property="KEYKIND_FAMILY" Value="[OLD_FAMILY]" />
+    <CustomAction Id="FamilyReneo" Property="KEYKIND_FAMILY" Value="[RENEO_FAMILY]" />
+    <CustomAction Id="FamilyDefault" Property="KEYKIND_FAMILY" Value="Neo" />
+    <CustomAction Id="AutostartOff" Property="KEYKIND_AUTOSTART" Value="0" />
+    <CustomAction Id="AutostartOn" Property="KEYKIND_AUTOSTART" Value="1" />
+    <CustomAction Id="UpdatesPc" Property="KEYKIND_UPDATES" Value="[PC_UPDATES]" />
+    <CustomAction Id="UpdatesMy" Property="KEYKIND_UPDATES" Value="[MY_UPDATES]" />
+    <CustomAction Id="OnlyMeAsLastTime" Property="KEYKIND_ONLY_ME" Value="1" />
+    <!-- The page's own fields: an empty checkbox would read as "not chosen yet" above -->
+    <CustomAction Id="PageScopePc" Property="PageScope" Value="pc" />
+    <CustomAction Id="PageScopeMy" Property="PageScope" Value="my" />
+    <CustomAction Id="PageAutostart" Property="PageAutostart" Value="1" />
+    <CustomAction Id="PageOnlyMe" Property="PageOnlyMe" Value="1" />
+
+    <InstallUISequence>
+      <AppSearch Before="ScopeAsLastTime" />
+      <Custom Action="ScopeAsLastTime" Before="FindRelatedProducts" Condition="MY_FOLDER AND NOT PC_FOLDER AND NOT Installed" />
+      <LaunchConditions After="AppSearch" />
+      <Custom Action="FamilyPc" After="FindRelatedProducts" Condition="NOT KEYKIND_FAMILY AND PC_FAMILY" />
+      <Custom Action="FamilyMy" After="FamilyPc" Condition="NOT KEYKIND_FAMILY AND MY_FAMILY" />
+      <Custom Action="FamilyOld" After="FamilyMy" Condition="NOT KEYKIND_FAMILY AND OLD_FAMILY" />
+      <Custom Action="FamilyReneo" After="FamilyOld" Condition="NOT KEYKIND_FAMILY AND RENEO_FAMILY" />
+      <Custom Action="FamilyDefault" After="FamilyReneo" Condition="NOT KEYKIND_FAMILY" />
+      <Custom Action="AutostartOff" After="FamilyDefault" Condition="NOT KEYKIND_AUTOSTART AND (PC_AUTOSTART = &quot;off&quot; OR MY_AUTOSTART = &quot;off&quot; OR (OLD_SETUP AND NOT OLD_TASKS &gt;&lt; &quot;autostart&quot;))" />
+      <Custom Action="AutostartOn" After="AutostartOff" Condition="NOT KEYKIND_AUTOSTART" />
+      <Custom Action="UpdatesPc" After="AutostartOn" Condition="NOT KEYKIND_UPDATES AND PC_UPDATES" />
+      <Custom Action="UpdatesMy" After="UpdatesPc" Condition="NOT KEYKIND_UPDATES AND MY_UPDATES" />
+      <Custom Action="OnlyMeAsLastTime" After="UpdatesMy" Condition="NOT KEYKIND_ONLY_ME AND NOT KEYKIND_NEW_ACCOUNTS AND PC_NEW_ACCOUNTS = &quot;off&quot;" />
+      <Custom Action="PageScopePc" After="OnlyMeAsLastTime" Condition="NOT (MSIINSTALLPERUSER = 1)" />
+      <Custom Action="PageScopeMy" After="PageScopePc" Condition="MSIINSTALLPERUSER = 1" />
+      <Custom Action="PageAutostart" After="PageScopeMy" Condition="KEYKIND_AUTOSTART = 1" />
+      <Custom Action="PageOnlyMe" After="PageAutostart" Condition="KEYKIND_ONLY_ME = 1" />
+    </InstallUISequence>
+
+    <!-- Which accounts Keykind is on for while they haven't chosen themselves. UserSID is the person who opened the
+         installer, also if an administrator's password was typed in. The system account (deployment tools) is no "me". -->
+    <CustomAction Id="AccountsOnlyMe" Property="KEYKIND_ENABLED_ACCOUNTS" Value="[UserSID]" />
+    <CustomAction Id="AccountsKeep" Property="KEYKIND_ENABLED_ACCOUNTS" Value="[PC_ENABLED_ACCOUNTS]" />
+    <CustomAction Id="AccountsAdd" Property="KEYKIND_ENABLED_ACCOUNTS" Value="[PC_ENABLED_ACCOUNTS];[UserSID]" />
+    <CustomAction Id="NewAccountsOff" Property="KEYKIND_NEW_ACCOUNTS" Value="off" />
+    <CustomAction Id="NewAccountsKeep" Property="KEYKIND_NEW_ACCOUNTS" Value="[PC_NEW_ACCOUNTS]" />
+    <CustomAction Id="NewAccountsOn" Property="KEYKIND_NEW_ACCOUNTS" Value="on" />
+    <CustomAction Id="AutostartWordOn" Property="AutostartWord" Value="on" />
+
+    <!-- ─── Steps ───────────────────────────────────────────────────────────────── -->
+
+    <!-- Our own program (crates/keykind-install-helper), only inside the package -->
+    <Binary Id="Helper" SourceFile="$(Helper)" />
+    <CustomAction Id="StopForPc" BinaryRef="Helper" ExeCommand="stop" Execute="deferred" Impersonate="no" Return="ignore" />
+    <CustomAction Id="StopForMe" BinaryRef="Helper" ExeCommand="stop" Execute="deferred" Impersonate="yes" Return="ignore" />
+    <CustomAction Id="RemoveOldVersions" BinaryRef="Helper" ExeCommand="prepare" Execute="deferred" Impersonate="no" Return="ignore" />
+    <CustomAction Id="RegisterTask" BinaryRef="Helper" ExeCommand="task-register &quot;[InstallFolder].&quot;" Execute="deferred" Impersonate="no" Return="check" />
+    <CustomAction Id="UndoRegisterTask" BinaryRef="Helper" ExeCommand="task-delete" Execute="rollback" Impersonate="no" Return="ignore" />
+    <CustomAction Id="DeleteTask" BinaryRef="Helper" ExeCommand="task-delete" Execute="deferred" Impersonate="no" Return="ignore" />
+    <CustomAction Id="RemoveDrivers" BinaryRef="Helper" ExeCommand="remove-drivers &quot;[InstallFolder].&quot;" Execute="deferred" Impersonate="no" Return="ignore" />
+    <CustomAction Id="StartKeykind" BinaryRef="Helper" ExeCommand="start &quot;[InstallFolder].&quot;" Execute="immediate" Return="ignore" />
+    <CustomAction Id="StartKeykindWhereOn" BinaryRef="Helper" ExeCommand="start &quot;[InstallFolder].&quot; --if-on" Execute="immediate" Return="ignore" />
+    <CustomAction Id="OnlyForMeExists" Error="!(loc.OnlyForMeExists)" />
+    <CustomAction Id="ForThePcExists" Error="!(loc.ForThePcExists)" />
+
+    <InstallExecuteSequence>
+      <AppSearch Before="FindRelatedProducts" />
+      <LaunchConditions After="AppSearch" />
+      <!-- Two copies would both start at sign-in -->
+      <Custom Action="OnlyForMeExists" Before="InstallInitialize" Condition="NOT Installed AND ALLUSERS = 1 AND MY_FOLDER" />
+      <Custom Action="ForThePcExists" After="OnlyForMeExists" Condition="NOT Installed AND NOT (ALLUSERS = 1) AND (PC_FOLDER OR OLD_SETUP OR RENEO_SETUP)" />
+
+      <Custom Action="FamilyPc" After="CostFinalize" Condition="NOT KEYKIND_FAMILY AND PC_FAMILY" />
+      <Custom Action="FamilyMy" After="FamilyPc" Condition="NOT KEYKIND_FAMILY AND MY_FAMILY" />
+      <Custom Action="FamilyOld" After="FamilyMy" Condition="NOT KEYKIND_FAMILY AND OLD_FAMILY" />
+      <Custom Action="FamilyReneo" After="FamilyOld" Condition="NOT KEYKIND_FAMILY AND RENEO_FAMILY" />
+      <Custom Action="FamilyDefault" After="FamilyReneo" Condition="NOT KEYKIND_FAMILY" />
+      <Custom Action="AutostartOff" After="FamilyDefault" Condition="NOT KEYKIND_AUTOSTART AND (PC_AUTOSTART = &quot;off&quot; OR MY_AUTOSTART = &quot;off&quot; OR (OLD_SETUP AND NOT OLD_TASKS &gt;&lt; &quot;autostart&quot;))" />
+      <Custom Action="AutostartOn" After="AutostartOff" Condition="NOT KEYKIND_AUTOSTART" />
+      <Custom Action="AutostartWordOn" After="AutostartOn" Condition="KEYKIND_AUTOSTART = 1" />
+      <Custom Action="UpdatesPc" After="AutostartWordOn" Condition="NOT KEYKIND_UPDATES AND PC_UPDATES" />
+      <Custom Action="UpdatesMy" After="UpdatesPc" Condition="NOT KEYKIND_UPDATES AND MY_UPDATES" />
+      <Custom Action="AccountsOnlyMe" After="UpdatesMy" Condition="KEYKIND_ONLY_ME = 1 AND NOT PC_ENABLED_ACCOUNTS AND UserSID &lt;&gt; &quot;S-1-5-18&quot;" />
+      <Custom Action="AccountsAdd" After="AccountsOnlyMe" Condition="KEYKIND_ONLY_ME = 1 AND PC_ENABLED_ACCOUNTS AND NOT (PC_ENABLED_ACCOUNTS &gt;&lt; UserSID) AND UserSID &lt;&gt; &quot;S-1-5-18&quot;" />
+      <Custom Action="AccountsKeep" After="AccountsAdd" Condition="PC_ENABLED_ACCOUNTS AND NOT KEYKIND_ENABLED_ACCOUNTS AND KEYKIND_ONLY_ME &lt;&gt; &quot;0&quot; AND KEYKIND_NEW_ACCOUNTS &lt;&gt; &quot;on&quot;" />
+      <Custom Action="NewAccountsOff" After="AccountsKeep" Condition="NOT KEYKIND_NEW_ACCOUNTS AND KEYKIND_ONLY_ME = 1 AND KEYKIND_ENABLED_ACCOUNTS" />
+      <Custom Action="NewAccountsKeep" After="NewAccountsOff" Condition="NOT KEYKIND_NEW_ACCOUNTS AND PC_NEW_ACCOUNTS AND KEYKIND_ONLY_ME &lt;&gt; &quot;0&quot;" />
+      <Custom Action="NewAccountsOn" After="NewAccountsKeep" Condition="NOT KEYKIND_NEW_ACCOUNTS" />
+
+      <!-- After RemoveExistingProducts, which removes the version before with that version's own steps -->
+      <Custom Action="RemoveOldVersions" After="RemoveExistingProducts" Condition="ALLUSERS = 1 AND NOT Installed" />
+      <Custom Action="StopForPc" After="RemoveOldVersions" Condition="ALLUSERS = 1 AND Installed" />
+      <Custom Action="StopForMe" After="StopForPc" Condition="NOT (ALLUSERS = 1)" />
+      <Custom Action="RemoveDrivers" Before="RemoveRegistryValues" Condition="ALLUSERS = 1 AND REMOVE = &quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE AND NOT (KEEP_DRIVERS = 1)" />
+      <Custom Action="DeleteTask" After="RemoveDrivers" Condition="ALLUSERS = 1 AND (REMOVE = &quot;ALL&quot; OR (Installed AND NOT (KEYKIND_AUTOSTART = 1)))" />
+      <Custom Action="UndoRegisterTask" Before="RegisterTask" Condition="ALLUSERS = 1 AND KEYKIND_AUTOSTART = 1 AND NOT Installed" />
+      <Custom Action="RegisterTask" After="WriteRegistryValues" Condition="ALLUSERS = 1 AND KEYKIND_AUTOSTART = 1 AND NOT (REMOVE = &quot;ALL&quot;)" />
+      <!-- With all screens, the last one asks. UILevel 5 is all screens. -->
+      <Custom Action="StartKeykind" After="InstallFinalize" Condition="UILevel &lt; 5 AND KEYKIND_START &lt;&gt; &quot;0&quot; AND NOT REMOVE AND UserSID &lt;&gt; &quot;S-1-5-18&quot;" />
+      <Custom Action="StartKeykindWhereOn" After="StartKeykind" Condition="UILevel &lt; 5 AND KEYKIND_START &lt;&gt; &quot;0&quot; AND NOT REMOVE AND UserSID = &quot;S-1-5-18&quot; AND KEYKIND_AUTOSTART = 1" />
+    </InstallExecuteSequence>
+
+    <!-- ─── Files ───────────────────────────────────────────────────────────────── -->
+
+    <!-- Not a public property, so nobody can point the PC-wide install at a folder others can write to -->
+    <StandardDirectory Id="ProgramFiles6432Folder">
+      <Directory Id="InstallFolder" Name="Keykind">
+        <Directory Id="FamiliesFolder" Name="families" />
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+
+    <Feature Id="Keykind" Level="1" AllowAbsent="no" AllowAdvertise="no">
+      <Component Id="Program" Directory="InstallFolder">
+        <File Id="keykind.exe" Source="$(Source)\keykind.exe" KeyPath="yes" />
+        <!-- In the Start menu, so Windows search finds Keykind; started again while it runs, it opens the settings. Its app
+             ID lets Windows show Keykind's update notifications with buttons (toast.rs APP_ID). -->
+        <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="Keykind" Description="!(loc.ShortcutComment)" Target="[#keykind.exe]"
+                  WorkingDirectory="InstallFolder" Icon="Keykind.ico">
+          <ShortcutProperty Key="System.AppUserModel.ID" Value="Keykind" />
+        </Shortcut>
+      </Component>
+      <Files Directory="InstallFolder" Include="$(Source)\**">
+        <Exclude Files="$(Source)\keykind.exe" />
+        <!-- For the zips; the installer brings every family's defaults and records the chosen one -->
+        <Exclude Files="$(Source)\config.default.json" />
+      </Files>
+      <Files Directory="FamiliesFolder" Include="$(Families)\*.json" />
+      <!-- What Keykind reads about its installation (crates/keykind-win/src/install.rs) -->
+      <Component Id="Record" Directory="InstallFolder">
+        <RegistryKey Root="HKMU" Key="Software\Keykind">
+          <RegistryValue Name="InstallDir" Value="[InstallFolder]" KeyPath="yes" />
+          <RegistryValue Name="Family" Value="[KEYKIND_FAMILY]" />
+          <RegistryValue Name="Autostart" Value="[AutostartWord]" />
+          <RegistryValue Name="NewAccounts" Value="[KEYKIND_NEW_ACCOUNTS]" />
+          <RegistryValue Name="EnabledAccounts" Value="[KEYKIND_ENABLED_ACCOUNTS]" />
+        </RegistryKey>
+      </Component>
+      <Component Id="UpdatePolicy" Directory="InstallFolder" Condition="KEYKIND_UPDATES">
+        <RegistryValue Root="HKMU" Key="Software\Keykind" Name="Updates" Value="[KEYKIND_UPDATES]" KeyPath="yes" />
+      </Component>
+      <!-- Only for one account: a plain start at sign-in, with that account's normal rights -->
+      <Component Id="StartForMe" Directory="InstallFolder" Condition="NOT (ALLUSERS = 1) AND KEYKIND_AUTOSTART = 1">
+        <RegistryValue Root="HKCU" Key="Software\Microsoft\Windows\CurrentVersion\Run" Name="Keykind" Value="&quot;[#keykind.exe]&quot; --at-sign-in" KeyPath="yes" />
+      </Component>
+    </Feature>
+
+    <Property Id="AutostartWord" Value="off" />
+    <UIRef Id="KeykindUI" />
+  </Package>
+</Wix>

@@ -154,8 +154,9 @@ pub fn download_dir() -> PathBuf {
     std::env::var_os("LOCALAPPDATA").map_or_else(std::env::temp_dir, PathBuf::from).join(keykind_core::config::APP_DIR).join("updates")
 }
 
-/// Runs the downloaded setup silently. It checks the file once more and keeps it locked against writes until the
-/// setup is running, so nothing can swap it in between. The setup stops Keykind and starts it again.
+/// Lets Windows Installer install the downloaded setup, with only a progress bar (and Windows' question for an
+/// administrator if Keykind doesn't run as one). It checks the file once more and keeps it locked against writes, so
+/// nothing can swap it in between. The setup stops Keykind and starts it again.
 #[cfg(windows)]
 pub fn install(setup: &Path, expected: &str) -> Result<(), String> {
     use std::io::Read;
@@ -171,13 +172,24 @@ pub fn install(setup: &Path, expected: &str) -> Result<(), String> {
     if sha256_hex(&data) != expected {
         return Err("the setup changed since it was downloaded; not running it".into());
     }
-    // SAFETY: plain FFI call with valid strings; `file` stays open (and unwritable) until it returns
-    let result = unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(setup.as_os_str()), w!("/SILENT /SUPPRESSMSGBOXES /NORESTART"), None, SW_SHOWNORMAL) };
-    drop(file);
-    if result.0 as usize <= 32 {
+    let msiexec = std::env::var_os("SystemRoot").map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from).join(r"System32\msiexec.exe");
+    let only_account = std::env::current_exe().ok().and_then(|exe| exe.parent().map(crate::install::read)).is_some_and(|install| install.only_account);
+    let arguments = msi_arguments(setup, only_account);
+    // SAFETY: plain FFI call with valid strings
+    let result = unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(msiexec.as_os_str()), &HSTRING::from(arguments), None, SW_SHOWNORMAL) };
+    if result.0 as usize > 32 {
+        // Windows Installer opens the file only after this returns, so it stays open (and unwritable) until the setup ends
+        // this process
+        std::mem::forget(file);
+    } else {
         return Err(format!("the setup didn't start ({})", result.0 as usize));
     }
     Ok(())
+}
+
+/// An update stays where the installation is: for the whole PC or only for this account
+fn msi_arguments(setup: &Path, only_account: bool) -> String {
+    format!("/i \"{}\" /passive /norestart{}", setup.display(), if only_account { " MSIINSTALLPERUSER=1" } else { "" })
 }
 
 // ─── HTTPS ─────────────────────────────────────────────────────────────────────
@@ -315,7 +327,7 @@ mod tests {
     fn release_json(tag: &str) -> String {
         format!(
             r#"{{"tag_name": "{tag}", "html_url": "https://github.com/sporqist/Keykind/releases/tag/{tag}", "draft": false, "prerelease": false,
-                "assets": [{{"name": "Keykind-Setup-{tag}.exe", "browser_download_url": "https://example.org/setup"}},
+                "assets": [{{"name": "Keykind-Setup-{tag}.msi", "browser_download_url": "https://example.org/setup"}},
                            {{"name": "SHA256SUMS", "browser_download_url": "https://example.org/sums"}}]}}"#
         )
     }
@@ -336,7 +348,7 @@ mod tests {
     fn forgets_the_setup_of_the_installed_version() {
         let dir = temp("forget");
         fs::create_dir_all(&dir).unwrap();
-        let setup = dir.join("Keykind-Setup-v2.1.0.exe");
+        let setup = dir.join("Keykind-Setup-v2.1.0.msi");
         fs::write(&setup, b"the setup").unwrap();
         let available = Available { version: Version(2, 1, 0), tag: "v2.1.0".into(), page: String::new(), setup: Some((setup.clone(), "hash".into())) };
         let mut state = State { available: Some(available), ..State::default() };
@@ -358,7 +370,7 @@ mod tests {
     #[test]
     fn downloads_and_checks_a_newer_setup() {
         let setup = b"the setup".to_vec();
-        let sums = format!("{}  Keykind-Setup-v2.1.0.exe\n", sha256_hex(&setup)).into_bytes();
+        let sums = format!("{}  Keykind-Setup-v2.1.0.msi\n", sha256_hex(&setup)).into_bytes();
         let fetch = web(&[(RELEASES_URL, release_json("v2.1.0").into_bytes()), ("https://example.org/setup", setup.clone()), ("https://example.org/sums", sums)]);
         let dir = temp("download");
         let mut state = State::default();
@@ -383,12 +395,19 @@ mod tests {
 
     #[test]
     fn a_setup_that_doesnt_match_is_refused() {
-        let sums = format!("{}  Keykind-Setup-v2.1.0.exe\n", sha256_hex(b"what was published")).into_bytes();
+        let sums = format!("{}  Keykind-Setup-v2.1.0.msi\n", sha256_hex(b"what was published")).into_bytes();
         let fetch = web(&[(RELEASES_URL, release_json("v2.1.0").into_bytes()), ("https://example.org/setup", b"something else".to_vec()), ("https://example.org/sums", sums)]);
         let dir = temp("mismatch");
         let error = check(&fetch, Some(Version(2, 0, 0)), UpdateAction::InstallNow, &dir, &mut State::default()).unwrap_err();
         assert!(error.contains("doesn't match"), "{error}");
-        assert!(!dir.join("Keykind-Setup-v2.1.0.exe").exists());
+        assert!(!dir.join("Keykind-Setup-v2.1.0.msi").exists());
+    }
+
+    #[test]
+    fn updates_stay_where_keykind_is_installed() {
+        let setup = Path::new(r"C:\Program Files\Keykind\updates\Keykind-Setup-v2.1.0.msi");
+        assert_eq!(msi_arguments(setup, false), r#"/i "C:\Program Files\Keykind\updates\Keykind-Setup-v2.1.0.msi" /passive /norestart"#);
+        assert!(msi_arguments(setup, true).ends_with(" MSIINSTALLPERUSER=1"));
     }
 
     #[test]

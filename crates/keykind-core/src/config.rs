@@ -15,7 +15,7 @@ use crate::keys::{vk, Scancode};
 use crate::layout::{current_layout_name, Shortcuts};
 use crate::localization::{text, Language, Text};
 use crate::osk::{HomeMark, OskOptions};
-use crate::update::{CheckInterval, UpdateAction};
+use crate::update::{CheckInterval, UpdateAction, UpdatePolicy};
 
 // ─── Hotkeys ───────────────────────────────────────────────────────────────────
 
@@ -336,6 +336,16 @@ pub fn merge(user: &Value, defaults: &mut Value) {
     }
 }
 
+impl Config {
+    /// With what an administrator set, which isn't written to config.json
+    pub fn under(mut self, install: &Install) -> Config {
+        if let Some(policy) = install.updates {
+            (self.update_check, self.update_action) = policy.applied(self.update_check);
+        }
+        self
+    }
+}
+
 // ─── Files ─────────────────────────────────────────────────────────────────────
 
 /// Directory of the user's config.json. Portable installs keep it next to the executable. If that isn't possible
@@ -383,13 +393,17 @@ pub struct Install {
     pub new_accounts: bool,
     /// Accounts (SIDs) the installer switched on, e.g. with "only for me"
     pub enabled_accounts: Vec<String>,
+    /// What an administrator set for updates
+    pub updates: Option<UpdatePolicy>,
+    /// Installed only for this account, not for the whole PC
+    pub only_account: bool,
     /// The SID of the account Keykind runs for
     pub account: Option<String>,
 }
 
 impl Default for Install {
     fn default() -> Install {
-        Install { dir: None, family: None, autostart: false, new_accounts: true, enabled_accounts: Vec::new(), account: None }
+        Install { dir: None, family: None, autostart: false, new_accounts: true, enabled_accounts: Vec::new(), updates: None, only_account: false, account: None }
     }
 }
 
@@ -409,6 +423,8 @@ impl Install {
             autostart: !value("Autostart").is_some_and(|autostart| autostart.eq_ignore_ascii_case("off")),
             new_accounts: !value("NewAccounts").is_some_and(|new| new.eq_ignore_ascii_case("off")),
             enabled_accounts: accounts.split(';').map(str::trim).filter(|sid| !sid.is_empty()).map(str::to_string).collect(),
+            updates: value("Updates").as_deref().and_then(UpdatePolicy::parse),
+            only_account: false,
             account: None,
         })
     }
@@ -535,7 +551,7 @@ pub fn load(exe_dir: &Path, appdata: Option<&Path>, install: &Install) -> Result
         merge(user, &mut json);
     }
     let write_error = write_json(&user_path, &json).err().map(|e| e.to_string());
-    Ok(Loaded { config: Config::from_json(&json)?, dir, write_error, first_start: user.is_none(), migration })
+    Ok(Loaded { config: Config::from_json(&json)?.under(install), dir, write_error, first_start: user.is_none(), migration })
 }
 
 /// Reads a JSON file, with errors for users
