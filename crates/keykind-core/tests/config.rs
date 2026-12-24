@@ -4,7 +4,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use common::repo_file;
-use keykind_core::config::{config_dir, hotkey_mods, load, locate_config_dir, merge, read_json, AppearanceSetting, Config, Hotkey, Renderer};
+use keykind_core::config::{config_dir, hotkey_mods, load, locate_config_dir, merge, read_json, starts_at_sign_in, AppearanceSetting, Config, Hotkey, Install, Renderer};
 use keykind_core::osk::HomeMark;
 use keykind_core::keys::{vk, Scancode};
 use keykind_core::localization::Language;
@@ -134,18 +134,18 @@ fn config_dir_prefers_the_program_folder() {
     fs::create_dir_all(&exe).unwrap();
 
     // Writable program folder without any config.json: portable install
-    assert_eq!(config_dir(&exe, Some(&appdata)).unwrap(), exe);
+    assert_eq!(config_dir(&exe, Some(&appdata), &Install::default()).unwrap(), exe);
     // An existing config.json in %APPDATA% wins over a writable program folder
     fs::create_dir_all(appdata.join("Keykind")).unwrap();
     fs::write(appdata.join("Keykind").join("config.json"), "{}").unwrap();
-    assert_eq!(config_dir(&exe, Some(&appdata)).unwrap(), appdata.join("Keykind"));
+    assert_eq!(config_dir(&exe, Some(&appdata), &Install::default()).unwrap(), appdata.join("Keykind"));
     // ... unless the program folder has one too
     fs::write(exe.join("config.json"), "{}").unwrap();
-    assert_eq!(config_dir(&exe, Some(&appdata)).unwrap(), exe);
+    assert_eq!(config_dir(&exe, Some(&appdata), &Install::default()).unwrap(), exe);
 
     // A program folder that can't be written (here: doesn't exist) falls back to %APPDATA%, which is created
     let fresh_appdata = root.join("fresh");
-    assert_eq!(config_dir(&root.join("missing"), Some(&fresh_appdata)).unwrap(), fresh_appdata.join("Keykind"));
+    assert_eq!(config_dir(&root.join("missing"), Some(&fresh_appdata), &Install::default()).unwrap(), fresh_appdata.join("Keykind"));
     assert!(fresh_appdata.join("Keykind").is_dir());
     fs::remove_dir_all(root).unwrap();
 }
@@ -166,7 +166,7 @@ fn reneo_settings_are_copied_once() {
     let (exe, appdata) = (root.join("missing"), root.join("appdata"));
     old_reneo_settings(&appdata);
 
-    let (dir, note) = locate_config_dir(&exe, Some(&appdata)).unwrap();
+    let (dir, note) = locate_config_dir(&exe, Some(&appdata), &Install::default()).unwrap();
     assert_eq!(dir, appdata.join("Keykind"));
     assert!(note.unwrap().starts_with("Copied the settings of ReNeo"));
     assert_eq!(fs::read_to_string(dir.join("config.json")).unwrap(), r#"{"language": "english"}"#);
@@ -178,7 +178,7 @@ fn reneo_settings_are_copied_once() {
 
     // Keykind's own settings are never overwritten again
     fs::write(dir.join("config.json"), "{}").unwrap();
-    assert_eq!(locate_config_dir(&exe, Some(&appdata)).unwrap(), (dir.clone(), None));
+    assert_eq!(locate_config_dir(&exe, Some(&appdata), &Install::default()).unwrap(), (dir.clone(), None));
     assert_eq!(fs::read_to_string(dir.join("config.json")).unwrap(), "{}");
     fs::remove_dir_all(root).unwrap();
 }
@@ -190,7 +190,7 @@ fn reneo_settings_are_used_by_a_writable_program_folder_too() {
     let (exe, appdata) = (root.join("exe"), root.join("appdata"));
     fs::create_dir_all(&exe).unwrap();
     old_reneo_settings(&appdata);
-    assert_eq!(locate_config_dir(&exe, Some(&appdata)).unwrap().0, appdata.join("Keykind"));
+    assert_eq!(locate_config_dir(&exe, Some(&appdata), &Install::default()).unwrap().0, appdata.join("Keykind"));
     fs::remove_dir_all(root).unwrap();
 }
 
@@ -201,11 +201,11 @@ fn portable_settings_need_no_copy() {
     fs::create_dir_all(&exe).unwrap();
     fs::write(exe.join("config.json"), "{}").unwrap();
     old_reneo_settings(&appdata);
-    assert_eq!(locate_config_dir(&exe, Some(&appdata)).unwrap(), (exe, None));
+    assert_eq!(locate_config_dir(&exe, Some(&appdata), &Install::default()).unwrap(), (exe, None));
     assert!(!appdata.join("Keykind").exists());
     // Nothing to copy from either
     let empty = root.join("empty");
-    assert_eq!(locate_config_dir(&root.join("missing"), Some(&empty)).unwrap(), (empty.join("Keykind"), None));
+    assert_eq!(locate_config_dir(&root.join("missing"), Some(&empty), &Install::default()).unwrap(), (empty.join("Keykind"), None));
     fs::remove_dir_all(root).unwrap();
 }
 
@@ -215,7 +215,7 @@ fn load_writes_the_combined_settings_back() {
     fs::copy(repo_file("config.default.json"), exe.join("config.default.json")).unwrap();
     fs::write(exe.join("config.json"), r#"{ "language": "english", "autoNumlock": false }"#).unwrap();
 
-    let loaded = load(&exe, None).unwrap();
+    let loaded = load(&exe, None, &Install::default()).unwrap();
     assert_eq!(loaded.dir, exe);
     assert!(loaded.write_error.is_none());
     assert!(!loaded.config.auto_numlock);
@@ -227,7 +227,7 @@ fn load_writes_the_combined_settings_back() {
     assert!(written.find("standaloneLayout").unwrap() < written.find("oneHandedMode").unwrap());
 
     fs::write(exe.join("config.json"), "{ broken").unwrap();
-    assert!(load(&exe, None).unwrap_err().contains("config.json"));
+    assert!(load(&exe, None, &Install::default()).unwrap_err().contains("config.json"));
     fs::remove_dir_all(exe).unwrap();
 }
 
@@ -236,9 +236,9 @@ fn the_first_start_is_noticed_once() {
     let exe = temp_dir("first");
     fs::copy(repo_file("config.default.json"), exe.join("config.default.json")).unwrap();
     // No config.json yet: first start, and the defaults are written
-    assert!(load(&exe, None).unwrap().first_start);
+    assert!(load(&exe, None, &Install::default()).unwrap().first_start);
     assert!(exe.join("config.json").is_file());
-    assert!(!load(&exe, None).unwrap().first_start);
+    assert!(!load(&exe, None, &Install::default()).unwrap().first_start);
     fs::remove_dir_all(exe).unwrap();
 }
 
@@ -271,4 +271,87 @@ fn old_layout_names_still_select_the_layout() {
     assert_eq!(config.standalone_layout, new);
     assert_eq!(config.shortcuts.get(new), Some(&keykind_core::layout::Shortcuts::Position));
     assert_eq!(config.keyboards.devices[0].layout.as_deref(), Some(new));
+}
+
+/// The values an installer writes, for the folder `dir`
+fn installed(dir: &std::path::Path, new_accounts: &str, enabled: &str) -> Install {
+    let dir = dir.display().to_string();
+    let install = Install::from_values(std::path::Path::new(&dir.to_uppercase()), |name| match name {
+        "InstallDir" => Some(format!("{dir}\\")),
+        "Family" => Some("Bone".into()),
+        "NewAccounts" => Some(new_accounts.into()),
+        "EnabledAccounts" => Some(enabled.into()),
+        _ => None,
+    });
+    Install { account: Some("S-1-5-21-1-2-3-1001".into()), ..install.unwrap() }
+}
+
+#[test]
+fn installer_values_only_count_for_their_folder() {
+    use std::path::Path;
+    let values = |family: &'static str| move |name: &str| match name {
+        "InstallDir" => Some(r"C:\Program Files\Keykind\".to_string()),
+        "Family" => Some(family.to_string()),
+        _ => None,
+    };
+    let install = Install::from_values(Path::new(r"c:\program files\keykind"), values("Bone")).unwrap();
+    assert_eq!(install.family.as_deref(), Some("Bone"));
+    // Missing values lock nobody out
+    assert!(install.autostart && install.new_accounts && install.starts_for_account());
+    assert_eq!(Install::from_values(Path::new(r"D:\Tools\Keykind"), values("Bone")), None);
+    assert_eq!(Install::from_values(Path::new(r"C:\Program Files\Keykind"), |_| None), None);
+    // The family becomes a file name, so nothing that leaves the folder
+    let install = Install::from_values(Path::new(r"C:\Program Files\Keykind"), values(r"..\x")).unwrap();
+    assert!(install.defaults_file(Path::new("missing")).ends_with("families/Neo.json"));
+}
+
+#[test]
+fn an_account_chooses_before_the_installer_does() {
+    let root = temp_dir("sign_in");
+    let (exe, appdata) = (root.join("exe"), root.join("appdata"));
+    fs::create_dir_all(&exe).unwrap();
+    old_reneo_settings(&appdata);
+    let starts = |install: &Install| starts_at_sign_in(&exe, Some(&appdata), install);
+
+    // Not chosen: the installer's list of accounts, then its default for the others
+    assert!(starts(&installed(&exe, "on", "")));
+    assert!(!starts(&installed(&exe, "off", "")));
+    assert!(!starts(&installed(&exe, "OFF", "S-1-5-21-1-2-3-1002")));
+    assert!(starts(&installed(&exe, "off", "S-1-5-21-1-2-3-1002; s-1-5-21-1-2-3-1001")));
+    assert!(starts(&Install::default()));
+    // Asking wrote nothing: no settings folder, no copy of ReNeo's settings, nothing next to the program
+    assert!(!appdata.join("Keykind").exists());
+    assert_eq!(fs::read_dir(&exe).unwrap().count(), 0);
+
+    let own = appdata.join("Keykind");
+    fs::create_dir_all(&own).unwrap();
+    for (json, with_default_on, with_default_off) in [
+        (r#"{ "startAtSignIn": true }"#, true, true),
+        (r#"{ "startAtSignIn": false }"#, false, false),
+        (r#"{ "startAtSignIn": null }"#, true, false),
+        ("{}", true, false),
+        ("{ broken", true, false),
+    ] {
+        fs::write(own.join("config.json"), json).unwrap();
+        assert_eq!(starts(&installed(&exe, "on", "")), with_default_on, "{json}");
+        assert_eq!(starts(&installed(&exe, "off", "")), with_default_off, "{json}");
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn installed_copies_keep_settings_in_appdata_and_not_chosen_stays_so() {
+    let root = temp_dir("installed");
+    let (exe, appdata) = (root.join("exe"), root.join("appdata"));
+    fs::create_dir_all(exe.join("families")).unwrap();
+    // The MSI ships every family's defaults and records the picked one
+    fs::copy(repo_file("config.bone.json"), exe.join("families").join("Bone.json")).unwrap();
+
+    let loaded = load(&exe, Some(&appdata), &installed(&exe, "on", "")).unwrap();
+    // Although the program folder is writable
+    assert_eq!(loaded.dir, appdata.join("Keykind"));
+    assert_eq!(loaded.config.standalone_layout, "Bone");
+    assert_eq!(loaded.config.start_at_sign_in, None);
+    assert!(fs::read_to_string(loaded.dir.join("config.json")).unwrap().contains("\"startAtSignIn\": null"));
+    fs::remove_dir_all(root).unwrap();
 }

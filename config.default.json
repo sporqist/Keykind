@@ -6,6 +6,7 @@
     "autoNumlock": true,
     "enableMod4Lock": true,
     "warnUnprotectedInstallation": true,
+    "startAtSignIn": null,
     "updates": {
         "check": "weekly",
         "action": "download"

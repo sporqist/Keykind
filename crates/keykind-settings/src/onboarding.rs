@@ -110,7 +110,7 @@ impl Component for Onboarding {
 
     fn create(data_dir: &PathBuf, _context: &ComponentContext<Self>) -> Self {
         let appdata = std::env::var_os("APPDATA").map(PathBuf::from);
-        let settings = Settings::load(data_dir, appdata.as_deref());
+        let settings = Settings::load(data_dir, appdata.as_deref(), &crate::install::read(data_dir));
         // Start with the family the setup put into the defaults
         let current = settings.as_ref().ok().and_then(|s| s.standalone_layout()).and_then(|i| s_name(&settings, i));
         let family = current.and_then(|name| FAMILIES.iter().position(|(family, _)| *family == name)).unwrap_or(0);

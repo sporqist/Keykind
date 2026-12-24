@@ -27,7 +27,7 @@ pub struct Setup {
 /// Loads the data files from `data_dir` (the program folder) and the user's settings
 pub fn load(data_dir: &Path) -> Result<Setup, String> {
     let appdata = std::env::var_os("APPDATA").map(PathBuf::from);
-    let loaded = config::load(data_dir, appdata.as_deref())?;
+    let loaded = config::load(data_dir, appdata.as_deref(), &crate::install::read(data_dir))?;
     if let Some(note) = &loaded.migration {
         debug_log!("{note}");
     }

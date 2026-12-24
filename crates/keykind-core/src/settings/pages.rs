@@ -74,10 +74,14 @@ impl Page {
     }
 }
 
+/// Only in installed copies ([`Settings::shows`](super::Settings::shows))
+pub const START_AT_SIGN_IN: &str = "/startAtSignIn";
+
 const GENERAL: &[Entry] = &[
     Entry::Setting(MODE),
     Entry::StandaloneLayout,
     Entry::Setting(LANGUAGE),
+    Entry::Setting(toggle("signin", START_AT_SIGN_IN, Text::SettingsStartAtSignIn, Some(Text::SettingsStartAtSignInNote))),
     Entry::Setting(toggle("mod4", "/enableMod4Lock", Text::SettingsMod4Lock, Some(Text::SettingsMod4LockNote))),
     Entry::Setting(toggle("numlock", "/autoNumlock", Text::SettingsAutoNumlock, Some(Text::SettingsAutoNumlockNote))),
     Entry::Setting(toggle("filter", "/filterNeoModifiers", Text::SettingsFilterNeo, Some(Text::SettingsFilterNeoNote))),

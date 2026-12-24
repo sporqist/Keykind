@@ -39,7 +39,9 @@ two disagree and the plan doesn't say otherwise, the D behaviour wins.
 
 - GPL-3.0 and dependencies compatible with it only. Keykind is never sold.
 - Colours Keykind defines itself (OSK, icons, website, finger zones) are written in OKLCH. Colours of the platform
-  (accent, backgrounds, text, Acrylic and Mica tints) come from the platform at run time and are never copied.
+  (accent, backgrounds, text, Acrylic and Mica tints) come from the platform at run time and are never copied. One
+  exception (pick S3 A, 2026-12-24): values the platform has no interface for are measured once and stored with the
+  system version they came from. Accent, light or dark, high contrast and fonts always stay live.
 - Plain, human wording in every text (canvas thread 62161282): say what happens, no system phrasing, no filler.
 - UI proposals go on the canvas (link under "Streams") first; decisions are picked on the review page.
 

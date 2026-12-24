@@ -8,6 +8,10 @@
 
 #[cfg(windows)]
 mod drivers;
+// The same registry reading as in keykind.exe
+#[cfg(windows)]
+#[path = "../../keykind-win/src/install.rs"]
+mod install;
 #[cfg(windows)]
 mod onboarding;
 #[cfg(windows)]
@@ -61,7 +65,7 @@ mod window {
         if let Err(e) = result {
             // Most likely the Windows App Runtime is missing: fall back to editing config.json
             let appdata = std::env::var_os("APPDATA").map(PathBuf::from);
-            let settings = Settings::load(&data_dir, appdata.as_deref());
+            let settings = Settings::load(&data_dir, appdata.as_deref(), &crate::install::read(&data_dir));
             let language = settings.as_ref().map_or(Language::default(), Settings::language);
             message_box(language, &text(language, Text::SettingsRuntimeMissing, &[&e]));
             if let Ok(settings) = settings {
@@ -226,7 +230,7 @@ mod window {
         fn create(data_dir: &PathBuf, context: &ComponentContext<Self>) -> Self {
             context.spawn_background(|_| Message::DriversLoaded(drivers::status()));
             let appdata = std::env::var_os("APPDATA").map(PathBuf::from);
-            let settings = Settings::load(data_dir, appdata.as_deref());
+            let settings = Settings::load(data_dir, appdata.as_deref(), &crate::install::read(data_dir));
             let update_status = settings.as_ref().map(|s| updates::load(&update_state(s))).unwrap_or_default();
             let hotkeys = HOTKEYS.map(|hotkey| settings.as_ref().map(|s| s.string(hotkey.pointer).to_string()).unwrap_or_default());
             SettingsWindow {
@@ -347,8 +351,9 @@ mod window {
                     }
                 }
                 Message::ReloadConfig => {
-                    let Some(dir) = self.settings.as_ref().ok().and_then(|s| s.path().parent().map(Path::to_path_buf)) else { return };
-                    self.settings = Settings::load(&dir, None);
+                    let appdata = std::env::var_os("APPDATA").map(PathBuf::from);
+                    let Ok(reloaded) = self.settings.as_ref().map(|s| s.reload(appdata.as_deref())) else { return };
+                    self.settings = reloaded;
                     self.hotkeys = HOTKEYS.map(|hotkey| self.settings.as_ref().map(|s| s.string(hotkey.pointer).to_string()).unwrap_or_default());
                     self.hotkey_errors = [None, None, None, None];
                     if let Err(e) = &self.settings {
@@ -423,7 +428,7 @@ mod window {
                     if let Some(e) = &self.error {
                         rows.push(("error".into(), info_bar(&self.t(Text::SettingsRefused), e, InfoBarSeverity::Error)));
                     }
-                    for (i, entry) in self.page.entries().iter().enumerate() {
+                    for (i, entry) in self.page.entries().iter().enumerate().filter(|(_, entry)| settings.shows(entry)) {
                         rows.extend(self.entry(i, entry, settings, context));
                     }
                     if let Some(applied) = self.applied {

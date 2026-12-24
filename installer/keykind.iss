@@ -3,8 +3,9 @@
 ;
 ; Installs for all users to Program Files (only administrators can change files there, which matters because Keykind
 ; runs elevated), lets the user pick the layout family, and starts Keykind at logon through a scheduled task with the
-; highest available rights, so it also works in programs running as administrator. Settings stay per user in
-; %APPDATA%\Keykind and survive updates.
+; highest available rights, so it also works in programs running as administrator. Each account can switch that off or
+; on for itself; "only for me" makes off the default for the others. Settings stay per user in %APPDATA%\Keykind and
+; survive updates.
 ;
 ; Keykind was called ReNeo before: an installed ReNeo 2.0 (its own AppId) is uninstalled silently first, its
 ; autostart task goes with it, and Keykind copies the settings from %APPDATA%\ReNeo at its first start (the old
@@ -76,6 +77,7 @@ de.FamilyBone=Bone
 de.FamilyThreeL=3l
 de.FamilyNoted=Noted
 de.TaskAutostart=Mit Windows starten (auch für Programme mit Administratorrechten)
+de.TaskOnlyMe=Nur für mich: Andere Konten schalten es bei Bedarf selbst in den Einstellungen ein
 de.RunNow=Keykind jetzt starten
 de.ShortcutComment=Neo und andere Tastaturlayouts für Windows
 de.RuntimeMissing=Für das Einstellungsfenster fehlt die Windows App Runtime 2.4. Keykind funktioniert auch ohne; die Einstellungen öffnen sich dann als config.json im Editor.%n%nDie Runtime gibt es kostenlos bei Microsoft:%nhttps://learn.microsoft.com/windows/apps/windows-app-sdk/downloads
@@ -89,6 +91,7 @@ en.FamilyBone=Bone
 en.FamilyThreeL=3l
 en.FamilyNoted=Noted
 en.TaskAutostart=Start with Windows (also for programs running as administrator)
+en.TaskOnlyMe=Only for me: other accounts can switch it on in the settings
 en.RunNow=Start Keykind now
 en.ShortcutComment=Neo and other keyboard layouts for Windows
 en.RuntimeMissing=The settings window needs the Windows App Runtime 2.4, which is missing. Keykind works without it; settings then open as config.json in an editor.%n%nGet the runtime for free from Microsoft:%nhttps://learn.microsoft.com/windows/apps/windows-app-sdk/downloads
@@ -101,6 +104,18 @@ Name: "{autoprograms}\Keykind"; Filename: "{app}\keykind.exe"; WorkingDir: "{app
 
 [Tasks]
 Name: "autostart"; Description: "{cm:TaskAutostart}"
+Name: "autostart\onlyme"; Description: "{cm:TaskOnlyMe}"; Flags: unchecked
+
+[Registry]
+; What Keykind reads about its installation (crates/keykind-win/src/install.rs); RecordAccounts fills the last two.
+; Uninstalling deletes the values, never the key: the drivers Keykind installed are recorded below it.
+Root: HKLM; Subkey: "Software\Keykind"; Flags: uninsdeletekeyifempty
+Root: HKLM; Subkey: "Software\Keykind"; ValueType: string; ValueName: "InstallDir"; ValueData: "{app}"; Flags: uninsdeletevalue
+Root: HKLM; Subkey: "Software\Keykind"; ValueType: string; ValueName: "Family"; ValueData: "{code:ChosenFamily}"; Flags: uninsdeletevalue
+Root: HKLM; Subkey: "Software\Keykind"; ValueType: string; ValueName: "Autostart"; ValueData: "on"; Flags: uninsdeletevalue; Tasks: autostart
+Root: HKLM; Subkey: "Software\Keykind"; ValueType: string; ValueName: "Autostart"; ValueData: "off"; Flags: uninsdeletevalue; Tasks: not autostart
+Root: HKLM; Subkey: "Software\Keykind"; ValueType: none; ValueName: "NewAccounts"; Flags: uninsdeletevalue
+Root: HKLM; Subkey: "Software\Keykind"; ValueType: none; ValueName: "EnabledAccounts"; Flags: uninsdeletevalue
 
 [InstallDelete]
 ; The English README was README_EN.md before it became README.md
@@ -131,8 +146,9 @@ Source: "{#Families}\3l.json"; DestDir: "{app}"; DestName: "config.default.json"
 Source: "{#Families}\Noted.json"; DestDir: "{app}"; DestName: "config.default.json"; Flags: ignoreversion; Check: IsFamily('Noted')
 
 [Run]
-; Through the task, so Keykind runs with the same rights as at logon (no extra admin prompt)
-Filename: "{sys}\schtasks.exe"; Parameters: "/Run /TN Keykind"; Description: "{cm:RunNow}"; Flags: postinstall nowait runhidden; Tasks: autostart
+; Through the task, so Keykind runs with the same rights as at logon (no extra admin prompt). --now replaces $(Arg0) in
+; the task's arguments: Keykind starts even if this account has it off at sign-in, e.g. after an update.
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command ""$s = New-Object -ComObject Schedule.Service; $s.Connect(); $s.GetFolder('\').GetTask('Keykind').Run('--now')"""; Description: "{cm:RunNow}"; Flags: postinstall nowait runhidden; Tasks: autostart
 Filename: "{app}\keykind.exe"; WorkingDir: "{app}"; Description: "{cm:RunNow}"; Flags: postinstall nowait runasoriginaluser; Tasks: not autostart
 
 [UninstallRun]
@@ -165,6 +181,11 @@ end;
 function IsFamily(Name: String): Boolean;
 begin
   Result := FamilyName(FamilyPage.SelectedValueIndex) = Name;
+end;
+
+function ChosenFamily(Param: String): String;
+begin
+  Result := FamilyName(FamilyPage.SelectedValueIndex);
 end;
 
 procedure InitializeWizard;
@@ -235,6 +256,11 @@ begin
   Result := '';
 end;
 
+function BoolText(Value: Boolean): String;
+begin
+  if Value then Result := 'true' else Result := 'false';
+end;
+
 // The logon task: for every user of the PC, with the highest rights they have, never stopped on battery or after
 // a time limit (Task Scheduler's defaults would end Keykind when the laptop is unplugged, or after three days)
 procedure RegisterTask;
@@ -243,7 +269,7 @@ var
 begin
   App := ExpandConstant('{app}');
   PowerShell(
-    '$action = New-ScheduledTaskAction -Execute ''' + App + '\keykind.exe'' -WorkingDirectory ''' + App + '''; ' +
+    '$action = New-ScheduledTaskAction -Execute ''' + App + '\keykind.exe'' -Argument ''--at-sign-in $(Arg0)'' -WorkingDirectory ''' + App + '''; ' +
     '$trigger = New-ScheduledTaskTrigger -AtLogOn; ' +
     '$principal = New-ScheduledTaskPrincipal -GroupId ''S-1-5-32-545'' -RunLevel Highest; ' +
     '$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries ' +
@@ -251,6 +277,29 @@ begin
     '-RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1); ' +
     'Register-ScheduledTask -TaskName Keykind -Action $action -Trigger $trigger -Principal $principal ' +
     '-Settings $settings -Force | Out-Null');
+end;
+
+// Which accounts Keykind starts for while they haven't chosen themselves: all, or with "only for me" the one signed in
+// here. Not the one running the setup, which can be an administrator whose password was typed in. A silent update keeps
+// the list, whoever runs it. With nobody signed in (deployed by the system) there is no "me", so it's on for all.
+procedure RecordAccounts;
+begin
+  if not WizardIsTaskSelected('autostart\onlyme') then
+  begin
+    RegWriteStringValue(HKLM, 'Software\Keykind', 'NewAccounts', 'on');
+    RegWriteStringValue(HKLM, 'Software\Keykind', 'EnabledAccounts', '');
+    exit;
+  end;
+  PowerShell(
+    '$key = ''HKLM:\Software\Keykind''; $old = Get-ItemProperty $key; ' +
+    '$list = @(); if ($old.NewAccounts -eq ''off'') { $list = @($old.EnabledAccounts -split '';'' | Where-Object { $_ }) }; ' +
+    'if (-not ($list -and $' + BoolText(WizardSilent) + ')) { ' +
+    '$session = (Get-Process -Id $PID).SessionId; ' +
+    '$shell = Get-CimInstance Win32_Process -Filter ''Name=''''explorer.exe'''''' | Where-Object SessionId -eq $session | Select-Object -First 1; ' +
+    'if ($shell) { $list += (Invoke-CimMethod -InputObject $shell -MethodName GetOwnerSid).Sid } }; ' +
+    '$list = @($list | Where-Object { $_ } | Select-Object -Unique); ' +
+    '$new = if ($list) { ''off'' } else { ''on'' }; ' +
+    'Set-ItemProperty $key NewAccounts $new; Set-ItemProperty $key EnabledAccounts ($list -join '';'')');
 end;
 
 function RuntimeInstalled: Boolean;
@@ -263,6 +312,7 @@ procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssPostInstall then
   begin
+    RecordAccounts;
     if WizardIsTaskSelected('autostart') then
       RegisterTask
     else

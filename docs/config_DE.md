@@ -38,6 +38,7 @@ Die meisten Einstellungen gibt es im Einstellungsfenster. Sie landen in `config.
 - `"autoNumlock"`: Numlock automatisch einschalten. Bei Tastaturen mit echtem Nummernblock für beste Kompatibilität `true` lassen; bei Laptops mit Nummernblock-Ebene auf dem Hauptfeld lässt es sich mit `false` abschalten.
 - `"enableMod4Lock"`: Mod4-Lock mit `LM4+RM4` erlauben. Lässt sich abschalten, um versehentliches Einschalten zu vermeiden.
 - `"warnUnprotectedInstallation"`: warnen, wenn Keykind mit Administratorrechten läuft, seine Dateien aber ohne Administratorrechte verändert werden können.
+- `"startAtSignIn"`: ob Keykind für dein Konto beim Anmelden startet (`true` oder `false`). `null`: wie im Installer gewählt. Nur bei der installierten Version; selbst starten kannst du Keykind immer.
 - `"debugLogRetentionDays"`: nach wie vielen Tagen Protokolle der Debugversion gelöscht werden.
 - `"filterNeoModifiers"`:
     - `true` (Standard): Im Erweiterungsmodus bekommen Programme von M3 und M4 nichts mit. Workaround für [diesen Fehler](https://git.neo-layout.org/neo/neo-layout/issues/510).

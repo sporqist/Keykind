@@ -24,6 +24,8 @@ mod flyout;
 mod hook;
 #[cfg(windows)]
 mod inject;
+#[cfg(windows)]
+mod install;
 #[cfg(all(windows, debug_assertions))]
 mod memory_report;
 #[cfg(windows)]
@@ -147,9 +149,25 @@ mod startup {
 
     pub fn run() -> Result<(), Box<dyn Error>> {
         debug_log!("Starting Keykind");
+        let has = |option: &str| std::env::args().skip(1).any(|arg| arg == option);
+        // The installer's task and Run value start Keykind like this for every account; each decides for itself. The
+        // setup starts it through the same task with --now, which always runs. Before anything is loaded or written.
+        let at_sign_in = has("--at-sign-in") && !has("--now");
+        if at_sign_in {
+            let dir = data_dir()?;
+            let appdata = std::env::var_os("APPDATA").map(PathBuf::from);
+            if !keykind_core::config::starts_at_sign_in(&dir, appdata.as_deref(), &crate::install::read(&dir)) {
+                debug_log!("Not starting: Keykind is off at sign-in for this account");
+                return Ok(());
+            }
+        }
         // Two running copies would both remap every key, each with its own idea of which modifiers are held: layers
         // switch on their own and Capslock toggles. The handle is kept until the process ends.
         let Some(_instance) = single_instance(windows::core::w!("Local\\Keykind-single-instance")) else {
+            if at_sign_in {
+                debug_log!("Keykind is already running");
+                return Ok(());
+            }
             // Started again, e.g. from the Start menu: open the settings instead of doing nothing
             debug_log!("Keykind is already running, opening the settings");
             if let Some(settings) = std::env::current_exe().ok().map(|exe| exe.with_file_name("keykind-settings.exe")).filter(|s| s.is_file()) {

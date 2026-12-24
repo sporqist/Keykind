@@ -120,7 +120,7 @@ pub fn run(data_dir: &Path) -> Result<(), Box<dyn Error>> {
 
     let appdata = std::env::temp_dir().join("keykind-memory-report");
     std::fs::create_dir_all(&appdata)?;
-    let loaded = config::load(data_dir, Some(&appdata))?;
+    let loaded = config::load(data_dir, Some(&appdata), &config::Install::default())?;
     let config = loaded.config;
     crate::paint::use_configured_renderer(config.renderer);
     report.step(&format!("config.json + config.default.json ({:?} renderer)", crate::paint::renderer()));

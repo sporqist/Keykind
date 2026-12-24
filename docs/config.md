@@ -38,6 +38,7 @@ Most settings are in the settings window. They are stored in `config.json`, whic
 - `"autoNumlock"`: turn Numlock on automatically. Keep it `true` for keyboards with a real numpad; on laptops with a numpad layer on the main keys it can be turned off with `false`.
 - `"enableMod4Lock"`: allow Mod4 lock with `LM4+RM4`. Can be turned off to avoid switching it on by accident.
 - `"warnUnprotectedInstallation"`: warn when Keykind runs with administrator rights but its files can be changed without them.
+- `"startAtSignIn"`: whether Keykind starts for your account when you sign in (`true` or `false`). `null`: whatever was picked in the installer. Only for the installed version; starting Keykind yourself always works.
 - `"debugLogRetentionDays"`: after how many days logs of the debug version are deleted.
 - `"filterNeoModifiers"`:
     - `true` (default): in extension mode, programs don't see M3 and M4. Workaround for [this bug](https://git.neo-layout.org/neo/neo-layout/issues/510).

@@ -14,11 +14,11 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-use crate::config::{self, Config};
+use crate::config::{self, Config, Install};
 use crate::keysym::Keysyms;
 use crate::localization::Language;
 use crate::user_layouts;
-use pages::Setting;
+use pages::{Entry, Setting, START_AT_SIGN_IN};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LayoutInfo {
@@ -34,6 +34,9 @@ pub struct Settings {
     json: Value,
     config: Config,
     path: PathBuf,
+    /// Where the shipped files are, for reading everything again
+    data_dir: PathBuf,
+    install: Install,
     pub layouts: Vec<LayoutInfo>,
     /// Why user-layouts.json can't be used (Keykind starts with the shipped layouts then), for a notice
     pub own_error: Option<String>,
@@ -42,10 +45,10 @@ pub struct Settings {
 
 impl Settings {
     /// Loads the settings like Keykind does: defaults from `data_dir`, the user's config.json from the config folder
-    pub fn load(data_dir: &Path, appdata: Option<&Path>) -> Result<Settings, String> {
-        let dir = config::config_dir(data_dir, appdata).map_err(|e| e.to_string())?;
+    pub fn load(data_dir: &Path, appdata: Option<&Path>, install: &Install) -> Result<Settings, String> {
+        let dir = config::config_dir(data_dir, appdata, install).map_err(|e| e.to_string())?;
         let path = dir.join("config.json");
-        let mut json = config::read_json(&data_dir.join("config.default.json"), Language::default())?;
+        let mut json = config::read_json(&install.defaults_file(data_dir), Language::default())?;
         if path.is_file() {
             config::merge(&config::read_json(&path, Language::default())?, &mut json);
         }
@@ -80,7 +83,12 @@ impl Settings {
             Err(e) => own_error = Some(e),
         }
         let own_file = dir.join(user_layouts::LAYOUTS_FILE);
-        Ok(Settings { json, config, path, layouts, own_error, own_file })
+        Ok(Settings { json, config, path, data_dir: data_dir.to_path_buf(), install: install.clone(), layouts, own_error, own_file })
+    }
+
+    /// Reads everything again, e.g. after config.json was edited by hand
+    pub fn reload(&self, appdata: Option<&Path>) -> Result<Settings, String> {
+        Settings::load(&self.data_dir, appdata, &self.install)
     }
 
     pub fn path(&self) -> &Path {
@@ -116,7 +124,16 @@ impl Settings {
 
     /// Whether a toggle setting is on
     pub fn is_on(&self, setting: &Setting) -> bool {
+        if setting.pointer == START_AT_SIGN_IN && self.value(START_AT_SIGN_IN).is_null() {
+            return self.install.starts_for_account();
+        }
         setting.is_on(self.value(setting.pointer))
+    }
+
+    /// Whether the window shows this part of a page: starting at sign-in is the installer's work, so without it
+    /// (portable, or left out in the setup) there is nothing to switch
+    pub fn shows(&self, entry: &Entry) -> bool {
+        !matches!(entry, Entry::Setting(setting) if setting.pointer == START_AT_SIGN_IN) || self.install.autostart
     }
 
     /// The current choice of a choice setting
@@ -136,6 +153,10 @@ impl Settings {
     /// Sets the value at a JSON pointer and saves, if Keykind accepts the result. Returns whether anything changed:
     /// controls report their initial state as a change too, which must not write anything. Errors are for the user.
     pub fn set(&mut self, pointer: &str, value: Value) -> Result<bool, String> {
+        // The switch shows the installer's default until the account chooses; reporting that back is no choice
+        if pointer == START_AT_SIGN_IN && self.value(pointer).is_null() && value.as_bool() == Some(self.install.starts_for_account()) {
+            return Ok(false);
+        }
         let mut candidate = self.json.clone();
         set_pointer(&mut candidate, pointer, value);
         if candidate == self.json {
@@ -214,7 +235,7 @@ mod tests {
         let dir = program_folder("write");
         fs::write(dir.join("config.json"), r#"{ "standaloneLayout": "Bone" }"#).unwrap();
 
-        let mut settings = Settings::load(&dir, None).unwrap();
+        let mut settings = Settings::load(&dir, None, &Install::default()).unwrap();
         assert!(settings.layouts.iter().any(|layout| layout.name == "Noted" && layout.dll_name.as_deref() == Some("kbdnoted.dll")));
         assert_eq!(settings.standalone_layout().map(|i| settings.layouts[i].name.as_str()), Some("Bone"));
         assert!(settings.flag("/autoNumlock"));
@@ -231,7 +252,7 @@ mod tests {
         settings.set_standalone_layout(neo).unwrap();
 
         // What Keykind reads at its next start or reload
-        let config = config::load(&dir, None).unwrap().config;
+        let config = config::load(&dir, None, &Install::default()).unwrap().config;
         assert!(!config.auto_numlock);
         assert_eq!(config.standalone_layout, "Neo");
         assert_eq!(config.osk.options.home_mark, crate::osk::HomeMark::Ring);
@@ -244,7 +265,7 @@ mod tests {
 
         // The user's own layouts are listed after the shipped ones and marked
         fs::write(dir.join(user_layouts::LAYOUTS_FILE), r#"{ "layouts": [{ "name": "Neo", "letters": "Bone", "layersFrom": "Neo" }, { "name": "Tiny Own", "letters": "Bone", "layersFrom": "Neo" }] }"#).unwrap();
-        let settings = Settings::load(&dir, None).unwrap();
+        let settings = Settings::load(&dir, None, &Install::default()).unwrap();
         let own: Vec<&str> = settings.layouts.iter().filter(|layout| layout.own).map(|layout| layout.name.as_str()).collect();
         assert_eq!(own, ["Neo (2)", "Tiny Own"]);
         assert!(!settings.layouts[0].own);
@@ -252,20 +273,48 @@ mod tests {
 
         // A broken file gives a notice, with the position for bad JSON, and no own layouts
         fs::write(dir.join(user_layouts::LAYOUTS_FILE), "{ \"layouts\": [").unwrap();
-        let settings = Settings::load(&dir, None).unwrap();
+        let settings = Settings::load(&dir, None, &Install::default()).unwrap();
         assert!(settings.own_error.as_deref().unwrap().contains("line 1 column"), "{:?}", settings.own_error);
         assert!(settings.layouts.iter().all(|layout| !layout.own));
         fs::write(dir.join(user_layouts::LAYOUTS_FILE), r#"{ "layouts": [{ "name": "Bad", "letters": "Nope", "layersFrom": "Neo" }] }"#).unwrap();
-        let settings = Settings::load(&dir, None).unwrap();
+        let settings = Settings::load(&dir, None, &Install::default()).unwrap();
         assert!(settings.own_error.as_deref().unwrap().contains("Nope"), "{:?}", settings.own_error);
         assert!(settings.layouts.iter().all(|layout| !layout.own));
         fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
+    fn start_at_sign_in_follows_the_installer_until_chosen() {
+        let dir = program_folder("sign_in");
+        let appdata = dir.join("appdata");
+        let entry = pages::Page::General.entries().iter().find(|e| matches!(e, Entry::Setting(s) if s.pointer == START_AT_SIGN_IN)).unwrap();
+        let Entry::Setting(setting) = entry else { unreachable!() };
+        let install = Install { dir: Some(dir.clone()), autostart: true, new_accounts: false, ..Install::default() };
+        let mut settings = Settings::load(&dir, Some(&appdata), &install).unwrap();
+        assert!(settings.shows(entry) && !settings.is_on(setting));
+        // The switch reporting what it shows is no choice
+        assert!(!settings.set(START_AT_SIGN_IN, Value::Bool(false)).unwrap());
+        assert!(!settings.path().exists());
+        assert!(settings.set(START_AT_SIGN_IN, Value::Bool(true)).unwrap());
+        assert!(settings.is_on(setting) && config::starts_at_sign_in(&dir, Some(&appdata), &install));
+        // Switched off again it stays the account's own choice
+        assert!(settings.set(START_AT_SIGN_IN, Value::Bool(false)).unwrap());
+        assert_eq!(settings.config().start_at_sign_in, Some(false));
+
+        // Reading again finds the shipped files, although config.json is in another folder
+        fs::write(settings.path(), r#"{ "startAtSignIn": true }"#).unwrap();
+        let settings = settings.reload(Some(&appdata)).unwrap();
+        assert!(settings.is_on(setting));
+
+        let portable = Settings::load(&dir, None, &Install::default()).unwrap();
+        assert!(!portable.shows(entry));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn invalid_changes_are_refused_and_not_saved() {
         let dir = program_folder("refuse");
-        let mut settings = Settings::load(&dir, None).unwrap();
+        let mut settings = Settings::load(&dir, None, &Install::default()).unwrap();
         let before = fs::read_to_string(dir.join("config.default.json")).unwrap();
 
         assert!(settings.set("/hotkeys/toggleOSK", Value::String("Hyper+F1".into())).unwrap_err().contains("Hyper"));
@@ -279,14 +328,14 @@ mod tests {
 
     #[test]
     fn every_setting_on_every_page_can_be_set_and_read_back() {
-        use pages::{Entry, Kind, Page};
+        use pages::{Kind, Page};
         let dir = program_folder("pages");
-        let mut settings = Settings::load(&dir, None).unwrap();
+        let mut settings = Settings::load(&dir, None, &Install::default()).unwrap();
         let all: Vec<Setting> = Page::ALL.iter().flat_map(|page| page.entries()).filter_map(|entry| match entry {
             Entry::Setting(setting) => Some(*setting),
             _ => None,
         }).collect();
-        assert_eq!(all.len(), 23);
+        assert_eq!(all.len(), 24);
         for setting in all {
             let key = setting.key;
             match setting.kind {
@@ -346,7 +395,7 @@ mod tests {
     fn invalid_settings_are_not_shown() {
         let dir = program_folder("invalid");
         fs::write(dir.join("config.json"), r#"{ "autoNumlock": "yes" }"#).unwrap();
-        assert!(Settings::load(&dir, None).err().unwrap().contains("autoNumlock"));
+        assert!(Settings::load(&dir, None, &Install::default()).err().unwrap().contains("autoNumlock"));
         fs::remove_dir_all(dir).unwrap();
     }
 }

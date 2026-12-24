@@ -104,6 +104,9 @@ pub struct Config {
     pub auto_numlock: bool,
     pub enable_mod4_lock: bool,
     pub warn_unprotected_installation: bool,
+    /// Whether Keykind runs for this account when it's started at sign-in. `None`: the account hasn't chosen, the
+    /// installer's default holds ([`Install::starts_for_account`]).
+    pub start_at_sign_in: Option<bool>,
     /// Automatic updates: how often to look and what to do with a new version
     pub update_check: CheckInterval,
     pub update_action: UpdateAction,
@@ -169,6 +172,10 @@ impl Config {
             auto_numlock: boolean("autoNumlock")?,
             enable_mod4_lock: boolean("enableMod4Lock")?,
             warn_unprotected_installation: boolean("warnUnprotectedInstallation")?,
+            start_at_sign_in: match json.get("startAtSignIn") {
+                None | Some(Value::Null) => None,
+                Some(value) => Some(value.as_bool().ok_or_else(|| invalid(language, "startAtSignIn"))?),
+            },
             // Optional, like everything the D version doesn't know ("darkMenus" of the old tray menu is ignored)
             update_check: match json.pointer("/updates/check") {
                 None => CheckInterval::default(),
@@ -333,8 +340,8 @@ pub fn merge(user: &Value, defaults: &mut Value) {
 
 /// Directory of the user's config.json. Portable installs keep it next to the executable. If that isn't possible
 /// (e.g. installed to Program Files without write access, #117), it lives in `%APPDATA%\Keykind` instead.
-pub fn config_dir(exe_dir: &Path, appdata: Option<&Path>) -> io::Result<PathBuf> {
-    locate_config_dir(exe_dir, appdata).map(|(dir, _)| dir)
+pub fn config_dir(exe_dir: &Path, appdata: Option<&Path>, install: &Install) -> io::Result<PathBuf> {
+    locate_config_dir(exe_dir, appdata, install).map(|(dir, _)| dir)
 }
 
 /// Folder name in `%APPDATA%` (settings) and `%LOCALAPPDATA%` (logs, key records, updates)
@@ -344,7 +351,7 @@ pub const OLD_APP_DIR: &str = "ReNeo";
 
 /// Like [`config_dir`], and first copies the settings of ReNeo (Keykind's old name) if there are no Keykind settings
 /// yet. Also returns a line for the log if it copied or tried to.
-pub fn locate_config_dir(exe_dir: &Path, appdata: Option<&Path>) -> io::Result<(PathBuf, Option<String>)> {
+pub fn locate_config_dir(exe_dir: &Path, appdata: Option<&Path>, install: &Install) -> io::Result<(PathBuf, Option<String>)> {
     let note = appdata.and_then(|appdata| migrate_old_settings(exe_dir, appdata));
     let appdata_dir = appdata.unwrap_or(exe_dir).join(APP_DIR);
     if exe_dir.join("config.json").is_file() {
@@ -353,11 +360,89 @@ pub fn locate_config_dir(exe_dir: &Path, appdata: Option<&Path>) -> io::Result<(
     if appdata_dir.join("config.json").is_file() {
         return Ok((appdata_dir, note));
     }
-    if portable_install_allowed(exe_dir, &program_files_dirs()) && is_dir_writable(exe_dir) {
+    // An installed copy keeps every account's settings in its own %APPDATA%, also when its folder is writable (a
+    // per-user install in %LOCALAPPDATA%\Programs)
+    if install.dir.is_none() && portable_install_allowed(exe_dir, &program_files_dirs()) && is_dir_writable(exe_dir) {
         return Ok((exe_dir.to_path_buf(), note));
     }
     fs::create_dir_all(&appdata_dir)?;
     Ok((appdata_dir, note))
+}
+
+/// What an installer recorded about the copy of Keykind in a folder (registry values under `Software\Keykind`, see
+/// installer/keykind.iss and installer/keykind.wxs), plus the account asking. A portable copy has none of it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Install {
+    /// The program folder of the installed copy; `None` for a portable copy
+    pub dir: Option<PathBuf>,
+    /// The layout family picked in the installer: families\<family>.json holds its defaults
+    pub family: Option<String>,
+    /// Whether the installer set up starting at sign-in at all. Without it an account has nothing to switch.
+    pub autostart: bool,
+    /// Whether Keykind starts at sign-in for accounts that haven't chosen yet
+    pub new_accounts: bool,
+    /// Accounts (SIDs) the installer switched on, e.g. with "only for me"
+    pub enabled_accounts: Vec<String>,
+    /// The SID of the account Keykind runs for
+    pub account: Option<String>,
+}
+
+impl Default for Install {
+    fn default() -> Install {
+        Install { dir: None, family: None, autostart: false, new_accounts: true, enabled_accounts: Vec::new(), account: None }
+    }
+}
+
+impl Install {
+    /// From the values an installer wrote, `value` reading one by name. `None` if they belong to another folder than
+    /// `exe_dir` (a portable copy on a PC that also has Keykind installed).
+    pub fn from_values(exe_dir: &Path, value: impl Fn(&str) -> Option<String>) -> Option<Install> {
+        let dir = PathBuf::from(value("InstallDir")?);
+        let lower = |p: &Path| p.to_string_lossy().replace('/', "\\").trim_end_matches('\\').to_lowercase();
+        if lower(&dir) != lower(exe_dir) {
+            return None;
+        }
+        let accounts = value("EnabledAccounts").unwrap_or_default();
+        Some(Install {
+            dir: Some(dir),
+            family: value("Family").filter(|family| !family.is_empty() && family.chars().all(|c| c.is_ascii_alphanumeric())),
+            autostart: !value("Autostart").is_some_and(|autostart| autostart.eq_ignore_ascii_case("off")),
+            new_accounts: !value("NewAccounts").is_some_and(|new| new.eq_ignore_ascii_case("off")),
+            enabled_accounts: accounts.split(';').map(str::trim).filter(|sid| !sid.is_empty()).map(str::to_string).collect(),
+            account: None,
+        })
+    }
+
+    /// Whether Keykind starts at sign-in for [`Install::account`] while the account hasn't chosen itself
+    pub fn starts_for_account(&self) -> bool {
+        let listed = self.account.as_ref().is_some_and(|account| self.enabled_accounts.iter().any(|sid| sid.eq_ignore_ascii_case(account)));
+        listed || self.new_accounts
+    }
+
+    /// The shipped defaults: config.default.json in a portable copy and an Inno install, the installer's family in
+    /// an MSI install (families\<family>.json, Neo if none was picked)
+    pub fn defaults_file(&self, exe_dir: &Path) -> PathBuf {
+        let single = exe_dir.join("config.default.json");
+        if single.is_file() {
+            return single;
+        }
+        exe_dir.join("families").join(format!("{}.json", self.family.as_deref().unwrap_or("Neo")))
+    }
+}
+
+/// Whether Keykind, started at sign-in, should run for this account: its own choice in config.json, else the
+/// installer's default. Only reads (unlike [`locate_config_dir`]), so an account that is off gets no files and still
+/// sees the first start when it opens Keykind itself.
+pub fn starts_at_sign_in(exe_dir: &Path, appdata: Option<&Path>, install: &Install) -> bool {
+    // The same order as in locate_config_dir
+    let choice = [Some(exe_dir.join("config.json")), appdata.map(|appdata| appdata.join(APP_DIR).join("config.json"))]
+        .into_iter()
+        .flatten()
+        .find(|path| path.is_file())
+        .and_then(|path| fs::read_to_string(path).ok())
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .and_then(|json| json.get("startAtSignIn")?.as_bool());
+    choice.unwrap_or_else(|| install.starts_for_account())
 }
 
 /// The Program Files folders of this machine
@@ -435,8 +520,8 @@ pub struct Loaded {
 }
 
 /// Reads config.default.json from `exe_dir` and the user's config.json, and writes the combination back
-pub fn load(exe_dir: &Path, appdata: Option<&Path>) -> Result<Loaded, String> {
-    let (dir, migration) = locate_config_dir(exe_dir, appdata).map_err(|e| e.to_string())?;
+pub fn load(exe_dir: &Path, appdata: Option<&Path>, install: &Install) -> Result<Loaded, String> {
+    let (dir, migration) = locate_config_dir(exe_dir, appdata, install).map_err(|e| e.to_string())?;
     let user_path = dir.join("config.json");
     let user = if user_path.is_file() { Some(read_json(&user_path, Language::default())?) } else { None };
     // The language for errors before the settings are known
@@ -445,7 +530,7 @@ pub fn load(exe_dir: &Path, appdata: Option<&Path>) -> Result<Loaded, String> {
         .and_then(|user| user.get("language")?.as_str().and_then(Language::parse))
         .unwrap_or_default();
 
-    let mut json = read_json(&exe_dir.join("config.default.json"), language)?;
+    let mut json = read_json(&install.defaults_file(exe_dir), language)?;
     if let Some(user) = &user {
         merge(user, &mut json);
     }
