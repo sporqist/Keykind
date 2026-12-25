@@ -23,13 +23,9 @@ jobs:
       - name: Run Clippy with file logging
         run: cargo clippy -p keykind-win --all-targets --features file-log --locked -- -D warnings
       # The Neo project's layout drivers, built from a fixed commit (x64, WOW64 and ARM64; the image has all three
-      # compilers). Update the commit after reading the changes.
+      # compilers). The commit is in drivers/neo-layout.json.
       - name: Check out the Neo layout drivers
-        env:
-          NEO_LAYOUT_COMMIT: cf36e07ce5ff22c51149c3ad933c71fcd770f613
-        run: |
-          git clone --quiet https://git.neo-layout.org/neo/neo-layout.git ..\neo-layout
-          git -C ..\neo-layout checkout --quiet $Env:NEO_LAYOUT_COMMIT
+        run: .\scripts\get-neo-layout.ps1 -OutDir ..\neo-layout
       - name: Find Inno Setup
         run: |
           if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) {

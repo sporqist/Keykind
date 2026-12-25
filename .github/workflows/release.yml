@@ -26,11 +26,7 @@ jobs:
         run: cargo test -p keykind-win --features file-log --locked
       # The Neo project's layout drivers, built from a fixed commit (same as in build.yml)
       - name: Check out the Neo layout drivers
-        env:
-          NEO_LAYOUT_COMMIT: cf36e07ce5ff22c51149c3ad933c71fcd770f613
-        run: |
-          git clone --quiet https://git.neo-layout.org/neo/neo-layout.git ..\neo-layout
-          git -C ..\neo-layout checkout --quiet $Env:NEO_LAYOUT_COMMIT
+        run: .\scripts\get-neo-layout.ps1 -OutDir ..\neo-layout
       - name: Install WiX
         run: dotnet tool install --global wix --version 7.0.0
       # cargo-about writes the license texts into every package, cargo-deny stops on licences that don't fit
