@@ -36,6 +36,8 @@ param(
     # Checkout of the Neo project's repository: builds its native layout drivers into the package's drivers folder.
     # Every package has them; empty means ..\neo-layout.
     [string]$NeoLayout = "",
+    # Or drivers that are built already (scripts\build-drivers.ps1 or get-drivers.ps1)
+    [string]$Drivers = "",
     # x64 (also runs on ARM64 Windows) or a native ARM64 build; ARM64 file names end in "-arm64"
     [ValidateSet("x64", "arm64")] [string]$Arch = "x64",
     # Test builds only: updates come from a local server instead of GitHub (scripts\update-test.ps1)
@@ -45,7 +47,9 @@ param(
 $ErrorActionPreference = "Stop"
 # A package without drivers offers the driver install and fails after the admin password, so there is none
 if (-not $NeoLayout) { $NeoLayout = "..\neo-layout" }
-if (-not (Test-Path (Join-Path $NeoLayout "windows\kbdneo2\source"))) {
+if ($Drivers) {
+    if (-not (Test-Path (Join-Path $Drivers "drivers.json"))) { throw "$Drivers has no drivers.json" }
+} elseif (-not (Test-Path (Join-Path $NeoLayout "windows\kbdneo2\source"))) {
     throw "Keykind packages need the Neo drivers: pass -NeoLayout <checkout of https://git.neo-layout.org/neo/neo-layout>"
 }
 $targetDir = "target\package"
@@ -87,15 +91,19 @@ Remove-Item -Recurse -Force (Join-Path $package "docs\plans")
 # The license texts of every Rust library compiled in (MIT and Apache-2.0 require them in each copy)
 cargo about generate --locked --fail -o (Join-Path $package "THIRD-PARTY-LICENSES.html") about.hbs
 if ($LASTEXITCODE -ne 0) { throw "cargo about failed (cargo install --locked cargo-about)" }
-$drivers = Join-Path $package "drivers"
-& (Join-Path $PSScriptRoot "build-drivers.ps1") -NeoLayout $NeoLayout -OutDir $drivers
+$driverDir = Join-Path $package "drivers"
+if ($Drivers) {
+    Copy-Item -Recurse $Drivers $driverDir
+} else {
+    & (Join-Path $PSScriptRoot "build-drivers.ps1") -NeoLayout $NeoLayout -OutDir $driverDir
+}
 # Every driver for System32 and SysWOW64, each file matching drivers.json, as keykind.exe checks before installing
-$manifest = Get-Content -Raw (Join-Path $drivers "drivers.json") | ConvertFrom-Json
+$manifest = Get-Content -Raw (Join-Path $driverDir "drivers.json") | ConvertFrom-Json
 $system32 = if ($Arch -eq "arm64") { "arm64" } else { "x64" }
 foreach ($folder in @($system32, "wow64")) {
     foreach ($dll in @("kbdneo2.dll", "kbdbone.dll", "kbdgr2.dll", "kbdmine.dll", "kbdkoy.dll", "kbdnoted.dll")) {
         $entry = $manifest.files | Where-Object { $_.arch -eq $folder -and $_.file -eq $dll }
-        $path = Join-Path $drivers "$folder\$dll"
+        $path = Join-Path $driverDir "$folder\$dll"
         if (-not $entry -or -not (Test-Path $path)) { throw "drivers: $folder\$dll is missing" }
         if ((Get-FileHash $path -Algorithm SHA256).Hash -ne $entry.sha256) { throw "drivers: $folder\$dll doesn't match drivers.json" }
     }

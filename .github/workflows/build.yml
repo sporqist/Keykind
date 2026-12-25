@@ -26,6 +26,12 @@ jobs:
       # compilers). The commit is in drivers/neo-layout.json.
       - name: Check out the Neo layout drivers
         run: .\scripts\get-neo-layout.ps1 -OutDir ..\neo-layout
+      - name: Build the drivers
+        run: .\scripts\build-drivers.ps1 -NeoLayout ..\neo-layout -OutDir dist\drivers
+      - name: Compare every key of the drivers with layouts.json
+        env:
+          KEYKIND_DRIVERS: ${{ github.workspace }}\dist\drivers
+        run: cargo test -p keykind-win --locked drivers_type_what_the_layouts_say
       - name: Find Inno Setup
         run: |
           if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) {
@@ -58,7 +64,7 @@ jobs:
       - name: Check dependency licenses, advisories and sources
         run: cargo deny --locked check
       - name: Package
-        run: .\scripts\package-rust.ps1 -Installer -Msi -SecondMsi -Build $Env:GITHUB_RUN_NUMBER -NeoLayout ..\neo-layout
+        run: .\scripts\package-rust.ps1 -Installer -Msi -SecondMsi -Build $Env:GITHUB_RUN_NUMBER -Drivers dist\drivers
       # For real, on this throwaway machine: every way to install, update and remove it, and the move from the old setup
       - name: Install, update and remove the MSI
         run: .\scripts\test-msi.ps1 -Msi dist\Keykind-Setup-dev.msi -OtherMsi dist\test\other.msi -OldSetup dist\Keykind-Setup-dev.exe -LogDir msi-logs
@@ -76,6 +82,6 @@ jobs:
       - name: Run Clippy for ARM64
         run: cargo clippy --workspace --target aarch64-pc-windows-msvc --locked -- -D warnings
       - name: Package for ARM64
-        run: .\scripts\package-rust.ps1 -Msi -Build $Env:GITHUB_RUN_NUMBER -NeoLayout ..\neo-layout -Arch arm64
+        run: .\scripts\package-rust.ps1 -Msi -Build $Env:GITHUB_RUN_NUMBER -Drivers dist\drivers -Arch arm64
       # The packages are built as a check but not uploaded: whether GPL-3.0 allows distributing the settings window
       # with the Windows App Runtime is open (docs/plans/rust-port.md, "UI")

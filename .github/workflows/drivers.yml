@@ -1,0 +1,51 @@
+# Builds the Neo project's layout drivers once per pinned commit (drivers/neo-layout.json) and publishes them as a
+# release of their own, so every Keykind package has the same files, whatever compiler GitHub has by then. Then put its
+# drivers.json into drivers/, which scripts/get-drivers.ps1 checks every download against.
+name: Drivers
+on:
+  push:
+    paths:
+    - drivers/neo-layout.json
+    - .github/workflows/drivers.yml
+  workflow_dispatch:
+concurrency: drivers
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Files that are out are never replaced: drivers.json in git has their hashes
+      - name: Look for an earlier build
+        id: earlier
+        run: |
+          $pin = Get-Content -Raw drivers\neo-layout.json | ConvertFrom-Json
+          $tag = "drivers-$($pin.commit.Substring(0, 7))"
+          $found = @(gh release list --limit 200 --json tagName --jq '.[].tagName')
+          if ($LASTEXITCODE -ne 0) { throw "Listing the releases failed" }
+          "tag=$tag", "commit=$($pin.commit)", "build=$(($found -notcontains $tag).ToString().ToLower())" | Add-Content $Env:GITHUB_OUTPUT
+      - name: Check out the Neo layout drivers
+        if: steps.earlier.outputs.build == 'true'
+        run: .\scripts\get-neo-layout.ps1 -OutDir ..\neo-layout
+      - name: Build the drivers
+        if: steps.earlier.outputs.build == 'true'
+        run: .\scripts\build-drivers.ps1 -NeoLayout ..\neo-layout -OutDir dist\drivers
+      - name: Compare every key with layouts.json
+        if: steps.earlier.outputs.build == 'true'
+        env:
+          KEYKIND_DRIVERS: ${{ github.workspace }}\dist\drivers
+        run: cargo test -p keykind-win --locked drivers_type_what_the_layouts_say
+      - name: Publish them
+        if: steps.earlier.outputs.build == 'true'
+        run: |
+          Copy-Item ..\neo-layout\COPYING dist\drivers\COPYING
+          Compress-Archive dist\drivers\* dist\drivers.zip
+          $notes = "Windows layout drivers of the Neo project (GPL-3.0), built from https://git.neo-layout.org/neo/neo-layout/src/commit/${{ steps.earlier.outputs.commit }}/windows/kbdneo2 with scripts/build-drivers.ps1. Keykind's packages contain them; there is nothing to install from here."
+          gh release create ${{ steps.earlier.outputs.tag }} dist\drivers.zip dist\drivers\drivers.json --target $Env:GITHUB_SHA --prerelease --latest=false --title "Neo drivers ${{ steps.earlier.outputs.tag }}" --notes $notes
+          if ($LASTEXITCODE -ne 0) { throw "gh release create failed" }

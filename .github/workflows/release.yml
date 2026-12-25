@@ -27,6 +27,12 @@ jobs:
       # The Neo project's layout drivers, built from a fixed commit (same as in build.yml)
       - name: Check out the Neo layout drivers
         run: .\scripts\get-neo-layout.ps1 -OutDir ..\neo-layout
+      - name: Build the drivers
+        run: .\scripts\build-drivers.ps1 -NeoLayout ..\neo-layout -OutDir dist\drivers
+      - name: Compare every key of the drivers with layouts.json
+        env:
+          KEYKIND_DRIVERS: ${{ github.workspace }}\dist\drivers
+        run: cargo test -p keykind-win --locked drivers_type_what_the_layouts_say
       - name: Install WiX
         run: dotnet tool install --global wix --version 7.0.0
       # cargo-about writes the license texts into every package, cargo-deny stops on licences that don't fit
@@ -39,12 +45,12 @@ jobs:
         run: cargo deny --locked check
       # Keykind_<Family>.zip and Keykind-Setup-<tag>.msi, which the automatic update looks for
       - name: Package Rust version
-        run: .\scripts\package-rust.ps1 -Version $Env:GITHUB_REF.Substring(10) -Msi -NeoLayout ..\neo-layout
+        run: .\scripts\package-rust.ps1 -Version $Env:GITHUB_REF.Substring(10) -Msi -Drivers dist\drivers
       # Native Windows on ARM build: Keykind_<Family>-arm64.zip and Keykind-Setup-<tag>-arm64.msi
       - name: Package Rust version for ARM64
         run: |
           rustup target add aarch64-pc-windows-msvc
-          .\scripts\package-rust.ps1 -Version $Env:GITHUB_REF.Substring(10) -Msi -NeoLayout ..\neo-layout -Arch arm64
+          .\scripts\package-rust.ps1 -Version $Env:GITHUB_REF.Substring(10) -Msi -Drivers dist\drivers -Arch arm64
       # The installer's pages contain WixUI, whose licence (MS-RL) asks for its source next to what we hand out
       - name: Pack the WixUI source
         run: |
