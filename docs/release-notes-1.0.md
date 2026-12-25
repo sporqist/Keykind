@@ -5,6 +5,9 @@ Keykind 1.0 ist die erste Version von Keykind, geschrieben in Rust.
 **Umstieg von ReNeo**: Beim ersten Start übernimmt Keykind die Einstellungen aus `%APPDATA%\ReNeo`; der alte Ordner
 bleibt unverändert.
 
+**Mine**: „Mine“ ist jetzt die Anordnung von April 2022 (J, Q und Z liegen anders), wie im Windows-Treiber des
+Neo-Projekts. Wer Mine schon benutzt, behält seine Buchstaben: Die Einstellung heißt danach „Mine (bis 2022)“.
+
 ## Einrichten
 
 - **Setup** (Deutsch oder Englisch): installiert nach `C:\Program Files\Keykind`, fragt nach der Layout-Familie

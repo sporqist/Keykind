@@ -9,7 +9,8 @@ Most settings are in the settings window. They are stored in `config.json`, whic
 - `"standaloneMode"`:
     - `true` (default): the Windows layout (e.g. QWERTZ) is replaced with the chosen layout. If the Windows layout is already Neo-related, Keykind leaves it alone and switches to extension mode.
     - `false`: with a Neo-related Windows layout Keykind switches to extension mode, with any other layout it switches off.
-- `"standaloneLayout"`: the layout for standalone mode. Can also be chosen in the quick menu.
+- `"standaloneLayout"`: the layout for standalone mode. Can also be chosen in the quick menu. "Mine" is the order of April 2022, which the Windows driver has too; "Mine (bis 2022)" is the one before.
+- `"settingsVersion"`: written by Keykind, so it brings older settings up to date only once. Don't change it.
 - `"language"`: `"german"` or `"english"`.
 - `"updates"`:
     - `"check"`: `"never"`, `"daily"`, `"weekly"` (default) or `"monthly"`

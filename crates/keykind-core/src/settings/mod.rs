@@ -51,8 +51,11 @@ impl Settings {
         let path = dir.join("config.json");
         let mut json = config::read_json(&install.defaults_file(data_dir), Language::default())?;
         if path.is_file() {
-            config::merge(&config::read_json(&path, Language::default())?, &mut json);
+            let mut user = config::read_json(&path, Language::default())?;
+            config::upgrade(&mut user);
+            config::merge(&user, &mut json);
         }
+        json[config::VERSION] = config::SETTINGS_VERSION.into();
         let config = Config::from_json(&json)?.under(install);
         let layouts_json = config::read_json(&data_dir.join("layouts.json"), config.language)?;
         let info = |layout: &Value, own: bool| {

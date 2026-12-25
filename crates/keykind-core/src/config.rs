@@ -535,11 +535,44 @@ pub struct Loaded {
     pub migration: Option<String>,
 }
 
+/// Key in config.json: which changes to the settings it already has, see [`upgrade`]
+pub const VERSION: &str = "settingsVersion";
+pub const SETTINGS_VERSION: u64 = 2;
+
+/// Brings the user's settings up to date, once: the version written with them says what is done. Unlike
+/// [`current_layout_name`], this is for names that mean something else now.
+pub fn upgrade(user: &mut Value) {
+    if user.get(VERSION).and_then(Value::as_u64).unwrap_or(1) >= SETTINGS_VERSION || !user.is_object() {
+        return;
+    }
+    // 2: "Mine" is the order of April 2022, which the Neo project's driver has. Whoever used it keeps their letters.
+    const MINE: (&str, &str) = ("Mine", "Mine (bis 2022)");
+    let rename = |name: &mut Value| {
+        if *name == MINE.0 {
+            *name = MINE.1.into();
+        }
+    };
+    if let Some(name) = user.get_mut("standaloneLayout") {
+        rename(name);
+    }
+    for device in user.pointer_mut("/keyboards/devices").and_then(Value::as_array_mut).into_iter().flatten() {
+        if let Some(name) = device.get_mut("layout") {
+            rename(name);
+        }
+    }
+    if let Some(shortcuts) = user.get_mut("shortcuts").and_then(Value::as_object_mut) {
+        if let Some(mode) = shortcuts.remove(MINE.0) {
+            shortcuts.insert(MINE.1.into(), mode);
+        }
+    }
+    user[VERSION] = SETTINGS_VERSION.into();
+}
+
 /// Reads config.default.json from `exe_dir` and the user's config.json, and writes the combination back
 pub fn load(exe_dir: &Path, appdata: Option<&Path>, install: &Install) -> Result<Loaded, String> {
     let (dir, migration) = locate_config_dir(exe_dir, appdata, install).map_err(|e| e.to_string())?;
     let user_path = dir.join("config.json");
-    let user = if user_path.is_file() { Some(read_json(&user_path, Language::default())?) } else { None };
+    let mut user = if user_path.is_file() { Some(read_json(&user_path, Language::default())?) } else { None };
     // The language for errors before the settings are known
     let language = user
         .as_ref()
@@ -547,9 +580,11 @@ pub fn load(exe_dir: &Path, appdata: Option<&Path>, install: &Install) -> Result
         .unwrap_or_default();
 
     let mut json = read_json(&install.defaults_file(exe_dir), language)?;
-    if let Some(user) = &user {
+    if let Some(user) = &mut user {
+        upgrade(user);
         merge(user, &mut json);
     }
+    json[VERSION] = SETTINGS_VERSION.into();
     let write_error = write_json(&user_path, &json).err().map(|e| e.to_string());
     Ok(Loaded { config: Config::from_json(&json)?.under(install), dir, write_error, first_start: user.is_none(), migration })
 }

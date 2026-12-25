@@ -29,7 +29,7 @@ fn shipped_layouts_load() {
     assert_eq!(
         names,
         [
-            "Neo", "Bone", "NeoQwertz", "AdNW", "Mine", "KOY", "VOU", "3l", "Noted",
+            "Neo", "Bone", "NeoQwertz", "AdNW", "Mine", "Mine (bis 2022)", "KOY", "VOU", "3l", "Noted",
             "Colemak", "Colemak-DH", "Colemak-DH ISO", "Dvorak", "Graphite", "Canary", "APTv3", "Ergo-L",
             "Colemak + Neo-Ebenen", "Colemak-DH + Neo-Ebenen", "Dvorak + Neo-Ebenen", "Graphite + Neo-Ebenen",
             "Canary + Neo-Ebenen", "APTv3 + Neo-Ebenen", "Colemak-DH ISO + Neo-Ebenen",
@@ -38,8 +38,8 @@ fn shipped_layouts_load() {
 
     // The quick menu's groups: Neo's own layer scheme first, then the rest
     let family: Vec<_> = layouts.iter().filter(|l| l.group() == LayoutGroup::NeoFamily).map(|l| l.name.as_str()).collect();
-    assert_eq!(family, names[..9]);
-    assert!(layouts[9..].iter().all(|l| l.group() == LayoutGroup::Other));
+    assert_eq!(family, names[..10]);
+    assert!(layouts[10..].iter().all(|l| l.group() == LayoutGroup::Other));
 
     for layout in &layouts {
         for entry in layout.map.values() {

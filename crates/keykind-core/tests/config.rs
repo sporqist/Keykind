@@ -273,6 +273,49 @@ fn old_layout_names_still_select_the_layout() {
     assert_eq!(config.keyboards.devices[0].layout.as_deref(), Some(new));
 }
 
+/// "Mine" means the order of April 2022 now. Settings from before keep the old one, and only once: choosing the new
+/// one later sticks.
+#[test]
+fn settings_from_before_the_new_mine_keep_the_old_letters() {
+    let dir = temp_dir("mine");
+    fs::copy(repo_file("config.neo.json"), dir.join("config.default.json")).unwrap();
+    let file = dir.join("config.json");
+    let load = || load(&dir, None, &Install::default()).unwrap().config;
+    let old = json!({
+        "standaloneLayout": "Mine",
+        "shortcuts": { "Mine": "position", "Bone": "position" },
+        "keyboards": { "devices": [{ "name": "Mine", "match": { "vid": "1D50" }, "rule": "keykind", "layout": "Mine" }] },
+    });
+    fs::write(&file, old.to_string()).unwrap();
+    for _ in 0..2 {
+        let config = load();
+        assert_eq!(config.standalone_layout, "Mine (bis 2022)");
+        assert_eq!(config.keyboards.devices[0].layout.as_deref(), Some("Mine (bis 2022)"));
+        assert_eq!(config.shortcuts.len(), 2);
+        assert!(config.shortcuts.contains_key("Mine (bis 2022)"));
+    }
+    let mut saved: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+    // The keyboard's own name is the user's
+    assert_eq!(saved["keyboards"]["devices"][0]["name"], "Mine");
+    saved["standaloneLayout"] = "Mine".into();
+    fs::write(&file, saved.to_string()).unwrap();
+    assert_eq!(load().standalone_layout, "Mine");
+
+    // The settings window can be the first to see old settings, and new ones start with the new version
+    for user in [Some(old.to_string()), None] {
+        let _ = fs::remove_file(&file);
+        if let Some(user) = &user {
+            fs::write(&file, user).unwrap();
+        }
+        fs::copy(repo_file("layouts.json"), dir.join("layouts.json")).unwrap();
+        let mut settings = keykind_core::settings::Settings::load(&dir, None, &Install::default()).unwrap();
+        assert_eq!(settings.string("/standaloneLayout"), if user.is_some() { "Mine (bis 2022)" } else { "Neo" });
+        settings.set("/standaloneLayout", "Mine".into()).unwrap();
+        assert_eq!(load().standalone_layout, "Mine");
+    }
+    fs::remove_dir_all(&dir).unwrap();
+}
+
 /// The values an installer writes, for the folder `dir`
 fn installed(dir: &std::path::Path, new_accounts: &str, enabled: &str) -> Install {
     let dir = dir.display().to_string();

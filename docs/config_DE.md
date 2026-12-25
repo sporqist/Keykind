@@ -9,7 +9,8 @@ Die meisten Einstellungen gibt es im Einstellungsfenster. Sie landen in `config.
 - `"standaloneMode"`:
     - `true` (Standard): Das Windows-Layout (z. B. QWERTZ) wird durch das gewählte Layout ersetzt. Ist das Windows-Layout bereits Neo-verwandt, verändert Keykind es nicht und schaltet in den Erweiterungsmodus.
     - `false`: Bei einem Neo-verwandten Windows-Layout schaltet Keykind in den Erweiterungsmodus, bei allen anderen schaltet es sich aus.
-- `"standaloneLayout"`: Layout für den Standalone-Modus. Auch im Schnellmenü wählbar.
+- `"standaloneLayout"`: Layout für den Standalone-Modus. Auch im Schnellmenü wählbar. „Mine“ ist die Anordnung von April 2022, die auch der Windows-Treiber hat; „Mine (bis 2022)“ ist die davor.
+- `"settingsVersion"`: schreibt Keykind selbst, damit es ältere Einstellungen nur einmal anpasst. Nicht ändern.
 - `"language"`: `"german"` oder `"english"`.
 - `"updates"`:
     - `"check"`: `"never"`, `"daily"`, `"weekly"` (Standard) oder `"monthly"`

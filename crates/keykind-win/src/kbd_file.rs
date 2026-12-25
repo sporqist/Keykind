@@ -11,7 +11,7 @@ use keykind_core::keys::Scancode;
 use keykind_core::native_layout::{NativeKey, NativeLayout, Produce};
 use windows::core::{s, HSTRING};
 use windows::Win32::Foundation::FreeLibrary;
-use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32};
+use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_FLAGS, LOAD_LIBRARY_SEARCH_SYSTEM32};
 
 /// Special characters in the tables
 const WCH_NONE: u16 = 0xF000;
@@ -105,10 +105,15 @@ pub fn load(file: &str) -> Result<NativeLayout, String> {
     if !lower.starts_with("kbd") || !lower.ends_with(".dll") || file.contains(['\\', '/', ':']) {
         return Err(format!("{file}: not a keyboard layout file name"));
     }
-    // SAFETY: a system layout file loaded from System32; its descriptor function returns a pointer into the file's
-    // static tables, which are read before the library is freed
+    load_from(file, LOAD_LIBRARY_SEARCH_SYSTEM32)
+}
+
+/// Loads a layout file; `flags` say where Windows looks for it
+fn load_from(file: &str, flags: LOAD_LIBRARY_FLAGS) -> Result<NativeLayout, String> {
+    // SAFETY: a keyboard layout file (from System32, or one of our own builds in tests); its descriptor function returns
+    // a pointer into the file's static tables, which are read before the library is freed
     unsafe {
-        let module = LoadLibraryExW(&HSTRING::from(file), None, LOAD_LIBRARY_SEARCH_SYSTEM32).map_err(|e| format!("{file}: {e}"))?;
+        let module = LoadLibraryExW(&HSTRING::from(file), None, flags).map_err(|e| format!("{file}: {e}"))?;
         let result = match GetProcAddress(module, s!("KbdLayerDescriptor")) {
             Some(function) => {
                 let descriptor: KbdLayerDescriptor = std::mem::transmute(function);
@@ -270,5 +275,112 @@ mod tests {
         assert!(load(r"C:\temp\kbdus.dll").is_err());
         assert!(load("user32.dll").is_err());
         assert!(file_of("..\\x").is_none());
+    }
+
+    /// What a key of layouts.json types, in the driver's terms. `None`: nothing, or something a driver can't do
+    /// (arrows, Page Up, undo and so on, on layer 4)
+    fn expected(key: &keykind_core::layout::NeoKey) -> Option<Produce> {
+        use keykind_core::layout::KeyAction;
+        let digit = |k: u32, first: u32| char::from_digit(k - first, 10).unwrap();
+        match (key.keysym, &key.action) {
+            // The number pad's keys, also used on layer 4
+            (k @ 0xFFB0..=0xFFB9, _) => Some(Produce::Char(digit(k, 0xFFB0))),
+            (k @ 0xFFAA..=0xFFAF, _) => Some(Produce::Char(['*', '+', ',', '-', '.', '/'][(k - 0xFFAA) as usize])),
+            (0xFF1B, _) => Some(Produce::Char('\u{1b}')),
+            (0xFF09, _) => Some(Produce::Char('\t')),
+            (0xFF0D, _) => Some(Produce::Char('\r')),
+            (0xFF08, _) => None,
+            (k @ 0x20..=0xFF, KeyAction::Vk { .. }) => char::from_u32(k).map(Produce::Char),
+            // Compose (Multi_key) and the dead_* keysyms
+            (0xFF20 | 0xFE50..=0xFE9F, KeyAction::Char(c)) => Some(Produce::Dead(*c)),
+            (_, KeyAction::Char(c)) => Some(Produce::Char(*c)),
+            (_, KeyAction::Vk { .. }) => None,
+        }
+    }
+
+    /// Why a driver may differ from layouts.json on a key
+    fn known_difference(scan: Scancode, layer: usize, driver: Option<Produce>, layout: Option<Produce>) -> Option<&'static str> {
+        // The keypad, with ÷ and Num Lock
+        let keypad = matches!((scan.code, scan.extended), (0x47..=0x53 | 0x37, false) | (0x45 | 0x35, true));
+        match (driver, layout) {
+            (Some(Produce::Dead('-')), Some(Produce::Dead('/'))) => Some("the stroke dead key stands for itself as - in the driver and as / in layouts.json"),
+            (Some(Produce::Dead(a)), Some(Produce::Char(b))) if a == b && "↻˞".contains(a) => Some("a dead key in the driver, the start of compose sequences in Keykind"),
+            (None, Some(_)) if keypad => Some("the drivers' keypad has fewer layers"),
+            (None, Some(Produce::Char('\t' | '\r' | '\u{1b}'))) if layer == 4 => Some("Tab, Enter and Esc on layer 4 need Keykind, like the arrows"),
+            (Some(Produce::Char(_)), None) if keypad && layer == 4 => Some("the keypad's layer 4 navigates in Keykind, the drivers type a symbol"),
+            (Some(Produce::Char('⊗')), Some(Produce::Char('\u{20d7}'))) if keypad => Some("the keypad's 9 on layer 3 is another symbol"),
+            (Some(Produce::Char('\t')), None) if layer >= 5 => Some("Tab isn't used on layers 5 and 6 in Keykind"),
+            _ => None,
+        }
+    }
+
+    /// Every key on every layer of every driver we build, against layouts.json (reneo-docs, drivers S8). Reads the
+    /// drivers in `KEYKIND_DRIVERS`, which CI sets, or in dist\drivers if it's there.
+    #[test]
+    fn drivers_type_what_the_layouts_say() {
+        use keykind_core::keys::ModKind;
+        use keykind_core::keysym::Keysyms;
+        use keykind_core::layout::parse_layouts;
+        use keykind_core::native_layout::vk;
+        use windows::Win32::System::LibraryLoader::LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR;
+
+        let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..");
+        let folder = match std::env::var_os("KEYKIND_DRIVERS") {
+            Some(folder) => folder.into(),
+            None if repo.join("dist/drivers").is_dir() => repo.join("dist/drivers"),
+            None => return println!("No drivers built, nothing checked"),
+        };
+        let folder = std::path::absolute(folder.join(if cfg!(target_arch = "aarch64") { "arm64" } else { "x64" })).unwrap();
+        let keysyms = Keysyms::parse(&std::fs::read_to_string(repo.join("keysymdef.h")).unwrap());
+        let layouts = parse_layouts(&std::fs::read_to_string(repo.join("layouts.json")).unwrap(), &keysyms).unwrap();
+        let mut wrong = Vec::new();
+        for spec in keykind_core::driver::DRIVERS {
+            let driver = load_from(folder.join(spec.file).to_str().unwrap(), LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR).unwrap();
+            let layout = layouts.iter().find(|l| l.name == spec.layout).unwrap();
+            assert_eq!(layout.dll_name.as_deref(), Some(spec.file));
+            // The driver's bit for a modifier, from the key layouts.json has it on
+            let bit = |kind: ModKind| {
+                let keys: Vec<u8> = match kind {
+                    ModKind::Shift => vec![vk::SHIFT],
+                    _ => layout.modifiers.iter().filter(|(_, m)| m.kind == kind).filter_map(|(scan, _)| driver.vk.get(scan).copied()).collect(),
+                };
+                driver.modifier_bits.iter().find(|(v, _)| keys.contains(v)).unwrap_or_else(|| panic!("{}: no {kind:?}", spec.file)).1
+            };
+            let mut seen = std::collections::BTreeSet::new();
+            let mut same = 0;
+            for (scan, entry) in &layout.map {
+                for (i, key) in entry.layers.iter().enumerate() {
+                    let bits = layout.layers[i].iter().filter(|(_, on)| *on).fold(0, |bits, (kind, _)| bits | bit(*kind));
+                    // With Num Lock on, as Windows does it: the keypad's Home key is its 7
+                    let vk = driver.vk.get(scan).map(|v| match (scan.extended, *v) {
+                        (false, 0x24) => 0x67,
+                        (false, 0x26) => 0x68,
+                        (false, 0x21) => 0x69,
+                        (false, 0x25) => 0x64,
+                        (false, 0x0C) => 0x65,
+                        (false, 0x27) => 0x66,
+                        (false, 0x23) => 0x61,
+                        (false, 0x28) => 0x62,
+                        (false, 0x22) => 0x63,
+                        (false, 0x2D) => 0x60,
+                        (false, 0x2E) => 0x6E,
+                        (_, v) => v,
+                    });
+                    let (driver, layout) = (vk.and_then(|vk| driver.produce(vk, bits, false)), expected(key));
+                    if driver == layout {
+                        same += 1;
+                    } else if let Some(reason) = known_difference(*scan, i + 1, driver, layout) {
+                        seen.insert(reason);
+                    } else {
+                        wrong.push(format!("{}: {scan:?}, layer {}: the driver has {driver:?}, layouts.json {layout:?}", spec.layout, i + 1));
+                    }
+                }
+            }
+            // A check that compares nothing would pass too, and a reason that no longer applies has to go
+            assert!(same > 250, "{}: only {same} keys agree", spec.layout);
+            assert_eq!(seen.len(), 7, "{}: only these differences are left: {seen:?}", spec.layout);
+        }
+        wrong.sort();
+        assert!(wrong.is_empty(), "{} keys differ:\n{}", wrong.len(), wrong.join("\n"));
     }
 }
