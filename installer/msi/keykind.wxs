@@ -126,7 +126,8 @@
       <Custom Action="OnlyForMeExists" Before="InstallInitialize" Condition="NOT Installed AND ALLUSERS = 1 AND MY_FOLDER" />
       <Custom Action="ForThePcExists" After="OnlyForMeExists" Condition="NOT Installed AND NOT (ALLUSERS = 1) AND (PC_FOLDER OR OLD_SETUP OR RENEO_SETUP)" />
 
-      <Custom Action="FamilyPc" After="CostFinalize" Condition="NOT KEYKIND_FAMILY AND PC_FAMILY" />
+      <!-- Before CostFinalize, which decides by these properties whether to install UpdatePolicy and StartForMe -->
+      <Custom Action="FamilyPc" After="FindRelatedProducts" Condition="NOT KEYKIND_FAMILY AND PC_FAMILY" />
       <Custom Action="FamilyMy" After="FamilyPc" Condition="NOT KEYKIND_FAMILY AND MY_FAMILY" />
       <Custom Action="FamilyOld" After="FamilyMy" Condition="NOT KEYKIND_FAMILY AND OLD_FAMILY" />
       <Custom Action="FamilyReneo" After="FamilyOld" Condition="NOT KEYKIND_FAMILY AND RENEO_FAMILY" />

@@ -68,7 +68,8 @@ Check "one entry in the app list" (@(Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\
 Check "Keykind runs again" (Wait-Keykind)
 
 Run-Msi "update without a word" "/i `"$first`""
-Check "accounts and policy kept" ((Record HKLM NewAccounts) -eq "off" -and (Record HKLM EnabledAccounts) -eq $sid -and (Record HKLM Updates) -eq "notify" -and (Record HKLM Family) -eq "Bone")
+Check "accounts and family kept" ((Record HKLM NewAccounts) -eq "off" -and (Record HKLM EnabledAccounts) -eq $sid -and (Record HKLM Family) -eq "Bone")
+Check "update policy kept: $(Record HKLM Updates)" ((Record HKLM Updates) -eq "notify")
 
 Run-Msi "only for me next to it is refused" "/i `"$second`" MSIINSTALLPERUSER=1" 1603
 Check "the PC's stays" ((Test-Path "$pc\keykind.exe") -and (Task))
@@ -98,6 +99,7 @@ Check "settings in APPDATA, not in the program folder" ((Test-Path "$settings\co
 Run-Msi "whole PC next to it is refused" "/i `"$second`"" 1603
 Run-Msi "update only for me" "/i `"$second`" MSIINSTALLPERUSER=1"
 Check "still Noted" ((Record HKCU Family) -eq "Noted")
+Check "still starts at sign-in" ((Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run").Keykind -eq "`"$mine\keykind.exe`" --at-sign-in")
 Run-Msi "uninstall" "/x `"$second`""
 Check "all gone" (-not (Test-Path "$mine\keykind.exe") -and -not (Record HKCU InstallDir) -and -not (Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run").Keykind)
 
