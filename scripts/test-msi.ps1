@@ -36,6 +36,8 @@ function Run-Msi([string]$title, [string]$arguments, [int]$expected = 0) {
     if ($script:code -ne $expected) { Select-String -Path $log -Pattern "return value 3" -Context 12, 0 | Select-Object -First 1 | Out-Host }
 }
 function Record([string]$root, [string]$name) { (Get-ItemProperty "${root}:\Software\Keykind" -ErrorAction SilentlyContinue).$name }
+# The key itself can be missing: Windows Installer removes it with its last value
+function Start-Entry { (Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run" -ErrorAction SilentlyContinue).Keykind }
 function Task { Get-ScheduledTask -TaskName Keykind -ErrorAction SilentlyContinue }
 function Wait-Keykind { for ($i = 0; $i -lt 40; $i++) { if (Get-Process keykind -ErrorAction SilentlyContinue) { return $true }; Start-Sleep -Milliseconds 250 }; $false }
 function Clear-Settings { Remove-Item -Recurse -Force "$env:APPDATA\Keykind" -ErrorAction SilentlyContinue }
@@ -91,7 +93,7 @@ Check "driver still there, and still recorded as Keykind's" ((Test-Path "$env:Sy
 Clear-Settings
 Run-Msi "only for me" "/i `"$first`" MSIINSTALLPERUSER=1 KEYKIND_FAMILY=Noted"
 Check "program in the account's folder" ((Test-Path "$mine\keykind.exe") -and -not (Test-Path "$pc\keykind.exe"))
-Check "no task, but a start at sign-in: $((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').Keykind)" (-not (Task) -and (Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run").Keykind -eq "`"$mine\keykind.exe`" --at-sign-in")
+Check "no task, but a start at sign-in: $((Start-Entry))" (-not (Task) -and (Start-Entry) -eq "`"$mine\keykind.exe`" --at-sign-in")
 Check "recorded for the account only" ((Record HKCU Family) -eq "Noted" -and -not (Record HKLM Family))
 Check "Keykind runs" (Wait-Keykind)
 Start-Sleep 3
@@ -99,9 +101,9 @@ Check "settings in APPDATA, not in the program folder" ((Test-Path "$settings\co
 Run-Msi "whole PC next to it is refused" "/i `"$second`"" 1603
 Run-Msi "update only for me" "/i `"$second`" MSIINSTALLPERUSER=1"
 Check "still Noted" ((Record HKCU Family) -eq "Noted")
-Check "still starts at sign-in" ((Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run").Keykind -eq "`"$mine\keykind.exe`" --at-sign-in")
+Check "still starts at sign-in" ((Start-Entry) -eq "`"$mine\keykind.exe`" --at-sign-in")
 Run-Msi "uninstall" "/x `"$second`""
-Check "all gone" (-not (Test-Path "$mine\keykind.exe") -and -not (Record HKCU InstallDir) -and -not (Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run").Keykind)
+Check "all gone" (-not (Test-Path "$mine\keykind.exe") -and -not (Record HKCU InstallDir) -and -not (Start-Entry))
 
 if ($OldSetup) {
     Clear-Settings
