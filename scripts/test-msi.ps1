@@ -21,6 +21,7 @@ $pc = "$env:ProgramFiles\Keykind"
 $mine = "$env:LOCALAPPDATA\Programs\Keykind"
 $settings = "$env:APPDATA\Keykind"
 $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+$arch = "$([Runtime.InteropServices.RuntimeInformation]::OSArchitecture)".ToLower()
 $script:failed = 0
 $script:step = 0
 
@@ -60,6 +61,8 @@ Check "settings in APPDATA start with Bone" ((Test-Path "$settings\config.json")
 & "$pc\keykind.exe" --driver install kbdneo2.dll --out "$env:TEMP\driver.json" | Out-Null
 Start-Sleep 2
 Check "driver installed: $(Get-Content "$env:TEMP\driver.json")" (Test-Path "$env:SystemRoot\System32\kbdneo2.dll")
+function Same([string]$one, [string]$other) { (Get-FileHash $one).Hash -eq (Get-FileHash $other).Hash }
+Check "it is the one for $arch, with the one for 32-bit programs" ((Same "$env:SystemRoot\System32\kbdneo2.dll" "$pc\drivers\$arch\kbdneo2.dll") -and (Same "$env:SystemRoot\SysWOW64\kbdneo2.dll" "$pc\drivers\wow64\kbdneo2.dll"))
 
 Run-Msi "update keeps everything, now only for me" "/i `"$second`" KEYKIND_ONLY_ME=1 KEYKIND_UPDATES=notify"
 Check "still Bone" ((Record HKLM Family) -eq "Bone")

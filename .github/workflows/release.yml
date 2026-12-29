@@ -24,11 +24,9 @@ jobs:
         run: cargo test --workspace --locked
       - name: Run Rust tests with file logging
         run: cargo test -p keykind-win --features file-log --locked
-      # The Neo project's layout drivers, built from a fixed commit (same as in build.yml)
-      - name: Check out the Neo layout drivers
-        run: .\scripts\get-neo-layout.ps1 -OutDir ..\neo-layout
-      - name: Build the drivers
-        run: .\scripts\build-drivers.ps1 -NeoLayout ..\neo-layout -OutDir dist\drivers
+      # Built once per pinned commit by drivers.yml; every file has to match drivers/drivers.json
+      - name: Get the Neo layout drivers
+        run: .\scripts\get-drivers.ps1 -OutDir dist\drivers
       - name: Compare every key of the drivers with layouts.json
         env:
           KEYKIND_DRIVERS: ${{ github.workspace }}\dist\drivers

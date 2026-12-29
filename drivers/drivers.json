@@ -1,0 +1,96 @@
+{
+  "source": "https://git.neo-layout.org/neo/neo-layout",
+  "commit": "cf36e07ce5ff22c51149c3ad933c71fcd770f613",
+  "files": [
+    {
+      "arch": "x64",
+      "file": "kbdneo2.dll",
+      "sha256": "fffc5fc92d64c29f8fdc25a39050fc6b1abf1544485face4ee1993ae988e99d7"
+    },
+    {
+      "arch": "x64",
+      "file": "kbdbone.dll",
+      "sha256": "ed57631a139b3b1552b74bbcd6cef09c14edfdfc7003d9969615a9f330561faa"
+    },
+    {
+      "arch": "x64",
+      "file": "kbdgr2.dll",
+      "sha256": "26418f87406a5ef1cb4ea0bdc20bbb213cc038c1801a0f5c8f5d5a743b7f67bc"
+    },
+    {
+      "arch": "x64",
+      "file": "kbdmine.dll",
+      "sha256": "519165d86dda59fd07685b4fa33d486994dbcdce63250af7da0a1cd47b467fb4"
+    },
+    {
+      "arch": "x64",
+      "file": "kbdkoy.dll",
+      "sha256": "c5357bdc75faa399b55cbdc9850c51d1e56f4b4a5409c743b50b71a0f693a464"
+    },
+    {
+      "arch": "x64",
+      "file": "kbdnoted.dll",
+      "sha256": "97229b044d4bb1b1aef19cdf50e9cc7b368ba3a33b1664edb1d4d959c50423f4"
+    },
+    {
+      "arch": "arm64",
+      "file": "kbdneo2.dll",
+      "sha256": "79d86090e2a3b2ee6a797a2b8ecee99157daf5847719f203fe201d8d1af866b8"
+    },
+    {
+      "arch": "arm64",
+      "file": "kbdbone.dll",
+      "sha256": "50333b9a8aa15e3e465321e739a4282e8d10e6b0baa90526485ea63980d5f19d"
+    },
+    {
+      "arch": "arm64",
+      "file": "kbdgr2.dll",
+      "sha256": "990a07f0eca2f80089e8f3bbcb7d0c758ab5a1d6873f0299fa4379724e9efb98"
+    },
+    {
+      "arch": "arm64",
+      "file": "kbdmine.dll",
+      "sha256": "63b480bfbef444ad46035ac0baf22bffe101eced9fcf36dbe9a2a35304b3d877"
+    },
+    {
+      "arch": "arm64",
+      "file": "kbdkoy.dll",
+      "sha256": "ecb806d7e6ec8e251681d06820aa0477596cd892690592800314e2f234c842d1"
+    },
+    {
+      "arch": "arm64",
+      "file": "kbdnoted.dll",
+      "sha256": "2c5a72908247ef3d8429d3e170929a84d724a2b4a7b318b161f37c210a666995"
+    },
+    {
+      "arch": "wow64",
+      "file": "kbdneo2.dll",
+      "sha256": "4e788486ae7273e7b568879832ad810ee7d81e3f36f6c4053858103c67a0c7f2"
+    },
+    {
+      "arch": "wow64",
+      "file": "kbdbone.dll",
+      "sha256": "7e3a7c52eda0581185d4455711189c4eea17a01ebd05fc706d7ddfbf0c0f688e"
+    },
+    {
+      "arch": "wow64",
+      "file": "kbdgr2.dll",
+      "sha256": "89e5c77d72630e38d1f276cc427b84be359be1a50d98a9c0048b13856d59cc74"
+    },
+    {
+      "arch": "wow64",
+      "file": "kbdmine.dll",
+      "sha256": "f75e79fc575012d8b5d7f22570261e0a3e397ff0ff1eac066ee74e4b9d375765"
+    },
+    {
+      "arch": "wow64",
+      "file": "kbdkoy.dll",
+      "sha256": "49bcbd6e116f87f620ba5e9d48b226917744e39ceca6422b28143838d5cfe542"
+    },
+    {
+      "arch": "wow64",
+      "file": "kbdnoted.dll",
+      "sha256": "d80d3d98d7cbf6dbf7eef64af9ac4f030b9231f993bb771a6cfac5fb5b7ddd04"
+    }
+  ]
+}

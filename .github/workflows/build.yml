@@ -22,12 +22,9 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Run Clippy with file logging
         run: cargo clippy -p keykind-win --all-targets --features file-log --locked -- -D warnings
-      # The Neo project's layout drivers, built from a fixed commit (x64, WOW64 and ARM64; the image has all three
-      # compilers). The commit is in drivers/neo-layout.json.
-      - name: Check out the Neo layout drivers
-        run: .\scripts\get-neo-layout.ps1 -OutDir ..\neo-layout
-      - name: Build the drivers
-        run: .\scripts\build-drivers.ps1 -NeoLayout ..\neo-layout -OutDir dist\drivers
+      # Built once per pinned commit by drivers.yml; every file has to match drivers/drivers.json
+      - name: Get the Neo layout drivers
+        run: .\scripts\get-drivers.ps1 -OutDir dist\drivers
       - name: Compare every key of the drivers with layouts.json
         env:
           KEYKIND_DRIVERS: ${{ github.workspace }}\dist\drivers
@@ -76,12 +73,52 @@ jobs:
           path: msi-logs
           if-no-files-found: ignore
           retention-days: 7
-      # Native Windows on ARM build, cross-compiled (the image has the MSVC ARM64 tools; tests run on x64 above)
-      - name: Add the ARM64 target
-        run: rustup target add aarch64-pc-windows-msvc
-      - name: Run Clippy for ARM64
-        run: cargo clippy --workspace --target aarch64-pc-windows-msvc --locked -- -D warnings
+      # Cross-compiled, as release.yml does it; the job below tests on ARM
       - name: Package for ARM64
-        run: .\scripts\package-rust.ps1 -Msi -Build $Env:GITHUB_RUN_NUMBER -Drivers dist\drivers -Arch arm64
+        run: |
+          rustup target add aarch64-pc-windows-msvc
+          .\scripts\package-rust.ps1 -Msi -Build $Env:GITHUB_RUN_NUMBER -Drivers dist\drivers -Arch arm64
       # The packages are built as a check but not uploaded: whether GPL-3.0 allows distributing the settings window
       # with the Windows App Runtime is open (docs/plans/rust-port.md, "UI")
+  # The native Windows on ARM version, built, tested and installed on such a machine
+  arm:
+    runs-on: windows-11-arm
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Run tests
+        run: cargo test --workspace --locked
+      - name: Run Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Get the Neo layout drivers
+        run: .\scripts\get-drivers.ps1 -OutDir dist\drivers
+      - name: Install WiX
+        run: dotnet tool install --global wix --version 7.0.0
+      - name: Which month it is
+        id: month
+        run: Add-Content $Env:GITHUB_OUTPUT "month=$(Get-Date -Format yyyy-MM)"
+      - name: Look for the license and SBOM tools
+        id: tools
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/bin/cargo-about.exe
+            ~/.cargo/bin/cargo-cyclonedx.exe
+          key: cargo-tools-${{ runner.os }}-${{ runner.arch }}-${{ steps.month.outputs.month }}
+      - name: Install license and SBOM tools
+        if: steps.tools.outputs.cache-hit != 'true'
+        run: |
+          cargo install --locked cargo-about --features cli
+          cargo install --locked cargo-cyclonedx
+      - name: Package
+        run: .\scripts\package-rust.ps1 -Msi -SecondMsi -Build $Env:GITHUB_RUN_NUMBER -Drivers dist\drivers -Arch arm64
+      - name: Install, update and remove the MSI
+        run: .\scripts\test-msi.ps1 -Msi dist\Keykind-Setup-dev-arm64.msi -OtherMsi dist\test\other.msi -LogDir msi-logs
+      - name: Keep the installer's logs if that failed
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: msi-logs-arm
+          path: msi-logs
+          if-no-files-found: ignore
+          retention-days: 7
