@@ -322,12 +322,14 @@ pub fn cli(args: &[String]) -> std::process::ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use keykind_core::update::setup_name;
     use std::collections::HashMap;
 
     fn release_json(tag: &str) -> String {
         format!(
             r#"{{"tag_name": "{tag}", "html_url": "https://github.com/sporqist/Keykind/releases/tag/{tag}", "draft": false, "prerelease": false,
-                "assets": [{{"name": "Keykind-Setup-{tag}.msi", "browser_download_url": "https://example.org/setup"}},
+                "assets": [{{"name": "Keykind-Setup-{tag}.msi", "browser_download_url": "https://example.org/setup-x64"}},
+                           {{"name": "Keykind-Setup-{tag}-arm64.msi", "browser_download_url": "https://example.org/setup-arm64"}},
                            {{"name": "SHA256SUMS", "browser_download_url": "https://example.org/sums"}}]}}"#
         )
     }
@@ -336,6 +338,17 @@ mod tests {
     fn web(entries: &[(&str, Vec<u8>)]) -> impl Fn(&str) -> Result<Option<Vec<u8>>, String> {
         let map: HashMap<String, Vec<u8>> = entries.iter().map(|(url, data)| (url.to_string(), data.clone())).collect();
         move |url| Ok(map.get(url).cloned())
+    }
+
+    // Both installers are listed, but only the one for this build can be downloaded.
+    fn setup_web(published: &[u8], served: &[u8]) -> impl Fn(&str) -> Result<Option<Vec<u8>>, String> {
+        let name = setup_name("v2.1.0", ARCH);
+        let sums = format!("{}  {name}\n", sha256_hex(published)).into_bytes();
+        web(&[
+            (RELEASES_URL, release_json("v2.1.0").into_bytes()),
+            (&format!("https://example.org/setup-{ARCH}"), served.to_vec()),
+            ("https://example.org/sums", sums),
+        ])
     }
 
     fn temp(name: &str) -> PathBuf {
@@ -369,16 +382,16 @@ mod tests {
 
     #[test]
     fn downloads_and_checks_a_newer_setup() {
-        let setup = b"the setup".to_vec();
-        let sums = format!("{}  Keykind-Setup-v2.1.0.msi\n", sha256_hex(&setup)).into_bytes();
-        let fetch = web(&[(RELEASES_URL, release_json("v2.1.0").into_bytes()), ("https://example.org/setup", setup.clone()), ("https://example.org/sums", sums)]);
+        let setup = b"the setup";
+        let fetch = setup_web(setup, setup);
         let dir = temp("download");
         let mut state = State::default();
         let outcome = check(&fetch, Some(Version(2, 0, 0)), UpdateAction::DownloadAndAsk, &dir, &mut state).unwrap();
         let Outcome::Available(available) = outcome else { panic!("{outcome:?}") };
         let (path, hash) = available.setup.clone().unwrap();
+        assert_eq!(path, dir.join(setup_name("v2.1.0", ARCH)));
         assert_eq!(fs::read(&path).unwrap(), setup);
-        assert_eq!(hash, sha256_hex(&setup));
+        assert_eq!(hash, sha256_hex(setup));
         assert!(state.last_check.is_some());
 
         // Saved and loaded back
@@ -395,12 +408,11 @@ mod tests {
 
     #[test]
     fn a_setup_that_doesnt_match_is_refused() {
-        let sums = format!("{}  Keykind-Setup-v2.1.0.msi\n", sha256_hex(b"what was published")).into_bytes();
-        let fetch = web(&[(RELEASES_URL, release_json("v2.1.0").into_bytes()), ("https://example.org/setup", b"something else".to_vec()), ("https://example.org/sums", sums)]);
+        let fetch = setup_web(b"what was published", b"something else");
         let dir = temp("mismatch");
         let error = check(&fetch, Some(Version(2, 0, 0)), UpdateAction::InstallNow, &dir, &mut State::default()).unwrap_err();
         assert!(error.contains("doesn't match"), "{error}");
-        assert!(!dir.join("Keykind-Setup-v2.1.0.msi").exists());
+        assert!(!dir.join(setup_name("v2.1.0", ARCH)).exists());
     }
 
     #[test]
