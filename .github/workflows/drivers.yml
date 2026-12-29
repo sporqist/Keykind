@@ -7,6 +7,7 @@ on:
     paths:
     - drivers/neo-layout.json
     - .github/workflows/drivers.yml
+    - scripts/get-neo-layout.ps1
   workflow_dispatch:
 concurrency: drivers
 permissions:
